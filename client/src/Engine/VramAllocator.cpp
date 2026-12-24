@@ -11,8 +11,6 @@ VramAllocator::VramAllocator(std::size_t MAX_VERTICES, std::size_t MAX_INDICES) 
     glNamedBufferStorage(VBO, VBOSize, nullptr, GL_DYNAMIC_STORAGE_BIT);
     glNamedBufferStorage(EBO, EBOSize, nullptr, GL_DYNAMIC_STORAGE_BIT);
 
-    //vertexData = (uint32_t*)glMapNamedBufferRange(VBO, 0, VBOSize, accessFlags);
-    //indexData = (uint16_t*)glMapNamedBufferRange(EBO, 0, EBOSize, accessFlags);
 
     freeVertexBlocks.insert({0, MAX_VERTICES});
     freeVertexBlocksOffset.insert({0, MAX_VERTICES});
@@ -28,8 +26,6 @@ VramAllocator::~VramAllocator(){
     freeIndexBlocks.clear();
     freeIndexBlocksOffset.clear();
 
-    //vertexData = nullptr;
-    //indexData = nullptr;
     VBO = EBO = 0;
 
 }
@@ -45,8 +41,6 @@ void VramAllocator::initialize(std::size_t MAX_VERTICES, std::size_t MAX_INDICES
     glNamedBufferStorage(VBO, VBOSize, nullptr, GL_DYNAMIC_STORAGE_BIT);
     glNamedBufferStorage(EBO, EBOSize, nullptr, GL_DYNAMIC_STORAGE_BIT);
 
-    //vertexData = (uint32_t*)glMapNamedBufferRange(VBO, 0, VBOSize, accessFlags);
-    //indexData = (uint16_t*)glMapNamedBufferRange(EBO, 0, EBOSize, accessFlags);
 
     freeVertexBlocks.insert({0, MAX_VERTICES});
     freeVertexBlocksOffset.insert({0, MAX_VERTICES});
@@ -60,8 +54,6 @@ void VramAllocator::clean(){
     glUnmapNamedBuffer(VBO);
     glUnmapNamedBuffer(EBO);
 
-    //vertexData = nullptr;
-    //indexData = nullptr;
 
     glDeleteBuffers(1, &VBO);
     glDeleteBuffers(1, &EBO);
@@ -71,8 +63,6 @@ void VramAllocator::clean(){
     freeIndexBlocks.clear();
     freeIndexBlocksOffset.clear();
 
-    //vertexData = nullptr;
-    //indexData = nullptr;
     VBO = EBO = 0;
 
 }
@@ -174,17 +164,6 @@ BufferAllocation VramAllocator::reallocate(const BufferAllocation &oldAllocation
 {
     BufferAllocation newAllocation = allocate(newVertexCount, newIndexCount);
 
-    /*
-    std::memcpy(
-        (void *)(vertexData + newAllocation.vertexBlocks), 
-        (void *)(vertexData + oldAllocation.vertexBlocks), 
-        std::min(oldAllocation.vertexCount, newAllocation.vertexCount) * sizeof(uint32_t));
-        std::memcpy(
-            (void *)(indexData + newAllocation.indexBlocks), 
-            (void *)(indexData + oldAllocation.indexBlocks), 
-            std::min(oldAllocation.indexCount, newAllocation.indexCount) * sizeof(uint16_t));
-    */
-    
     std::size_t vertexCopyCount = std::min(oldAllocation.vertexCount, newAllocation.vertexCount);
     std::size_t indexCopyCount = std::min(oldAllocation.indexCount, newAllocation.indexCount);
     glCopyNamedBufferSubData(VBO, VBO, oldAllocation.vertexBlocks * sizeof(uint32_t), newAllocation.vertexBlocks * sizeof(uint32_t), vertexCopyCount * sizeof(uint32_t));

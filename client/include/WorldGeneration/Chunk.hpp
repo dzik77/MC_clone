@@ -40,13 +40,6 @@ class Chunk{
     Chunk(Chunk&& other) noexcept;
     Chunk& operator=(Chunk&& other) noexcept;
 
-    void generateMesh(
-        Block (*blocks)[WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT][WorldConfig::CHUNK_SIZE], int columnHeight,
-        Block (*blocks_Front)[WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT][WorldConfig::CHUNK_SIZE],
-        Block (*blocks_Back)[WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT][WorldConfig::CHUNK_SIZE],
-        Block (*blocks_Left)[WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT][WorldConfig::CHUNK_SIZE],
-        Block (*blocks_Right)[WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT][WorldConfig::CHUNK_SIZE]);   
-
     // <-- Mesh data for GPU (needed for multi-threading) -->
     std::vector<uint32_t> verticesOpaque, verticesTransparent;
     std::vector<uint16_t> indiciesOpaque, indiciesTransparent;
@@ -68,7 +61,6 @@ class Chunk{
     private:
 };
 
-Chunk create_chunk(glm::ivec3 chunkPosition);
 inline uint32_t create_vertex(int x, int y, int z, uint8_t TextureID, int Direction, int UVCoordinate, int AmbientOcclusion = 0) {
     /*
         x - 5 bits

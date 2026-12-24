@@ -50,16 +50,11 @@ class VramAllocator{
         GLuint getVertexBufferID() const { return VBO; }
         GLuint getIndexBufferID() const { return EBO; }
         std::size_t getTotalBytes() const { return VBOSize + EBOSize; }
-        //uint32_t* getVertexData() const { return vertexData; }
-        //uint16_t* getIndexData() const { return indexData; }
 
     private:
 
-        //uint32_t* vertexData;
-        //uint16_t* indexData;
         std::size_t VBOSize, EBOSize;
         GLuint VBO, EBO;
-        //GLbitfield accessFlags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
         std::set<VramBlock, CompareBlockBySize> freeVertexBlocks, freeIndexBlocks;
         std::set<VramBlock, CompareBlockByOffset> freeVertexBlocksOffset, freeIndexBlocksOffset;
     

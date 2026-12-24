@@ -36,13 +36,3 @@ RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, 
 
 constexpr float gravity = -32.0f; // m/s^2
 void applyGravity(Entity& entity, float deltaTime);
-
-class PhysicsEngine {
-
-    public:
-
-        
-
-    private:
-
-};

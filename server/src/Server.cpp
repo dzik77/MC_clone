@@ -1,5 +1,4 @@
 #include "Server.hpp"
-#include <DBG.hpp>
 #include <ProcessStats.hpp>
 #include <fstream>
 
@@ -123,7 +122,6 @@ void Server::run() {
         // update chunks for players
         std::vector<glm::ivec2> chunkColumnsToUnload;
         for (auto& [address, player] : connectedClients) {
-            //std::cout << "Player at position: (" << player.position.x << ", " << player.position.y << ", " << player.position.z << ")" << std::endl;
             glm::ivec2 currentChunkColumnPos = {static_cast<int>(std::floor(player.position.x / WorldConfig::CHUNK_SIZE)),
                                       static_cast<int>(std::floor(player.position.z / WorldConfig::CHUNK_SIZE))};
             
@@ -167,7 +165,6 @@ void Server::run() {
 #endif
 
         world.unloadChunkColumns(chunkColumnsToUnload);
-        //world.loadedChunkColumn();
 
 #ifdef PERFORMANCE_DEBUG
         logStep("Chunk column unloading");
@@ -194,7 +191,6 @@ void Server::run() {
                 }
                 columnsSent++;
                 delete[] chunkColumnBuffers;
-                //std::osyncstream(std::cout) << "Sent chunk at position: (" << chunkToSend.chunkPacket.position.x << ", " << chunkToSend.chunkPacket.position.y << ") to client." << std::endl;
                 world.chunksToSend.pop();
                 chunksSentThisTick++;
             }
@@ -274,28 +270,6 @@ void Server::handlePacket(ENetEvent& event) {
     
     PacketType packetType = static_cast<PacketType>(event.packet->data[0]);
     switch(packetType) {
-        /* archaic not used anymore, but kept for reference
-        case PacketType::RequestChunk: {
-            
-            RequestChunkPacket* requestChunkPacket = reinterpret_cast<RequestChunkPacket*>(event.packet->data);
-            
-            glm::vec3 playerPosition = connectedClients[event.peer->address].position;
-            glm::ivec2 chunkColumnPos = {requestChunkPacket->chunkColumnX, requestChunkPacket->chunkColumnZ};
-            glm::ivec2 playerChunkColumnPos = {static_cast<int>(std::floor(playerPosition.x / WorldConfig::CHUNK_SIZE)),
-            static_cast<int>(std::floor(playerPosition.z / WorldConfig::CHUNK_SIZE))};
-            if ((chunkColumnPos.x - playerChunkColumnPos.x) * (chunkColumnPos.x - playerChunkColumnPos.x) + 
-            (chunkColumnPos.y - playerChunkColumnPos.y) * (chunkColumnPos.y - playerChunkColumnPos.y) > renderDistance * renderDistance) {
-                //std::cout << "Client requested chunk column at position: (" << requestChunkPacket->chunkColumnX << ", " << requestChunkPacket->chunkColumnZ << ") which is outside of the render distance. Ignoring request." << std::endl;
-                break;
-            }
-            
-            std::lock_guard<std::mutex> lock(chunksToGenerateMutex);
-            chunksToGenerate.push({requestChunkPacket->chunkColumnX, requestChunkPacket->chunkColumnZ, event.peer});
-            chunksToGenerateCV.notify_one();
-            
-            break;
-        }
-        */
         case PacketType::PlayerMove: {
 
             PlayerMovePacket* playerMovePacket = reinterpret_cast<PlayerMovePacket*>(event.packet->data);

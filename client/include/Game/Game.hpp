@@ -28,7 +28,6 @@
 #include <backends/imgui_impl_opengl3.h>
 
 // #define DEBUG handled by CMake
-//#define AZDO_RENDERING
 
 class Game{
     public:

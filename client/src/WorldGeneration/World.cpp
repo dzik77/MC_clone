@@ -85,58 +85,16 @@ void World::generateTerrain(ChunkColumn &chunkColumn) {
     chunkColumn.debugState = ChunkColumn::ChunkDebugState::Requested;
 #endif
 
-    // load from server TODO:
-    // i guess for now just auto wait for the chunk
-
-    //std::cout << "Requesting chunk column at position: (" << chunkColumn.position.x << ", " << chunkColumn.position.y << ")" << std::endl;
-
-    // for now just wait for the chunk to be received
-    /*
-    ENetEvent event;
-    int chunksReceived = 0;
-    while (chunksReceived < WorldConfig::CHUNK_COLUMN_HEIGHT) {
-        while (enet_host_service(serverPeer->host, &event, 50) > 0) {
-            if (event.type == ENET_EVENT_TYPE_RECEIVE) {
-                PacketType packetType = static_cast<PacketType>(event.packet->data[0]);
-                if (packetType == PacketType::Chunk) {
-                    ChunkPacket* chunkPacket = reinterpret_cast<ChunkPacket*>(event.packet->data);
-                    
-                    if (chunkPacket->x != chunkColumn.position.x || chunkPacket->z != chunkColumn.position.y) {
-                        std::cerr << "Received chunk for wrong position: (" << chunkPacket->x << ", " << chunkPacket->z << "), expected: (" << chunkColumn.position.x << ", " << chunkColumn.position.y << ")" << std::endl;
-                        enet_packet_destroy(event.packet);
-                        continue;
-                    }
-                    
-                    for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++) {
-                        for (int y = 0; y < WorldConfig::CHUNK_SIZE; y++) {
-                            for (int z = 0; z < WorldConfig::CHUNK_SIZE; z++) {
-                                chunkColumn.blocks[x][y + chunkPacket->y * WorldConfig::CHUNK_SIZE][z] = chunkPacket->chunkBlocks[x * WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_SIZE + y * WorldConfig::CHUNK_SIZE + z];
-                            }
-                        }
-                    }
-                    chunksReceived++;
-                }
-                enet_packet_destroy(event.packet);
-            }
-        }
-    }
-    
-    std::cout << "Received chunk column at position: (" << chunkColumn.position.x << ", " << chunkColumn.position.y << ")" << std::endl;
-    */
-    
     // Assign SSBO indices to the chunks in the column
     for (int i = 0; i < WorldConfig::CHUNK_COLUMN_HEIGHT; i++){
         if (!freeChunkPositionIndices.empty()){
             chunkColumn.chunks[i].ssboIndex = freeChunkPositionIndices.top();
             freeChunkPositionIndices.pop();
-            //std::cout << "Assigned SSBO index " << chunkColumn.chunks[i].ssboIndex << " to chunk at height " << i << std::endl;
-            //std::cout << "Chunk coords: " << chunkColumn.position.x << ", " << chunkColumn.position.y << ", " << i << std::endl;
             ssboData[chunkColumn.chunks[i].ssboIndex].position = glm::vec4(chunkColumn.position.x * WorldConfig::CHUNK_SIZE, i * WorldConfig::CHUNK_SIZE, chunkColumn.position.y * WorldConfig::CHUNK_SIZE, 0.0f);
         } else {
             throw std::runtime_error("Not enough SSBO indices! Increase PREALLOCATE_CHUNKS.");
         }
     }
-    //std::cout << "Terrain generated for chunk column at position: " << chunkColumn.position.x << ", " << chunkColumn.position.y << std::endl;
 
 
 }
@@ -168,8 +126,6 @@ void World::updateBlock(glm::ivec3 position, Block block) {
         chunkColumnPos.y
     };
 
-    //std::cout << "Block updated at position: (" << position.x << ", " << position.y << ", " << position.z << ") to block type: " << static_cast<int>(block) << std::endl;
-    //std::cout << "Chunk position: (" << chunkPos.x << ", " << chunkPos.y << ", " << chunkPos.z << ")" << std::endl;
 
     regenerateMeshForChunk(chunkPos);
     if (chunkPosX % WorldConfig::CHUNK_SIZE == 0){
@@ -192,7 +148,6 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 
 void World::regenerateMeshForChunk(glm::ivec3 position) {
     
-    //std::cout << "Regenerating mesh for chunk at position: (" << position.x << ", " << position.y << ", " << position.z << ")" << std::endl;
 
     glm::ivec2 chunkColumnPos;
     chunkColumnPos.x = position.x;
@@ -250,13 +205,11 @@ void World::loadTerrain() {
         glm::ivec2 chunkColumnPos = {chunkPacket.x, chunkPacket.z};
         auto it = chunkColumn.find(chunkColumnPos);
         
-        //std::cout << "Received chunk at position: (" << chunkPacket.x << ", " << chunkPacket.y << ", " << chunkPacket.z << ")" << std::endl;
 
         if (it == chunkColumn.end()){
             continue; // chunk column not loaded, ignore
         }
         
-        //std::cout << "Loading chunk at position: (" << chunkPacket.x << ", " << chunkPacket.y << ", " << chunkPacket.z << ")" << std::endl;
 
         for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++) {
             for (int y = 0; y < WorldConfig::CHUNK_SIZE; y++) {
@@ -389,7 +342,6 @@ void World::loadChunks(glm::vec3 playerPosition) {
     // stalled while the player stands still.
     processPendingUnloads();
 
-    //std::cout << "Loading chunks around player position: " << playerPosition.x << ", " << playerPosition.y << ", " << playerPosition.z << std::endl;
     glm::ivec2 chunkPosition(
         static_cast<int>(std::floor(playerPosition.x / WorldConfig::CHUNK_SIZE)),
         static_cast<int>(std::floor(playerPosition.z / WorldConfig::CHUNK_SIZE))
@@ -555,7 +507,6 @@ void World::uploadChunksToGPU() {
             glNamedBufferSubData(vramAllocator.getIndexBufferID(), chunk.chunkAllocationTransparent.indexBlocks * sizeof(uint16_t), chunk.indiciesCountTransparent * sizeof(uint16_t), chunk.indiciesTransparent.data());
         }
 
-        //std::cout << "Uploaded chunk at position: (" << chunkPos.x << ", " << chunkPos.y << ", " << chunkPos.z << ") to GPU. Opaque vertices: " << chunk.verticesCountOpaque << ", Opaque indices: " << chunk.indiciesCountOpaque << ", Transparent vertices: " << chunk.verticesCountTransparent << ", Transparent indices: " << chunk.indiciesCountTransparent << std::endl;
 
         chunk.verticesOpaque.clear();
         chunk.indiciesOpaque.clear();

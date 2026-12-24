@@ -32,7 +32,7 @@ FetchContent_MakeAvailable(glfw)
 FetchContent_Declare(
   enet
   GIT_REPOSITORY https://github.com/lsalzman/enet.git
-  GIT_TAG master
+  GIT_TAG 5a9c537 # master of 2026-08, newer than the last release
 )
 FetchContent_MakeAvailable(enet)
 target_include_directories(enet PUBLIC ${enet_SOURCE_DIR}/include)
@@ -53,28 +53,25 @@ find_package(Threads REQUIRED)
 FetchContent_Declare(
   imgui
   GIT_REPOSITORY https://github.com/ocornut/imgui.git
-  GIT_TAG docking
+  GIT_TAG 33d9ed0d6 # docking branch
 )
-FetchContent_GetProperties(imgui)
-if(NOT imgui_POPULATED)
-  FetchContent_Populate(imgui)
-  add_library(imgui STATIC
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_demo.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-  )
-  target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR})
+FetchContent_MakeAvailable(imgui) # only downloads, ImGui has no CMakeLists.txt of its own
+add_library(imgui STATIC
+  ${imgui_SOURCE_DIR}/imgui.cpp
+  ${imgui_SOURCE_DIR}/imgui_demo.cpp
+  ${imgui_SOURCE_DIR}/imgui_draw.cpp
+  ${imgui_SOURCE_DIR}/imgui_tables.cpp
+  ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+)
+target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR})
 
-  # ImGui Backends
-  add_library(imgui_backends STATIC
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
-  )
-  target_include_directories(imgui_backends PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
-  target_link_libraries(imgui_backends PUBLIC imgui glfw OpenGL::GL)
-endif()
+# ImGui Backends
+add_library(imgui_backends STATIC
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+)
+target_include_directories(imgui_backends PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_link_libraries(imgui_backends PUBLIC imgui glfw OpenGL::GL)
 
 # FastNoise2
 set(FASTNOISE2_NOISETOOL OFF CACHE BOOL "Build Noise Tool" FORCE)
@@ -93,17 +90,9 @@ endif()
 
 # 1. Core Library (Shared)
 file(GLOB_RECURSE CORE_SRC CONFIGURE_DEPENDS "core/src/*.cpp" "core/src/*.c")
-# Check if any sources were found to avoid CMake errors if empty
-if(CORE_SRC)
-    add_library(core_lib STATIC ${CORE_SRC})
-    target_include_directories(core_lib PUBLIC core/include)
-    target_link_libraries(core_lib PUBLIC enet glm::glm FastNoise imgui)
-else()
-    # Dummy target if empty so we don't break CMake before you move files
-    add_library(core_lib INTERFACE)
-    target_include_directories(core_lib INTERFACE core/include)
-    target_link_libraries(core_lib INTERFACE enet glm::glm FastNoise imgui)
-endif()
+add_library(core_lib STATIC ${CORE_SRC})
+target_include_directories(core_lib PUBLIC core/include)
+target_link_libraries(core_lib PUBLIC enet glm::glm FastNoise)
 
 # 2. Server Executable
 file(GLOB_RECURSE SERVER_SRC CONFIGURE_DEPENDS "server/src/*.cpp" "server/src/*.c")

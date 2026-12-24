@@ -22,6 +22,8 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 0.4 Bot client
 - [x] 0.5 Unit tests
 - [x] 0.6 Baseline
+- [x] 1.1 Remove clutter
+- [ ] 1.2 Split the big files
 
 ## Parked
 

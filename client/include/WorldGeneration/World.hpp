@@ -4,15 +4,11 @@
 #include <vector>
 #include <Engine/Shaders.hpp>
 #include <Engine/TextureManager.hpp>
-#include <FastNoise/FastNoise.h>
-#include <set>
 #include <Engine/VramAllocator.hpp>
 #include <Engine/Engine.hpp>
 #include <stack>
-#include <map>
 #include <queue>
 #include <deque>
-#include <numeric>
 #include <IWorldAccesor.hpp>
 #include <mutex>
 #include <thread>
@@ -39,7 +35,6 @@ class World : public IWorldAccessor {
         void loadChunks(glm::vec3 playerPosition);
         void updateBlock(glm::ivec3 position, Block block) override;
         void unloadChunkColumn(glm::ivec2 chunkColumnPos);
-        void requestChunk(glm::ivec2 chunkColumnPos);
         void renderOpaque(glm::vec3 playerPosition);
         void renderTransparent(glm::vec3 playerPosition);
 #ifdef DEBUG

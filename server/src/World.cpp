@@ -54,44 +54,6 @@ World::World(int seed) : seed(seed) {
 
 }
 
-/* deprecated
-void World::getTerrain(glm::ivec2 chunkColumnPosition, ChunkPacket* chunkColumnPacket) {
-    
-    bool chunkColumnExists;
-    {
-        std::lock_guard<std::mutex> lock(chunkColumnsMutex);
-        chunkColumnExists = chunkColumns.find(chunkColumnPosition) != chunkColumns.end();
-
-    }
-    if (!chunkColumnExists) {
-        generateTerrain(chunkColumnPosition);
-    }
-
-    for (int y = 0; y < WorldConfig::CHUNK_COLUMN_HEIGHT; y++){
-        chunkColumnPacket[y].x = chunkColumnPosition.x;
-        chunkColumnPacket[y].z = chunkColumnPosition.y;
-        chunkColumnPacket[y].y = y;
-        std::memset(chunkColumnPacket[y].chunkBlocks, 0, sizeof(chunkColumnPacket[y].chunkBlocks));
-    }
-    
-    {
-        std::lock_guard<std::mutex> lock(chunkColumnsMutex);
-        auto& chunkColumn = chunkColumns[chunkColumnPosition];
-        chunkColumn->playersLoadedChunkColumn++; // Increment the count of players that have loaded this chunk column
-        for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++){
-            for (int y = 0; y < WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT; y++){
-                int chunkY = y / WorldConfig::CHUNK_SIZE;
-                int localY = y % WorldConfig::CHUNK_SIZE;
-                for (int z = 0; z < WorldConfig::CHUNK_SIZE; z++){
-                    chunkColumnPacket[chunkY].chunkBlocks[x * WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_SIZE + localY * WorldConfig::CHUNK_SIZE + z] = chunkColumn->blocks[x][y][z];
-                }
-            }
-        }
-    }
-
-}
-*/
-
 void World::sentAndLoadChunkColumn(glm::ivec2 chunkColumnPosition, ENetPeer* peer) {
 
     ChunkToGenerate chunkToGenerate;
@@ -163,20 +125,13 @@ void World::generateTerrain(glm::ivec2 chunkColumnPosition, ENetPeer* peer) {
             float continentalnessValue = continentalnessSpline.evaluateHeight(continentalnessBuffer[bufferIndex]);
             float erosionValue = erosionSpline.evaluateHeight(erosionBuffer[bufferIndex]);
             float peaksAndValleysValue = peaksAndValleysSpline.evaluateHeight(peaksAndValleysBuffer[bufferIndex]);
-            //std::cout << normalizedNoise * maxHeight << " ";
             int height = continentalnessValue + (erosionValue * peaksAndValleysValue);
             height = std::clamp(height, 1, WorldConfig::MAX_HEIGHT - 1);
             int fillHeight = std::max(height, waterLevel);
             for (int y = 0; y <= fillHeight; y++){
-                int chunkY = y / WorldConfig::CHUNK_SIZE;
-                int localY = y % WorldConfig::CHUNK_SIZE;
                 chunkColumn.blocks[x][y][z] = getBlockFromHeight(y, height);
             }
-            //chunkColumn.Blocks[x][0][z] = 1;
-            //chunkColumn.Blocks[x][63][z] = 2;
-            //chunkColumn.Blocks[x][WorldConfig::MAX_HEIGHT-1][z] = 1;
         }
-        //std::cout << std::endl;
     }
 
     // decoration pass 
@@ -205,7 +160,6 @@ void World::generateTerrain(glm::ivec2 chunkColumnPosition, ENetPeer* peer) {
 
             int bufferIndex = ((worldZ - startz) * paddedSize) + (worldX - startx);
             float vegetationValue = vegetationBuffer[bufferIndex];
-            //std::cout << normalizedNoise * maxHeight << " ";
 
             float continentalnessValue = continentalnessSpline.evaluateHeight(continentalnessBuffer[bufferIndex]);
             float erosionValue = erosionSpline.evaluateHeight(erosionBuffer[bufferIndex]);
@@ -269,7 +223,6 @@ void World::unloadChunkColumns(std::vector<glm::ivec2> &chunkColumnsToUnload) {
 
 void World::terrainGenerationWorkerThread() {
 
-    int chunksGenerated = 0;
     while (terrainGenerationThreadsRunning) {
 
         ChunkToGenerate chunkToGenerate[chunkToGeneratePerThread];
@@ -294,7 +247,6 @@ void World::terrainGenerationWorkerThread() {
         }
 
 
-        ChunkPacket chunkPackets[chunkToGeneratePerThread][WorldConfig::CHUNK_COLUMN_HEIGHT];
         for (int i = 0; i < chunksToGenerateCount; i++){
             generateTerrain({chunkToGenerate[i].x, chunkToGenerate[i].z}, chunkToGenerate[i].peer);
         }

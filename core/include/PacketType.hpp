@@ -33,11 +33,6 @@ struct ChunkPacketHeader {
     const PacketType type = PacketType::Chunk;
     int32_t x,y,z;
 };
-struct RequestChunkPacket { // deprecated, not used anymore, but kept for reference
-    const PacketType type = PacketType::RequestChunk;
-    int32_t chunkColumnX;
-    int32_t chunkColumnZ;
-};
 struct PlayerMovePacket {
     const PacketType type = PacketType::PlayerMove;
     uint32_t sequenceID;
