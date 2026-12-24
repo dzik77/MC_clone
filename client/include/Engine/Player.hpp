@@ -25,9 +25,6 @@ class Player : Entity {
             currentState = {0, glm::vec3(0.0f, 80.0f, 0.0f), -90.0f, 0.0f, 0, 0.0f, 0.0f, 0.0f};
             mesh = Mesh::buildHumanoid();
         }
-        ~Player() {
-            mesh.destroy();
-        }
 
         Camera camera;
 
@@ -83,7 +80,7 @@ class Player : Entity {
         struct Mesh {
             std::vector<Vertex> vertices;
             std::vector<uint16_t> indices;
-            GLuint VAO,VBO,EBO;
+            GLuint VAO = 0, VBO = 0, EBO = 0;
 
             void create();
             void render();

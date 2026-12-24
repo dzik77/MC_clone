@@ -49,6 +49,7 @@ class VramAllocator{
 
         GLuint getVertexBufferID() const { return VBO; }
         GLuint getIndexBufferID() const { return EBO; }
+        std::size_t getTotalBytes() const { return VBOSize + EBOSize; }
         //uint32_t* getVertexData() const { return vertexData; }
         //uint16_t* getIndexData() const { return indexData; }
 

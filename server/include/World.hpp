@@ -14,6 +14,7 @@
 #include <hash.hpp>
 #include <iostream>
 #include <thread>
+#include <atomic>
 #include <condition_variable>
 #include <ChunkCompression.hpp>
 #include <cstring>
@@ -27,7 +28,7 @@ struct ChunkSendBuffer {
 class World : public IWorldAccessor {
     public:
 
-        World();
+        explicit World(int seed);
         ~World();
 
         // terain generation
@@ -130,7 +131,7 @@ class World : public IWorldAccessor {
     // Multithreading
     const int chunkToGeneratePerThread = 10;
     const int terrainGenerationThreadsCount = 4;
-    bool terrainGenerationThreadsRunning = true;
+    std::atomic<bool> terrainGenerationThreadsRunning = true;
     void terrainGenerationWorkerThread();
     std::vector<std::thread> terrainGenerationThreads;
 
@@ -155,6 +156,6 @@ class World : public IWorldAccessor {
     }
     const int waterLevel = 62; // Water level in the world
 
-    int seed = 67;
+    const int seed;
 
 };

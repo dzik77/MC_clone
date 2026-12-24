@@ -17,6 +17,9 @@
 #include <Engine/FreeCamera.hpp>
 #include <Engine/TextureManager.hpp>
 #include <PhysicsEngine.hpp>
+#include <Game/LaunchOptions.hpp>
+#include <Game/TestRunner.hpp>
+#include <memory>
 
 // DEBUGGING
 
@@ -30,11 +33,16 @@
 class Game{
     public:
 
-        Game();
+        explicit Game(const LaunchOptions& options);
         ~Game();
-        void run();
+        // Returns the exit code of the process.
+        int run();
 
     private:
+
+        friend class TestRunner;
+        LaunchOptions options;
+        std::unique_ptr<TestRunner> testRunner; // only in test mode
 
         GLFWwindow* window;
         World world;
@@ -84,6 +92,7 @@ class Game{
         bool focus = true;
 
         void processInput(float deltaTime);
+        void applyMovementInput(uint8_t input, float deltaTime);
         static void error_callback(int error, const char* description);
         static void framebuffer_size_callback(GLFWwindow* window, int width, int height);
         static void mouse_callback(GLFWwindow* Window, double xpos, double ypos);

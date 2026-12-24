@@ -55,3 +55,6 @@ build.ninja
 
 #textures
 block/
+
+# Screenshots and metrics written by tools/play_test.py
+test-output/

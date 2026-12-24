@@ -1,7 +1,7 @@
 #include "World.hpp"
 #include <cstring>
 
-World::World() {
+World::World(int seed) : seed(seed) {
 
     // Initialize noise generators for terrain generation 
     continentalness = FastNoise::New<FastNoise::Simplex>();

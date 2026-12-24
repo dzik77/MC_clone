@@ -1,13 +1,15 @@
 #include "Server.hpp"
 #include <DBG.hpp>
+#include <ProcessStats.hpp>
+#include <fstream>
 
-Server::Server() {
+Server::Server(const ServerOptions& options) : options(options), world(options.seed) {
     if (enet_initialize() != 0) {
         throw std::runtime_error("Failed to initialize ENet");
     }
 
     address.host = ENET_HOST_ANY; // Bind to all available interfaces
-    address.port = 1234; // Set the port number
+    address.port = options.port; // Set the port number
 
     server = enet_host_create(&address, 32, 2, 0, 0); // Create the server host
     if (server == nullptr) {
@@ -58,7 +60,7 @@ Server::~Server() {
 
 void Server::run() {
     
-    running = true;
+    consoleThread = std::thread(&Server::consoleInput, this);
     world.startTerrainGenerationThreads();
 
     while(running) {
@@ -188,7 +190,9 @@ void Server::run() {
                 for (int y = 0; y < WorldConfig::CHUNK_COLUMN_HEIGHT; y++) {
                     ENetPacket* packet = enet_packet_create(chunkColumnBuffers[y].data, chunkColumnBuffers[y].length, ENET_PACKET_FLAG_RELIABLE);
                     enet_peer_send(chunkToSend.peer, 0, packet);
+                    columnBytesSent += chunkColumnBuffers[y].length;
                 }
+                columnsSent++;
                 delete[] chunkColumnBuffers;
                 //std::osyncstream(std::cout) << "Sent chunk at position: (" << chunkToSend.chunkPacket.position.x << ", " << chunkToSend.chunkPacket.position.y << ") to client." << std::endl;
                 world.chunksToSend.pop();
@@ -225,6 +229,9 @@ void Server::run() {
 #endif
 
         auto tickEndTime = std::chrono::high_resolution_clock::now();
+        if (!options.metricsFile.empty()) {
+            tickMilliseconds.push_back(std::chrono::duration<double, std::milli>(tickEndTime - tickStartTime).count());
+        }
         auto tickDuration = std::chrono::duration_cast<std::chrono::milliseconds>(tickEndTime - tickStartTime);
         if (tickDuration < TICK_DURATION) {
             std::this_thread::sleep_for(TICK_DURATION - tickDuration);
@@ -234,9 +241,25 @@ void Server::run() {
 
     }
 
+    // getline cannot be interrupted, so the thread is left behind and ends with the process.
     consoleThread.detach();
     world.stopTerrainGenerationThreads();
+    if (!options.metricsFile.empty()) writeMetrics();
 
+}
+
+void Server::writeMetrics() const {
+    std::ofstream file(options.metricsFile);
+    file << "{\n"
+         << "  \"ticks\": " << tickMilliseconds.size() << ",\n"
+         << "  \"tick_ms_median\": " << ProcessStats::percentile(tickMilliseconds, 0.5) << ",\n"
+         << "  \"tick_ms_p99\": " << ProcessStats::percentile(tickMilliseconds, 0.99) << ",\n"
+         << "  \"tick_ms_max\": " << ProcessStats::percentile(tickMilliseconds, 1.0) << ",\n"
+         << "  \"columns_sent\": " << columnsSent << ",\n"
+         << "  \"bytes_per_column\": " << (columnsSent ? columnBytesSent / columnsSent : 0) << ",\n"
+         << "  \"rss_mib\": " << ProcessStats::residentMiB() << ",\n"
+         << "  \"rss_peak_mib\": " << ProcessStats::peakResidentMiB() << "\n"
+         << "}\n";
 }
 
 void Server::sendUnloadChunkColumnPacket(ENetPeer* peer, glm::ivec2 chunkColumnPos) {

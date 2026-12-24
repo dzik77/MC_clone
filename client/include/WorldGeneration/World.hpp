@@ -72,6 +72,11 @@ class World : public IWorldAccessor {
 
         // multithreading
         void uploadChunksToGPU();
+
+        // True when every column in view has arrived, is meshed and is on the GPU.
+        bool isFullyLoaded(glm::vec3 playerPosition);
+        // Size of all buffers this class reserved on the GPU.
+        size_t getGpuBufferBytes() const;
         
         private:
         
@@ -115,6 +120,7 @@ class World : public IWorldAccessor {
         };
         int timeStamp = 0;
         std::deque<MeshJob> chunksToGenerateMeshQueue;
+        int meshJobsInProgress = 0; // taken from the queue, not yet handed to the upload queue
         std::mutex chunksToGenerateMeshQueue_mutex;
         std::condition_variable chunksToGenerateMeshQueue_cv;
         const int meshesToGeneratePerThread = 10;

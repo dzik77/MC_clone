@@ -1,0 +1,94 @@
+#pragma once
+#include <glad/glad.h>
+#include <Game/LaunchOptions.hpp>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <glm/glm.hpp>
+#include <map>
+#include <string>
+#include <vector>
+
+class Game;
+
+// Plays a scripted scenario inside the real game loop, so tests run the same code as a player.
+//
+// The window stays hidden. Pixels of a hidden window are undefined in OpenGL, so everything is
+// drawn into an offscreen framebuffer and the screenshots are read back from there.
+//
+// Game::run calls beginFrame before anything is drawn and endFrame after the last draw call.
+class TestRunner {
+    public:
+
+        TestRunner(Game& game, const LaunchOptions& options);
+        ~TestRunner();
+
+        void beginFrame();
+        void endFrame();
+
+        bool isFinished() const { return currentStep >= steps.size() || failed; }
+        // Same bit layout as Game::processInput builds from the keyboard.
+        uint8_t getInput() const { return input; }
+
+        // Writes metrics.json and returns the exit code of the process.
+        int finish();
+
+        // Counts OpenGL errors reported by the driver. Installed only outside benchmarks, because
+        // synchronous debug output slows the driver down.
+        static void APIENTRY onOpenGLMessage(GLenum source, GLenum type, GLuint id, GLenum severity,
+                                             GLsizei length, const GLchar* message, const void* userParam);
+
+    private:
+
+        using Clock = std::chrono::steady_clock;
+
+        // A step runs once per frame until it returns true.
+        struct Step {
+            std::string name;
+            std::function<bool()> update;
+        };
+
+        Game& game;
+        LaunchOptions options;
+        std::vector<Step> steps;
+        size_t currentStep = 0;
+        Clock::time_point stepStart;
+        Clock::time_point runStart;
+        bool isFirstFrameOfStep = true;
+        bool failed = false;
+        bool isWaitingForWorld = false;
+        uint8_t input = 0;
+        std::string pendingScreenshot;
+        glm::vec3 playerStart{0.0f};
+        glm::ivec3 targetBlock{0};
+
+        GLuint framebuffer = 0, colorTexture = 0, depthBuffer = 0;
+        GLuint timeQueries[4] = {};
+        uint64_t frameIndex = 0;
+
+        std::map<std::string, double> metrics;
+        int openGLErrors = 0;
+
+        // Frame time samples of the benchmark section that is running now.
+        bool isSampling = false;
+        Clock::time_point lastFrameEnd;
+        std::vector<double> frameMilliseconds;
+        std::vector<double> gpuMilliseconds;
+
+        double secondsInStep() const;
+        void fail(const std::string& reason);
+
+        // Building blocks for scenarios
+        void addWaitUntilLoaded();
+        void addCamera(glm::vec3 position, float yaw, float pitch);
+        void addScreenshot(const std::string& name);
+        void addHoldInput(uint8_t heldInput, double seconds);
+        void addWait(double seconds);
+        void addAction(const std::string& name, std::function<void()> action);
+        void addBenchmark(const std::string& name, double seconds, float degreesPerSecond = 0.0f);
+
+        void buildSmokeScenario();
+        void buildBenchScenario();
+
+        void writeScreenshot(const std::string& name);
+};

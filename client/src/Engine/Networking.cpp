@@ -61,11 +61,19 @@ void Networking::sendDestroyBlockPacket(glm::ivec3 position) {
 
 }
 
-bool Networking::connectToServer(std::string ip)
+void Networking::disconnect() {
+    // Without this the server keeps the player until its connection times out.
+    if (!serverPeer) return;
+    enet_peer_disconnect_now(serverPeer, 0);
+    enet_host_flush(client);
+    serverPeer = nullptr;
+}
+
+bool Networking::connectToServer(std::string ip, uint16_t port)
 {
 
     enet_address_set_host(&address, ip.c_str());
-    address.port = 1234;
+    address.port = port;
 
     serverPeer = enet_host_connect(client, &address, 2, 0);
     if (serverPeer == nullptr) {

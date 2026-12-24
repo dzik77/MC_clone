@@ -20,12 +20,19 @@ inline bool operator==(const ENetAddress& lhs, const ENetAddress& rhs) {
 #include <PhysicsEngine.hpp>
 #include <chrono>
 
+struct ServerOptions {
+    uint16_t port = 1234;
+    int seed = 67;
+    std::string metricsFile; // written on shutdown, empty means none
+};
+
 class Server{
     public:
 
-        Server();
+        explicit Server(const ServerOptions& options);
         ~Server();
         void run();
+        void stop() { running = false; } // safe to call from a signal handler
 
     private:
 
@@ -33,7 +40,14 @@ class Server{
         const int TARGET_TPS = 60; // Target ticks per second
         const std::chrono::milliseconds TICK_DURATION = std::chrono::milliseconds(1000 / TARGET_TPS);
 
-        std::atomic<bool> running;
+        ServerOptions options;
+        std::atomic<bool> running{true};
+
+        // Collected for the metrics file
+        std::vector<double> tickMilliseconds;
+        uint64_t columnsSent = 0;
+        uint64_t columnBytesSent = 0;
+        void writeMetrics() const;
 
         // networking
         ENetHost* server;

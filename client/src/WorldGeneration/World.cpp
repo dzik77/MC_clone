@@ -456,6 +456,7 @@ void World::meshGenerationWorkerThread() {
                 chunksToGenerateMeshQueue.pop_front();
                 jobCount++;
             }
+            meshJobsInProgress += jobCount;
         }
 
         // Generate meshes for the jobs
@@ -484,6 +485,10 @@ void World::meshGenerationWorkerThread() {
                     chunksToUploadToGPU.push_back(chunkPos);
                 }
             }
+        }
+        {
+            std::lock_guard<std::mutex> lock(chunksToGenerateMeshQueue_mutex);
+            meshJobsInProgress -= jobCount;
         }
 
     }
@@ -576,6 +581,38 @@ void World::uploadChunksToGPU() {
         chunksUploadedThisFrame++;
     }
     
+}
+
+size_t World::getGpuBufferBytes() const {
+    return vramAllocator.getTotalBytes() + PREALLOCATE_CHUNKS * sizeof(ChunkPosition) + indirectCommandBufferSize;
+}
+
+bool World::isFullyLoaded(glm::vec3 playerPosition) {
+
+    {
+        std::lock_guard<std::mutex> lock(chunksToGenerateMeshQueue_mutex);
+        if (!chunksToGenerateMeshQueue.empty() || meshJobsInProgress > 0) return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(chunksToUploadToGPU_mutex);
+        if (!chunksToUploadToGPU.empty()) return false;
+    }
+    if (chunkColumn.empty()) return false; // not connected yet
+    if (!receivedChunks.empty() || !chunksToGenerateMesh.empty() || !chunksGeneratedOnEdge.empty()) return false;
+
+    const glm::ivec2 center = {
+        static_cast<int>(std::floor(playerPosition.x / WorldConfig::CHUNK_SIZE)),
+        static_cast<int>(std::floor(playerPosition.z / WorldConfig::CHUNK_SIZE))
+    };
+    for (auto offset : chunksToLoadOffset) {
+        auto it = chunkColumn.find(center + offset);
+        if (it == chunkColumn.end()) return false;
+        for (const Chunk& chunk : it->second->chunks) {
+            if (!chunk.isMeshGenerated) return false;
+        }
+    }
+    return true;
+
 }
 
 void World::renderOpaque(glm::vec3 playerPosition) {

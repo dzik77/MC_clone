@@ -31,7 +31,8 @@ class Networking {
         void sendPlayerMovePacket(SavedClientState state);
         void sendPlaceBlockPacket(glm::ivec3 position, Block block);
         void sendDestroyBlockPacket(glm::ivec3 position);
-        bool connectToServer(std::string ip);
+        bool connectToServer(std::string ip, uint16_t port);
+        void disconnect();
         void pollEvents();
         void handleEvents(ENetEvent& event);
 

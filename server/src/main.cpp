@@ -1,13 +1,34 @@
 #include <Server.hpp>
+#include <CommandLine.hpp>
+#include <csignal>
 #include <cstdlib>
 
-int main(){
-    
+namespace {
+    Server* runningServer = nullptr;
+    void handleStopSignal(int) {
+        if (runningServer) runningServer->stop();
+    }
+}
+
+int main(int argc, char** argv){
+
     try {
-        Server server;
+        const CommandLine commandLine(argc, argv);
+        ServerOptions options;
+        options.port = static_cast<uint16_t>(commandLine.getInt("--port", options.port));
+        options.seed = commandLine.getInt("--seed", options.seed);
+        options.metricsFile = commandLine.getString("--metrics", "");
+
+        Server server(options);
+        // Ctrl+C and "kill" end the current tick and shut down cleanly.
+        runningServer = &server;
+        std::signal(SIGINT, handleStopSignal);
+        std::signal(SIGTERM, handleStopSignal);
         server.run();
+        // Skips static destructors: the console thread may still be blocked reading stdin.
+        std::cout.flush();
         std::_Exit(0);
-    } 
+    }
     catch (const std::exception& e){
         std::cerr << "Fatal Error during startup: " << e.what() << std::endl;
         return EXIT_FAILURE;

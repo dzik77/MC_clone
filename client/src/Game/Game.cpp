@@ -1,6 +1,6 @@
 #include <Game/Game.hpp>
 
-Game::Game() {
+Game::Game(const LaunchOptions& options) : options(options) {
     if (enet_initialize() != 0) {
         std::cerr << "Failed to initialize ENet." << std::endl;
         throw std::runtime_error("Failed to initialize ENet.");
@@ -23,7 +23,13 @@ Game::Game() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    window = glfwCreateWindow(800, 600, "Introduction Game", nullptr, nullptr);
+    if (options.isTest()) {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, options.testScenario == "bench" ? GLFW_FALSE : GLFW_TRUE);
+    }
+
+    window = glfwCreateWindow(options.width, options.height, "Introduction Game", nullptr, nullptr);
     if (!window) {
         std::cerr << "Failed to create GLFW window." << std::endl;
         glfwTerminate();
@@ -34,9 +40,12 @@ Game::Game() {
 
     glfwSetWindowUserPointer(window, this);
     glfwMakeContextCurrent(window);
-    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED); 
     glfwSwapInterval(0);
-    glfwSetCursorPosCallback(window, mouse_callback);
+    if (!options.isTest()) {
+        // A test must never take the mouse away from the desktop.
+        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        glfwSetCursorPosCallback(window, mouse_callback);
+    }
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
         std::cerr << "Failed to initialize GLAD." << std::endl;
@@ -74,7 +83,7 @@ Game::Game() {
     std::cout << "Vendor: " << glGetString(GL_VENDOR) << std::endl;
 
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
-    glViewport(0,0,800,600);
+    glViewport(0,0,options.width,options.height);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
@@ -103,7 +112,16 @@ Game::Game() {
     
     // player
     player.initialize(&world);
-    
+
+    if (options.isTest()) {
+        testRunner = std::make_unique<TestRunner>(*this, options);
+        if (options.testScenario != "bench") {
+            glEnable(GL_DEBUG_OUTPUT);
+            glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+            glDebugMessageCallback(TestRunner::onOpenGLMessage, testRunner.get());
+        }
+    }
+
 }
 
 void Game::loadTextures() {
@@ -114,6 +132,9 @@ void Game::loadTextures() {
 
 Game::~Game(){
 
+    testRunner.reset();
+    // Everything that owns OpenGL objects has to go before the window takes the context with it.
+    player.mesh.destroy();
     world.clean();
     textureArray.clean();
 
@@ -128,16 +149,18 @@ Game::~Game(){
     enet_deinitialize();
 }
 
-void Game::run() {
+int Game::run() {
     
     std::cout << "Attempting to connect to server..." << std::endl;
-    while (!networking.connectToServer("127.0.0.1"));
+    for (int attempt = 1; !networking.connectToServer(options.host, options.port); attempt++) {
+        if (options.isTest() && attempt == 3) throw std::runtime_error("The test could not reach the server.");
+    }
     std::cout << "Connected to server!" << std::endl;
     world.setServerPeer(networking.getServerPeer());
 
     shaderWorld.use();
     shaderWorld.setInt("textureArray", 0);
-    projection = glm::perspective(glm::radians(90.0f), 800.f / 600.f, 0.1f, 1000.f);
+    projection = glm::perspective(glm::radians(90.0f), (float)options.width / (float)options.height, 0.1f, 1000.f);
     shaderWorld.setMat4("model", glm::mat4(1.f));
 
     float lastFrame, currentFrame, deltaTime;
@@ -163,6 +186,8 @@ void Game::run() {
             lastFPSmeasure = currentFrame;
         }
 
+
+        if (testRunner) testRunner->beginFrame();
 
         //input
         processInput(deltaTime);
@@ -244,11 +269,19 @@ void Game::run() {
         }
 #endif
 
+        if (testRunner) {
+            testRunner->endFrame();
+            if (testRunner->isFinished()) break;
+        }
+
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
     
     world.stopMeshGenerationThreads();
+    networking.disconnect();
+
+    return testRunner ? testRunner->finish() : 0;
 
 }
 
@@ -296,7 +329,22 @@ glm::mat4 Game::getActiveView() {
     return glm::lookAt(camPos, eyePos, up);
 }
 
+void Game::applyMovementInput(uint8_t input, float deltaTime) {
+    if (!freeCameraMode){
+        player.handleInput(input);
+    } else {
+        freeCamera.KeyboardInput(input, deltaTime);
+        player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, 1.62f, 0.0f));
+        player.currentState.predictedPosition = player.getPosition();
+    }
+}
+
 void Game::processInput(float deltaTime) {
+
+    if (testRunner) {
+        applyMovementInput(testRunner->getInput(), deltaTime);
+        return;
+    }
 
     uint8_t input = 0;
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS){
@@ -324,13 +372,7 @@ void Game::processInput(float deltaTime) {
         input |= 0b10000000; // LEFT MOUSE BUTTON
     }
 
-    if (!freeCameraMode){
-        player.handleInput(input);
-    } else {
-        freeCamera.KeyboardInput(input, deltaTime);
-        player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, 1.62f, 0.0f));
-        player.currentState.predictedPosition = player.getPosition();
-    }
+    applyMovementInput(input, deltaTime);
 
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS){
         glfwSetWindowShouldClose(window, true);
