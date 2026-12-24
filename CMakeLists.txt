@@ -84,6 +84,13 @@ add_subdirectory("deps/FastNoise2")
 
 # --- Project Targets ---
 
+# Runtime checks for test builds: cmake -DSANITIZE=address,undefined (or thread)
+set(SANITIZE "" CACHE STRING "Sanitizers to build the game with")
+if(SANITIZE)
+    add_compile_options(-fsanitize=${SANITIZE} -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=${SANITIZE})
+endif()
+
 # 1. Core Library (Shared)
 file(GLOB_RECURSE CORE_SRC CONFIGURE_DEPENDS "core/src/*.cpp" "core/src/*.c")
 # Check if any sources were found to avoid CMake errors if empty
@@ -161,3 +168,28 @@ if(CLIENT_SRC)
     add_dependencies(client_app client_assets)
 
 endif()
+
+# 4. Bots: headless players for load tests
+add_executable(bot_app bot/src/main.cpp)
+target_link_libraries(bot_app PRIVATE core_lib Threads::Threads)
+
+# --- Tests: run with "ctest --test-dir <build> -j" ---
+enable_testing()
+
+add_executable(codec_test tests/codec_test.cpp)
+target_link_libraries(codec_test PRIVATE core_lib)
+
+add_executable(physics_test tests/physics_test.cpp)
+target_link_libraries(physics_test PRIVATE core_lib)
+
+add_executable(allocator_test tests/allocator_test.cpp client/src/Engine/VramAllocator.cpp client/src/glad/glad.c)
+target_include_directories(allocator_test PRIVATE client/include)
+target_link_libraries(allocator_test PRIVATE core_lib ${CMAKE_DL_LIBS})
+
+add_executable(terrain_test tests/terrain_test.cpp server/src/World.cpp server/src/TerrainSpline.cpp)
+target_include_directories(terrain_test PRIVATE server/include)
+target_link_libraries(terrain_test PRIVATE core_lib Threads::Threads)
+
+foreach(test codec_test physics_test allocator_test terrain_test)
+    add_test(NAME ${test} COMMAND ${test})
+endforeach()
