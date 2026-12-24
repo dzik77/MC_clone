@@ -512,7 +512,7 @@ void World::uploadChunksToGPU() {
         if (chunk.ssboIndex == -1) {
             continue; // chunk not assigned an SSBO index, ignore
         }
-        
+         
         std::unique_lock<std::mutex> lock(chunk.meshMutex, std::try_to_lock);
         if (!lock.owns_lock()) {
             continue; // Worker is currently meshing this chunk, ignore and try again later

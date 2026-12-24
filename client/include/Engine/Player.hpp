@@ -104,11 +104,13 @@ class Player : Entity {
                 
         Mesh mesh;
 
-    private:
+        // TODO: Consider moving this to private. moved temporarily to public for f2 camera mode state access
+        SavedClientState currentState;
+ 
+        private:
         
         IWorldAccessor* worldAccessor = nullptr;
-
-        SavedClientState currentState;
+        
 
         BlockUpdate blockUpdate;
 

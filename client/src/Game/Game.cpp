@@ -189,6 +189,7 @@ void Game::run() {
         world.uploadChunksToGPU();
         world.renderOpaque(player.getPosition());
         
+        /*
         if (freeCameraMode || viewMode != ViewMode::FirstPerson){
             shaderPlayer.use();
             shaderPlayer.setMat4("projection", projection);
@@ -201,6 +202,7 @@ void Game::run() {
             glUniformMatrix4fv(glGetUniformLocation(shaderPlayer.getID(), "partTransforms"), 6, GL_FALSE, glm::value_ptr(partTransforms[0]));
             player.mesh.render();
         }
+        */
         
         shaderWorld.use();
         world.renderTransparent(player.getPosition());
@@ -327,6 +329,7 @@ void Game::processInput(float deltaTime) {
     } else {
         freeCamera.KeyboardInput(input, deltaTime);
         player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, 1.62f, 0.0f));
+        player.currentState.predictedPosition = player.getPosition();
     }
 
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS){
