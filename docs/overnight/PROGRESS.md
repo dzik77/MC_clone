@@ -21,7 +21,7 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 0.3 Test mode in the client
 - [x] 0.4 Bot client
 - [x] 0.5 Unit tests
-- [ ] 0.6 Baseline
+- [x] 0.6 Baseline
 
 ## Parked
 

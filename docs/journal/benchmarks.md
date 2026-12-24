@@ -1,0 +1,16 @@
+# Benchmarks
+
+Written by `tools/benchmark.py`. Same seed, same camera positions, 1280x720, no frame cap, nothing else running.
+Times are in milliseconds, lower is better.
+
+- **horizon, turning, above, ground**: average frame time looking along the ground, while turning around, from
+  high up, and straight down. **1% low** is the slowest frame out of every hundred, over the horizon view.
+- **load**: seconds from the first frame until the whole view is on the GPU.
+- **RAM / GPU**: MiB used by the client at the end, and MiB of buffers it reserved on the GPU.
+- **server tick**: median / p99 with one player (client rows) or 16 bots (server rows).
+
+| Step | Runs on | horizon | 1% low | turning | above | ground | load s | RAM | GPU | server tick | server peak RAM | bytes per column |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0.6 baseline | RTX 5060 | 0.89 | 0.90 | 0.88 | 0.89 | 0.85 | 2.5 | 718 | 1025 | 0.12 / 1.04 | 222 | 4006 |
+| 0.6 baseline | integrated GPU | 6.89 | 6.96 | 6.88 | 6.78 | 6.99 | 3.3 | 702 | 1025 | 0.11 / 0.99 | 224 | 4006 |
+| 0.6 baseline | server, 16 bots | | | | | | | | | 2.08 / 2.76 | 3336 | 4006 |

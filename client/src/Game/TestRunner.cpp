@@ -112,16 +112,16 @@ void TestRunner::buildBenchScenario() {
     addWaitUntilLoaded();
     addCamera(glm::vec3(0.0f, 100.0f, 0.0f), 0.0f, -5.0f);
     addWait(1.0);
-    addBenchmark("horizon", 5.0);
+    addBenchmark("horizon", 3.0);
     addScreenshot("horizon");
-    addBenchmark("turning", 6.0, 60.0f);
+    addBenchmark("turning", 4.0, 90.0f);
     addCamera(glm::vec3(0.0f, 220.0f, 0.0f), 45.0f, -40.0f);
     addWait(0.5);
-    addBenchmark("above", 5.0);
+    addBenchmark("above", 3.0);
     addScreenshot("above");
     addCamera(glm::vec3(0.0f, 100.0f, 0.0f), 0.0f, -89.0f);
     addWait(0.5);
-    addBenchmark("ground", 3.0);
+    addBenchmark("ground", 2.0);
 }
 
 // ---------------------------------------------------------------------------------------------
