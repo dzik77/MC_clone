@@ -102,12 +102,22 @@ int main() {
         CHECK(waitFor({&first, &second}, [&] { return first.columnsReceived >= columnsInReach && second.columnsReceived >= columnsInReach; }));
         CHECK(static_cast<int>(first.columns.size()) == columnsInReach);
 
-        // An edit reaches the other player, and not its author.
+        // An edit reaches the other player, and comes back to its author as a confirmation.
         const glm::ivec3 position(2, 200, 0);
         first.place(position, Block::STONE);
-        CHECK(waitFor({&first, &second}, [&] { return second.updatesReceived == 1; }));
+        CHECK(waitFor({&first, &second}, [&] { return first.updatesReceived == 1 && second.updatesReceived == 1; }));
         CHECK(second.get(position) == Block::STONE);
-        CHECK(first.updatesReceived == 0);
+
+        // Two players change the same block at the same moment. Whoever was second wins, for both.
+        for (int round = 0; round < 20; round++) {
+            const int before = first.updatesReceived;
+            first.place(position, Block::LOG);
+            second.place(position, Block::DIRT);
+            CHECK(waitFor({&first, &second}, [&] { return first.updatesReceived == before + 2 && second.updatesReceived == before + 2; }));
+            CHECK(first.get(position) == second.get(position));
+        }
+        const int updatesSoFar = second.updatesReceived;
+        const Block lastBlock = second.get(position);
 
         // Edits all over the map while a third player is still loading it. Each one has to arrive,
         // either inside the column or after it.
@@ -124,7 +134,7 @@ int main() {
                 }
             }
         }
-        CHECK(waitFor({&first, &second, &third}, [&] { return third.columnsReceived >= columnsInReach && second.updatesReceived >= 1001; }));
+        CHECK(waitFor({&first, &second, &third}, [&] { return third.columnsReceived >= columnsInReach && second.updatesReceived >= updatesSoFar + 1000; }));
         waitFor({&third}, [&, start = std::chrono::steady_clock::now()] { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(200); });
         CHECK(third.columnsReceived == columnsInReach); // and nothing is sent twice
         int lost = 0;
@@ -132,7 +142,7 @@ int main() {
             if (first.columns.contains(ChunkMath::columnOf(edit)) && third.get(edit) != Block::LOG) lost++;
         }
         CHECK(lost == 0);
-        CHECK(third.get(position) == Block::STONE);
+        CHECK(third.get(position) == lastBlock);
         std::cout << "third player: " << third.updatesReceived << " of " << edits.size() << " edits came as updates, the rest inside columns" << std::endl;
     }
 

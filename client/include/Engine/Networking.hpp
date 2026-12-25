@@ -24,6 +24,7 @@ struct ReceivedColumn {
 struct SavedClientState {
     uint32_t sequenceID;
     uint8_t input;
+    bool wasSimulated; // false when the free camera or the P key kept the player from walking
     float yaw, pitch;
     // After the move
     glm::vec3 predictedPosition;
@@ -84,6 +85,7 @@ class Networking {
         World* world = nullptr;
         int correctionCount = 0;
         uint32_t currentSequenceID = 1;
+        uint32_t lastAnsweredSequenceID = 0;
         std::deque<SavedClientState> clientStateHistory;
         // If a rejection ever needs to replay more than this many buffered inputs (e.g. after a
         // network stall backs up clientStateHistory), replaying them all synchronously would stall

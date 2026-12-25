@@ -49,11 +49,13 @@ class Player : Entity {
 
         // One tick of walking, jumping and falling.
         void move(uint8_t input);
+        // A tick without moving. The camera must not go on gliding between two old positions.
+        void standStill() { previousPosition = position; }
         // One tick of breaking and placing. Separate, because a replay after a correction repeats only the moves.
         void useHands(uint8_t input);
         std::vector<BlockUpdate> takeBlockUpdates() { return std::exchange(blockUpdates, {}); }
 
-        SavedClientState getState(uint8_t input) const { return {0, input, Yaw, Pitch, position, velocity, onGround}; }
+        SavedClientState getState(uint8_t input, bool wasSimulated) const { return {0, input, wasSimulated, Yaw, Pitch, position, velocity, onGround}; }
 
         // Places the camera between the last two ticks, 0 is the older one.
         void updateCamera(float progress) { camera.setPosition(glm::mix(previousPosition, position, progress) + EYE_OFFSET); }

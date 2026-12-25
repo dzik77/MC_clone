@@ -52,7 +52,7 @@ class Server{
         ENetHost* server;
         ENetAddress address;
         void handlePacket(ENetEvent& event);
-        void editBlock(ENetPeer* author, glm::ivec3 position, Block block);
+        void editBlock(glm::ivec3 position, Block block);
         void sendUnloadChunkColumnPacket(ENetPeer* peer, glm::ivec2 chunkColumnPos);
 
         // Players. ENet keeps the id of each player with the connection (peer->data).

@@ -74,8 +74,8 @@ class WorldRenderer {
             GLuint commandBuffer = 0;
             DrawElementsIndirectCommand* mappedCommands = nullptr;
             size_t commandCapacity = 0;
-            // Slots of columns removed during this frame. An earlier frame may still draw them, so they
-            // can only be used again when this frame is finished.
+            // Slots of columns that were removed after this frame was drawn. They can only be used again
+            // when the GPU has finished it.
             std::vector<int> retiredPositionSlots;
         };
         static constexpr int FRAMES = 3;

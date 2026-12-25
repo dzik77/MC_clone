@@ -1,0 +1,56 @@
+// A saved world comes back the same, and a damaged file neither crashes the server nor gets lost.
+#include "check.hpp"
+#include <WorldSave.hpp>
+#include <fstream>
+
+int main() {
+    namespace fs = std::filesystem;
+    const fs::path folder = fs::temp_directory_path() / ("mc-save-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+
+    ColumnBlocks column;
+    column.set(1, 2, 3, Block::STONE);
+    column.set(15, 200, 0, Block::LOG);
+    const glm::ivec2 negative(-1, -33), positive(40, 5);
+    {
+        WorldSave save(folder, 123);
+        CHECK(save.getEdits(negative).empty());
+        save.storeSection(negative, 0, column.sections[0]);
+        save.storeSection(negative, 12, column.sections[12]);
+        save.storeSection(positive, 12, column.sections[12]);
+        save.storePlayer("Ann", {{1.5f, 70.0f, -8.25f}, 90.0f, -10.0f});
+        save.saveChanges();
+        // Edits after the save was started belong to the next one.
+        column.set(1, 2, 4, Block::DIRT);
+        save.storeSection(negative, 0, column.sections[0]);
+    }
+    {
+        WorldSave save(folder, 999);
+        CHECK(save.getSeed() == 123); // the world keeps its seed
+        const auto edits = save.getEdits(negative);
+        CHECK(edits.size() == 2);
+        CHECK(edits.at(0)->get(1, 2, 3) == Block::STONE && edits.at(0)->get(1, 2, 4) == Block::DIRT);
+        CHECK(edits.at(12)->get(15, 8, 0) == Block::LOG);
+        CHECK(save.getEdits(positive).size() == 1);
+        CHECK(save.getEdits({0, 0}).empty());
+        CHECK(save.findPlayer("Ann") && save.findPlayer("Ann")->position == glm::vec3(1.5f, 70.0f, -8.25f));
+        CHECK(!save.findPlayer("Bob"));
+    }
+    const fs::path file = folder / "regions" / "-1.-2.region";
+    CHECK(fs::exists(file));
+    fs::resize_file(file, fs::file_size(file) - 3);
+    std::ofstream(folder / "players.dat", std::ios::binary) << "nonsense";
+    {
+        WorldSave save(folder, 1);
+        CHECK(save.getEdits(negative).empty());
+        CHECK(save.getEdits(positive).size() == 1); // the other region is not affected
+        CHECK(!save.findPlayer("Ann"));
+        save.storeSection(negative, 3, column.sections[0]);
+    }
+    CHECK(fs::exists(file.string() + ".damaged") && fs::exists(file));
+    fs::remove_all(folder); // made by this test
+
+    WorldSave memoryOnly("", 5);
+    memoryOnly.storeSection({0, 0}, 1, column.sections[0]);
+    CHECK(memoryOnly.getEdits({0, 0}).size() == 1);
+    return testResult();
+}

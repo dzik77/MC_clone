@@ -1,0 +1,68 @@
+#pragma once
+#include <ColumnBlocks.hpp>
+#include <WorkerPool.hpp>
+#include <ankerl/unordered_dense.h>
+#include <filesystem>
+#include <glm/glm.hpp>
+#include <hash.hpp>
+#include <map>
+#include <optional>
+#include <string>
+
+// What a player gets back after logging in again.
+struct PlayerRecord {
+    glm::vec3 position{0.0f};
+    float yaw = 0.0f, pitch = 0.0f;
+};
+
+// Everything that cannot be made again from the seed: edited sections and players.
+//
+// All edits stay in memory, which is cheap because only edited sections count. Files are grouped into
+// regions of 32x32 columns and rewritten when something in them changed. A file is first written under
+// another name and then renamed, so a power cut leaves either the old file or the new one.
+//
+// Sections never change once they are made. The thread that writes the files therefore only needs
+// pointers to them, and the main thread can carry on editing meanwhile.
+class WorldSave {
+    public:
+
+        using EditedSections = std::map<int, SectionPtr>; // by height
+
+        // Without a folder nothing is written, and the edits last as long as the server runs.
+        // An existing world keeps its own seed.
+        WorldSave(std::filesystem::path folder, int seed);
+        ~WorldSave();
+
+        int getSeed() const { return seed; }
+
+        void storeSection(glm::ivec2 column, int height, SectionPtr section);
+        // Empty when the column looks the way the generator made it.
+        EditedSections getEdits(glm::ivec2 column) const;
+
+        void storePlayer(const std::string& name, const PlayerRecord& record);
+        std::optional<PlayerRecord> findPlayer(const std::string& name) const;
+
+        // Writes what has changed since the last call, in the background.
+        void saveChanges();
+
+    private:
+
+        static constexpr int REGION_SIZE = 32;
+        struct Region {
+            ankerl::unordered_dense::map<glm::ivec2, EditedSections, IVec2Hash> columns;
+            bool hasChanged = false;
+        };
+        static glm::ivec2 regionOf(glm::ivec2 column) { return {column.x >> 5, column.y >> 5}; }
+        void loadRegion(const std::filesystem::path& file);
+        void loadPlayers();
+        static void writeFile(const std::filesystem::path& file, const std::vector<uint8_t>& bytes);
+        static std::vector<uint8_t> packRegion(const Region& region);
+
+        std::filesystem::path folder;
+        int seed;
+        ankerl::unordered_dense::map<glm::ivec2, Region, IVec2Hash> regions;
+        std::map<std::string, PlayerRecord> players;
+        bool havePlayersChanged = false;
+
+        WorkerPool writer{1}; // one thread, so files are written in the order they changed
+};

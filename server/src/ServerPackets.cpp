@@ -58,12 +58,12 @@ void Server::handlePacket(ENetEvent& event) {
         }
         case PacketType::PlaceBlock: {
             PlaceBlockPacket* placeBlockPacket = reinterpret_cast<PlaceBlockPacket*>(event.packet->data);
-            editBlock(event.peer, placeBlockPacket->position, placeBlockPacket->block);
+            editBlock(placeBlockPacket->position, placeBlockPacket->block);
             break;
         }
         case PacketType::DestroyBlock: {
             DestroyBlockPacket* destroyBlockPacket = reinterpret_cast<DestroyBlockPacket*>(event.packet->data);
-            editBlock(event.peer, destroyBlockPacket->position, Block::AIR);
+            editBlock(destroyBlockPacket->position, Block::AIR);
             break;
         }
         default:
@@ -72,16 +72,18 @@ void Server::handlePacket(ENetEvent& event) {
     }
 }
 
-void Server::editBlock(ENetPeer* author, glm::ivec3 position, Block block) {
+void Server::editBlock(glm::ivec3 position, Block block) {
     world.updateBlock(position, block);
 
     BlockUpdatePacket packet;
     packet.position = position;
     packet.block = block;
-    // Everybody who can see the column, except the author, who has made the change already.
+    // Everybody who can see the column, the author too. When two players edit the same block at the same
+    // time, all of them then end up with what the server decided last.
     for (PlayerId id : world.getSubscribers(ChunkMath::columnOf(position))) {
         ENetPeer* peer = players.at(id).peer;
-        if (peer == author) continue;
-        enet_peer_send(peer, 0, enet_packet_create(&packet, sizeof(packet), ENET_PACKET_FLAG_RELIABLE));
+        ENetPacket* enetPacket = enet_packet_create(&packet, sizeof(packet), ENET_PACKET_FLAG_RELIABLE);
+        // Fails when the player is just disconnecting.
+        if (enet_peer_send(peer, 0, enetPacket) < 0) enet_packet_destroy(enetPacket);
     }
 }

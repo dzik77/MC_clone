@@ -65,7 +65,9 @@ void WorldRenderer::addColumn(ChunkColumn& column) {
 }
 
 void WorldRenderer::removeColumn(ChunkColumn& column) {
-    for (const Chunk& section : column.chunks) frames[currentFrame].retiredPositionSlots.push_back(section.positionSlot);
+    // The frame before this one was the last that could draw them.
+    std::vector<int>& retired = frames[(currentFrame + FRAMES - 1) % FRAMES].retiredPositionSlots;
+    for (const Chunk& section : column.chunks) retired.push_back(section.positionSlot);
 }
 
 // ---------------------------------------------------------------------------------------------

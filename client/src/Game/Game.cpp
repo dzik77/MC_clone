@@ -326,12 +326,14 @@ uint8_t Game::readInput() const {
 void Game::tick() {
 
     const uint8_t input = readInput();
+    // Without the ground below, the player would fall through the world while it loads.
+    const bool isWalking = !freeCameraMode && physics && world.hasColumn(ChunkMath::columnOf(player.getPosition()));
+    if (isWalking) player.move(input);
+    else player.standStill();
     if (!freeCameraMode) {
-        // Without the ground below, the player would fall through the world while it loads.
-        if (physics && world.hasColumn(ChunkMath::columnOf(player.getPosition()))) player.move(input);
         player.useHands(input);
     }
-    networking.sendPlayerMovePacket(player.getState(input));
+    networking.sendPlayerMovePacket(player.getState(input, isWalking));
     for (const BlockUpdate& update : player.takeBlockUpdates()) {
         if (update.block == Block::AIR) networking.sendDestroyBlockPacket(update.position);
         else networking.sendPlaceBlockPacket(update.position, update.block);

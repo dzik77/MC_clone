@@ -216,6 +216,12 @@ void Networking::handleMessage(Message& message) {
 
 void Networking::handleServerState(const ServerAuthoritativeStatePacket& serverState) {
 
+    // Corrections and confirmations travel on different channels, so a correction can arrive after the
+    // confirmation of a later move. By then the server has moved on, and following it would throw the
+    // player back.
+    if (serverState.lastProcessedInputSequenceID <= lastAnsweredSequenceID) return;
+    lastAnsweredSequenceID = serverState.lastProcessedInputSequenceID;
+
     std::optional<SavedClientState> confirmed;
     while (!clientStateHistory.empty() && clientStateHistory.front().sequenceID <= serverState.lastProcessedInputSequenceID) {
         confirmed = clientStateHistory.front();
@@ -238,9 +244,10 @@ void Networking::handleServerState(const ServerAuthoritativeStatePacket& serverS
     const float yaw = player->getYaw(), pitch = player->getPitch();
     for (SavedClientState& state : clientStateHistory) {
         player->setRotation(state.yaw, state.pitch);
-        player->move(state.input);
+        if (state.wasSimulated) player->move(state.input);
+        else player->standStill();
         const uint32_t sequenceID = state.sequenceID;
-        state = player->getState(state.input);
+        state = player->getState(state.input, state.wasSimulated);
         state.sequenceID = sequenceID;
     }
     player->setRotation(yaw, pitch);
