@@ -72,6 +72,26 @@ int main() {
         CHECK((stage.damage > 0.0f) == (type == EntityType::SKITTER));
         stage.clear();
     }
+    // The same wall with a door: closed it keeps a ghoul out, open it does not. And nobody may close it on a creature.
+    const auto setDoor = [&](int form) {
+        stage.world.updateBlock({4, FLOOR, 0}, doorOf(form | DoorForm::ALONG_Z));
+        stage.world.updateBlock({4, FLOOR + 1, 0}, doorOf(form | DoorForm::ALONG_Z | DoorForm::UPPER));
+    };
+    for (bool isOpen : {false, true}) {
+        setDoor(DoorForm::OPEN);
+        const EntityId id = stage.add(EntityType::GHOUL, {8.5f, FLOOR, 0.5f});
+        for (int i = 0; i < 30 && stage.creatures.find(id)->prey == 0; i++) stage.run(0.05f);
+        CHECK(stage.creatures.find(id)->prey == 1);
+        if (!isOpen) setDoor(0);
+        stage.run(8.0f);
+        CHECK((stage.damage > 0.0f) == isOpen);
+        stage.clear();
+    }
+    CHECK(!stage.creatures.isIn(Dimension::NORMAL, {4, FLOOR, 0}));
+    stage.add(EntityType::GHOUL, {4.5f, FLOOR, 0.5f});
+    CHECK(stage.creatures.isIn(Dimension::NORMAL, {4, FLOOR, 0}) && stage.creatures.isIn(Dimension::NORMAL, {4, FLOOR + 1, 0}));
+    CHECK(!stage.creatures.isIn(Dimension::NORMAL, {8, FLOOR, 0}));
+    stage.clear();
     stage.fill({4, FLOOR, -14}, {4, FLOOR + 3, 14}, Block::AIR);
 
     // A Bristler does nothing until it is hurt. Then it bites back, and after a while it forgets.
