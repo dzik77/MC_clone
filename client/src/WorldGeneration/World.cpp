@@ -8,6 +8,7 @@ void World::initialize(unsigned int textureArray) {
 void World::clean() {
     meshWorkers.stop();
     chunkColumn.clear();
+    unloadedColumns.clear();
     renderer.clean();
 }
 
@@ -66,29 +67,6 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 // Streaming
 // ---------------------------------------------------------------------------------------------
 
-void World::loadChunks(glm::vec3 playerPosition) {
-
-    // The server decides what to unload, so that both sides always agree on what is loaded.
-    // This runs every frame, so an unload also finishes while the player stands still.
-    processPendingUnloads();
-
-    const glm::ivec2 center = ChunkMath::columnOf(playerPosition);
-    if (center == lastPlayerChunkPosition && chunkColumn.contains(center)) return;
-    lastPlayerChunkPosition = center;
-
-    for (auto offset : chunksToLoadOffset) {
-        const glm::ivec2 position = center + offset;
-        if (chunkColumn.contains(position)) continue;
-        auto column = std::make_shared<ChunkColumn>(position, renderer.getAllocator());
-        renderer.addColumn(*column);
-#ifdef DEBUG
-        column->debugState = ChunkColumn::ChunkDebugState::Requested;
-#endif
-        chunkColumn[position] = std::move(column);
-    }
-
-}
-
 void World::loadTerrain() {
 
     for (; !receivedChunks.empty(); receivedChunks.pop()) {
@@ -96,7 +74,16 @@ void World::loadTerrain() {
         const ChunkPacket& packet = receivedChunks.front();
         if (packet.y < 0 || packet.y >= WorldConfig::CHUNK_COLUMN_HEIGHT) continue;
         auto it = chunkColumn.find({packet.x, packet.z});
-        if (it == chunkColumn.end()) continue;
+        if (it == chunkColumn.end()) {
+            // The server decides which columns we have, so there is always a place for what it sends.
+            const glm::ivec2 position(packet.x, packet.z);
+            auto column = std::make_shared<ChunkColumn>(position, renderer.getAllocator());
+            renderer.addColumn(*column);
+#ifdef DEBUG
+            column->debugState = ChunkColumn::ChunkDebugState::Requested;
+#endif
+            it = chunkColumn.emplace(position, std::move(column)).first;
+        }
 
         for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++) {
             for (int y = 0; y < WorldConfig::CHUNK_SIZE; y++) {
@@ -117,16 +104,19 @@ void World::loadTerrain() {
 }
 
 void World::unloadChunkColumn(glm::ivec2 chunkColumnPos) {
-    pendingChunkUnloads.push_back(chunkColumnPos);
+    // Data that came before this message belongs to the column that goes away now. Data that comes
+    // after it makes a new one.
+    loadTerrain();
+    auto it = chunkColumn.find(chunkColumnPos);
+    if (it == chunkColumn.end()) return;
+    unloadedColumns.push_back(std::move(it->second));
+    chunkColumn.erase(it);
 }
 
-void World::processPendingUnloads() {
-    std::erase_if(pendingChunkUnloads, [this](const glm::ivec2& position) {
-        auto it = chunkColumn.find(position);
-        if (it == chunkColumn.end()) return true;
-        if (it->second.use_count() > 1) return false; // a mesh job still reads it, try again next frame
-        renderer.removeColumn(*it->second);
-        chunkColumn.erase(it);
+void World::freeUnloadedColumns() {
+    std::erase_if(unloadedColumns, [this](const std::shared_ptr<ChunkColumn>& column) {
+        if (column.use_count() > 1) return false; // a mesh job still reads it, try again next frame
+        renderer.removeColumn(*column);
         return true;
     });
 }

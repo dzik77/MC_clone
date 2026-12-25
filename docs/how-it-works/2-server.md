@@ -16,11 +16,11 @@
 [`Server::run`](../../server/src/Server.cpp#L34) repeats this until it is stopped:
 
 1. **[Read the network](../../server/src/Server.cpp#L55).** Connect, disconnect, or a packet. Packets go to [`handlePacket`](../../server/src/ServerPackets.cpp#L12), see [5. Network](5-network.md).
-2. **[Decide who needs which columns](../../server/src/Server.cpp#L96).** For each player, compare the circle of 3,209 columns around them with `loadedChunkColumns`. Missing ones are requested, those outside the circle are taken away.
-3. **[Unload](../../server/src/Server.cpp#L141).** Delete columns nobody has any more.
-4. **[Send](../../server/src/Server.cpp#L147).** At most 50 finished columns per tick, for all players together. More would make the tick too long.
-5. **[Console](../../server/src/Server.cpp#L187).** The only command is `exit`.
-6. **[Sleep](../../server/src/Server.cpp#L207)** until 16 ms are over. If the tick took longer, print a warning.
+2. **[Decide who needs which columns](../../server/src/Server.cpp#L96).** For each player who is new or has entered another column, compare the circle of 3,209 columns around them with `loadedChunkColumns`. Missing ones are requested, those outside the circle are taken away.
+3. **[Unload](../../server/src/Server.cpp#L143).** Delete columns nobody has any more.
+4. **[Send](../../server/src/Server.cpp#L149).** At most 50 finished columns per tick, for all players together. More would make the tick too long.
+5. **[Console](../../server/src/Server.cpp#L196).** The only command is `exit`.
+6. **[Sleep](../../server/src/Server.cpp#L216)** until 16 ms are over. If the tick took longer, print a warning.
 
 16 ms are 62.5 ticks per second, not quite the 60 in `TARGET_TPS`, because 1000 / 60 is rounded to whole milliseconds.
 

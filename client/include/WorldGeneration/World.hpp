@@ -14,9 +14,12 @@
 
 // The client's copy of the world around the player.
 //
-// Networking fills receivedChunks. Every frame the game calls, in this order: loadChunks (make room
-// for columns in view), generateMesh (hand new columns to the mesh workers), uploadChunksToGPU, the
-// two render passes, and loadTerrain (copy received blocks into their columns).
+// The server alone decides which columns are here: one is made when its first blocks arrive, and goes
+// away when the server says so.
+//
+// Networking fills receivedChunks. Every frame the game calls, in this order: freeUnloadedColumns,
+// generateMesh (hand new columns to the mesh workers), uploadChunksToGPU, the two render passes, and
+// loadTerrain (copy received blocks into their columns).
 class World : public IWorldAccessor {
     public:
 
@@ -29,9 +32,9 @@ class World : public IWorldAccessor {
 
         // Streaming
         std::queue<ChunkPacket> receivedChunks;
-        void loadChunks(glm::vec3 playerPosition);
         void loadTerrain();
         void unloadChunkColumn(glm::ivec2 chunkColumnPos);
+        void freeUnloadedColumns();
 
         // Meshing and drawing
         void generateMesh();
@@ -56,7 +59,6 @@ class World : public IWorldAccessor {
 
         int renderDistance = 32;
         std::vector<glm::ivec2> chunksToLoadOffset; // columns in view relative to the player, nearest first
-        glm::ivec2 lastPlayerChunkPosition{0, 0};
 
         WorldRenderer renderer; // declared before the columns: they give their GPU memory back when destroyed
         ColumnMap chunkColumn;
@@ -70,8 +72,7 @@ class World : public IWorldAccessor {
         void queueColumnForMeshing(glm::ivec2 position);
         void regenerateMeshForChunk(glm::ivec3 position);
 
-        // Columns the server told us to unload. A mesh job may still hold one, so they are removed
-        // as soon as nobody else does.
-        std::vector<glm::ivec2> pendingChunkUnloads;
-        void processPendingUnloads();
+        // Columns the server told us to unload. They are no longer part of the world, but a mesh job may
+        // still read one, so their memory is given back as soon as nobody does.
+        std::vector<std::shared_ptr<ChunkColumn>> unloadedColumns;
 };

@@ -21,9 +21,6 @@ void Server::handlePacket(ENetEvent& event) {
                 Player& player = it->second;
                 if (playerMovePacket->sequenceID > player.lastProcessedInputSequenceID){
 
-                    player.previousChunkColumnPosition = {static_cast<int>(std::floor(player.position.x / WorldConfig::CHUNK_SIZE)),
-                                                          static_cast<int>(std::floor(player.position.z / WorldConfig::CHUNK_SIZE))};
-
                     Entity entity;
                     entity.position = player.position;
                     entity.velocity = playerMovePacket->position - player.position;

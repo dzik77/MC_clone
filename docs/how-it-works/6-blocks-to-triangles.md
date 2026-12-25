@@ -6,7 +6,7 @@ The way of a column on the client, from the network to the graphics card. Folder
 
 | Class | Job | Thread |
 |---|---|---|
-| [`World`](../../client/include/WorldGeneration/World.hpp#L20) | holds the columns and decides what needs a new mesh | main |
+| [`World`](../../client/include/WorldGeneration/World.hpp#L23) | holds the columns and decides what needs a new mesh | main |
 | [`ChunkColumn`](../../client/include/WorldGeneration/Chunk.hpp#L77) | the blocks of a column and its 16 sections | |
 | [`Chunk`](../../client/include/WorldGeneration/Chunk.hpp#L20) | one section: its new mesh, and where the old one lies on the graphics card | |
 | [`MeshWorkers`](../../client/include/WorldGeneration/MeshWorkers.hpp#L26) | 4 threads, the queue of jobs, the queue of finished sections | |
@@ -15,12 +15,12 @@ The way of a column on the client, from the network to the graphics card. Folder
 
 ## Step by step
 
-1. **Make room.** When you enter another column, [`loadChunks`](../../client/src/WorldGeneration/World.cpp#L69) creates an empty `ChunkColumn` for each position in view. The client asks for nothing: the server knows by itself what to send.
-2. **Receive.** The network code unpacks sections into the queue `receivedChunks`. [`loadTerrain`](../../client/src/WorldGeneration/World.cpp#L92) copies them into their columns. When all 16 sections of a column are there, it is ready to be meshed.
-3. **Hand out jobs.** [`generateMesh`](../../client/src/WorldGeneration/World.cpp#L164) creates 16 jobs per column, one per section. The four neighbours are meshed again in the next picture: without this column they had drawn a wall towards it.
+1. **Receive.** The client asks for nothing: the server knows by itself what to send. The network code unpacks sections into the queue `receivedChunks`.
+2. **Store.** [`loadTerrain`](../../client/src/WorldGeneration/World.cpp#L70) copies them into their column. The first section of a new column creates its `ChunkColumn`. When all 16 are there, it is ready to be meshed.
+3. **Hand out jobs.** [`generateMesh`](../../client/src/WorldGeneration/World.cpp#L154) creates 16 jobs per column, one per section. The four neighbours are meshed again in the next picture: without this column they had drawn a wall towards it.
 4. **Build.** A [mesh thread](../../client/src/WorldGeneration/MeshWorkers.cpp#L50) takes up to 10 jobs and stores the triangles in the section.
-5. **Copy to the graphics card.** [`uploadChunksToGPU`](../../client/src/WorldGeneration/World.cpp#L183) takes at most 100 finished sections per picture. Only the main thread may use OpenGL, so the mesh threads cannot do this.
-6. **Leave.** On `UnloadChunkColumn` the column is put on a list. [`processPendingUnloads`](../../client/src/WorldGeneration/World.cpp#L123) removes it once no mesh job uses it any more (`use_count()` of the shared pointer).
+5. **Copy to the graphics card.** [`uploadChunksToGPU`](../../client/src/WorldGeneration/World.cpp#L173) takes at most 100 finished sections per picture. Only the main thread may use OpenGL, so the mesh threads cannot do this.
+6. **Leave.** On `UnloadChunkColumn`, [`unloadChunkColumn`](../../client/src/WorldGeneration/World.cpp#L106) takes the column out of the world at once. [`freeUnloadedColumns`](../../client/src/WorldGeneration/World.cpp#L116) gives its memory back once no mesh job uses it any more (`use_count()` of the shared pointer).
 
 ## Building the mesh
 
@@ -47,7 +47,7 @@ x, y and z go from 0 to 16 inside the section. Where the section is in the world
 
 ## When a block changes
 
-[`World::updateBlock`](../../client/src/WorldGeneration/World.cpp#L31) changes the block and calls [`regenerateMeshForChunk`](../../client/src/WorldGeneration/World.cpp#L156) for its section. If the block is at the edge of the section, the neighbour gets a new mesh too, because one of its sides may
+[`World::updateBlock`](../../client/src/WorldGeneration/World.cpp#L32) changes the block and calls [`regenerateMeshForChunk`](../../client/src/WorldGeneration/World.cpp#L146) for its section. If the block is at the edge of the section, the neighbour gets a new mesh too, because one of its sides may
 have become visible. These jobs jump to the front of both queues (`priority`), so you see the change at once even while land is loading.
 
 **Old against new.** Two threads could work on the same section, and the older job could finish last. Each job therefore has a growing number. A worker [skips a job](../../client/src/WorldGeneration/MeshWorkers.cpp#L70) when the section already has a newer mesh.

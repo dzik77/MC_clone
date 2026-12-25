@@ -199,7 +199,7 @@ int Game::run() {
         shaderWorld.setMat4("projection", projection);
         shaderWorld.setMat4("view", getActiveView());
         
-        world.loadChunks(player.getPosition());
+        world.freeUnloadedColumns();
         world.generateMesh();
         world.uploadChunksToGPU();
         world.renderOpaque(player.getPosition());

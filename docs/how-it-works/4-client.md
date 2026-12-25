@@ -8,7 +8,7 @@
 | [`Player`](../../client/include/Engine/Player.hpp#L17) | your movement, breaking and placing, your camera |
 | [`Camera`](../../client/include/Engine/Camera.hpp#L6), [`FreeCamera`](../../client/include/Engine/FreeCamera.hpp#L7) | view through the eyes, and free flight |
 | [`Networking`](../../client/include/Engine/Networking.hpp#L30) | the connection, see [5. Network](5-network.md) |
-| [`World`](../../client/include/WorldGeneration/World.hpp#L20) | blocks around you, see [6. Blocks to triangles](6-blocks-to-triangles.md) |
+| [`World`](../../client/include/WorldGeneration/World.hpp#L23) | blocks around you, see [6. Blocks to triangles](6-blocks-to-triangles.md) |
 | [`Shader`](../../client/include/Engine/Shaders.hpp#L10), [`TextureArray`](../../client/include/Engine/TextureManager.hpp#L12) | load shaders and textures, see [7. Drawing](7-drawing.md) |
 | [`TestRunner`](../../client/include/Game/TestRunner.hpp#L20) | plays scripted tests in a hidden window (new, phase 0). Not used in normal play |
 
@@ -21,7 +21,7 @@ Every round of the loop does this, in this order:
 
 1. [Measure the time](../../client/src/Game/Game.cpp#L172) since the last picture, at most 0.1 s.
 2. [`processInput`](../../client/src/Game/Game.cpp#L187): keys set your speed, mouse buttons change blocks.
-3. World: [`loadChunks`](../../client/src/Game/Game.cpp#L202), `generateMesh`, `uploadChunksToGPU`.
+3. World: [`freeUnloadedColumns`](../../client/src/Game/Game.cpp#L202), `generateMesh`, `uploadChunksToGPU`.
 4. Draw: [`renderOpaque`](../../client/src/Game/Game.cpp#L205), then [`renderTransparent`](../../client/src/Game/Game.cpp#L223) (water).
 5. [`updatePhysics`](../../client/src/Game/Game.cpp#L226): gravity and collision, now you really move.
 6. [Send](../../client/src/Game/Game.cpp#L229) your position and a changed block, if there is one.

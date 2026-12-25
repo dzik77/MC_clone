@@ -43,10 +43,9 @@ Useful for the review: many of the later changes exist because of one of these. 
 |---|---|---|
 | Everything around you is drawn, also behind you | [`renderOpaque`](../../client/src/WorldGeneration/WorldRenderer.cpp#L112) | 2.4 |
 | 1,060 MB on the graphics card are reserved at the start | [`initialize`](../../client/src/WorldGeneration/WorldRenderer.cpp#L8) | 2.3 |
-| A leftover `\|\| 1` checks all 3,209 columns for every player in every tick | [`Server::run`](../../server/src/Server.cpp#L107) | 2.2 |
-| Chunks are compressed on the main thread, while the generator threads wait for the lock | [`Server::run`](../../server/src/Server.cpp#L147) | 2.2 |
-| A new column also rebuilds its four neighbours, so up to 80 meshes instead of 16 | [`generateMesh`](../../client/src/WorldGeneration/World.cpp#L164) | 2.2 |
-| New jobs wake only one mesh thread per picture | [`wakeOne`](../../client/src/WorldGeneration/World.cpp#L179) | 2.2 |
+| Chunks are compressed on the main thread, while the generator threads wait for the lock | [`Server::run`](../../server/src/Server.cpp#L149) | 2.2 |
+| A new column also rebuilds its four neighbours, so up to 80 meshes instead of 16 | [`generateMesh`](../../client/src/WorldGeneration/World.cpp#L154) | 2.2 |
+| New jobs wake only one mesh thread per picture | [`wakeOne`](../../client/src/WorldGeneration/World.cpp#L169) | 2.2 |
 | One move is sent per picture instead of a fixed number per second | [`Game::run`](../../client/src/Game/Game.cpp#L229) | 2.5 |
 
 **It can go wrong**
@@ -54,9 +53,9 @@ Useful for the review: many of the later changes exist because of one of these. 
 | Problem | Where | Fixed in |
 |---|---|---|
 | The server trusts every packet: length, position, block type, distance, speed | [`handlePacket`](../../server/src/ServerPackets.cpp#L12) | 3.2 |
-| The main thread changes blocks while mesh threads read them | [`updateBlock`](../../client/src/WorldGeneration/World.cpp#L41) | 2.1 |
+| The main thread changes blocks while mesh threads read them | [`updateBlock`](../../client/src/WorldGeneration/World.cpp#L42) | 2.1 |
 | Two players wanting the same new column create it twice. The second copy overwrites blocks changed in between | [`sentAndLoadChunkColumn`](../../server/src/World.cpp#L5) | 2.2 |
-| A block change leaks its packet when nobody else is connected | [`handlePacket`](../../server/src/ServerPackets.cpp#L71) | 2.2 |
+| A block change leaks its packet when nobody else is connected | [`handlePacket`](../../server/src/ServerPackets.cpp#L68) | 2.2 |
 | Draw commands may be overwritten while the graphics card still reads them, two halves are not a guarantee | [`draw`](../../client/src/WorldGeneration/WorldRenderer.cpp#L103) | 2.4 |
 | The piece at the very start of the large buffers is not given back when its mesh grows, because place 0 is taken for "none" | [`uploadMesh`](../../client/src/WorldGeneration/WorldRenderer.cpp#L66) | 2.3 |
 
@@ -66,5 +65,13 @@ Useful for the review: many of the later changes exist because of one of these. 
 |---|---|---|
 | Trees only grow far inland, because two noise maps are the same, see [3. Terrain](3-terrain.md) | [`constructor`](../../server/src/TerrainGenerator.cpp#L26) | the generator was rewritten, this map no longer exists |
 | A block change that arrives in the same picture as its column is overwritten: the change is applied at once, the older column data only afterwards in `loadTerrain`. Found by reading, not seen in play | [`handleEvents`](../../client/src/Engine/Networking.cpp#L144) | the queue between the two no longer exists |
-| Columns stay missing after a very fast flight with turns. The client throws away data for a column it has not created itself, and the server never sends it again. Tested: 811 of 3209 columns missing after turns at 400 blocks/s, none when the column is created as its data arrives | [`loadTerrain`](../../client/src/WorldGeneration/World.cpp#L99) | the column is created when its data arrives |
 | `chunkBlocks` has the size `CHUNK_SIZE * CHUNK_COLUMN_HEIGHT * CHUNK_SIZE`. That is only right because both are 16. A higher world would need `CHUNK_SIZE` three times | [`ChunkPacket`](../../core/include/PacketType.hpp#L30) | this struct no longer exists |
+
+**Fixed on this branch**
+
+| Problem | How it works now |
+|---|---|
+| Columns stayed missing after a very fast flight. The client created columns around its own position and threw away data for all others, and the server never sent it again | the server alone decides: [`loadTerrain`](../../client/src/WorldGeneration/World.cpp#L70) creates a column when its data arrives |
+| Coming back quickly, new data could go into the old column that was waiting to be deleted (found by reading) | [`unloadChunkColumn`](../../client/src/WorldGeneration/World.cpp#L106) removes the column at once |
+| With two players, a column finished late was still sent to a player who had left it | the server [checks the receiver](../../server/src/Server.cpp#L164) before sending |
+| A leftover `\|\| 1` checked all 3,209 columns for every player in every tick | the server [remembers the last column](../../server/src/Server.cpp#L109) and only looks when it changes |

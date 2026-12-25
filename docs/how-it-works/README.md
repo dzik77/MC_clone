@@ -1,10 +1,11 @@
 # How the game works (the project before the new features)
 
-This describes the code at the tag `night-phase-1` (commit `128bc7f`): your original project after the clean-up, before
-anything new was added. Line numbers in the links are correct for that version only. To have the matching code in front of you:
+This describes the code on the branch `old-project-docs`: your original project after the clean-up (tag `night-phase-1`),
+plus one fix to how columns are loaded, see the end of [page 8](8-threads-and-known-problems.md). Line numbers in the links
+are correct for this branch only. To have the matching code in front of you:
 
 ```bash
-git switch --detach night-phase-1
+git switch old-project-docs
 ```
 
 ## The idea in one minute
@@ -76,7 +77,7 @@ Short of time? Read 2, 4 and 5. They hold the logic of the game; the rest is abo
 | the size of the world | [`WorldConfig`](../../core/include/WorldConfig.hpp#L4) |
 | keys | [`Game::processInput`](../../client/src/Game/Game.cpp#L327) |
 | walking, jumping | [`Player::handleInput`](../../client/src/Engine/Player.cpp#L121), speeds in [`Player.hpp`](../../client/include/Engine/Player.hpp#L123) |
-| breaking and placing blocks | [`Player::handleInput`](../../client/src/Engine/Player.cpp#L144) on the client, [`Server::handlePacket`](../../server/src/ServerPackets.cpp#L62) on the server |
+| breaking and placing blocks | [`Player::handleInput`](../../client/src/Engine/Player.cpp#L144) on the client, [`Server::handlePacket`](../../server/src/ServerPackets.cpp#L59) on the server |
 | collision | [`updateEntity`](../../core/src/PhysicsEngine.cpp#L6) |
 | what the crosshair would point at | [`raycast`](../../core/src/PhysicsEngine.cpp#L238) |
 | free flight and outside views | [`FreeCamera`](../../client/src/Engine/FreeCamera.cpp#L3), [`Game::getActiveView`](../../client/src/Game/Game.cpp#L285) |

@@ -35,7 +35,7 @@ and keeps a copy in `clientStateHistory`: keys, view, time step ([`SavedClientSt
 **2. The server checks.** In [`handlePacket`](../../server/src/ServerPackets.cpp#L16) it ignores moves older than the last one. Otherwise it takes *its own* position of you, tries to go from there to the wanted one with the same
 `updateEntity`, and stops at walls. Where it ends up is the truth.
 
-**3. The server answers.** If its position and yours differ by more than 0.001 on any axis, [`wasRejected`](../../server/src/ServerPackets.cpp#L44) is true and the answer is sent reliably. Otherwise it is only a
+**3. The server answers.** If its position and yours differ by more than 0.001 on any axis, [`wasRejected`](../../server/src/ServerPackets.cpp#L41) is true and the answer is sent reliably. Otherwise it is only a
 confirmation.
 
 **4. The client tidies up or corrects.** [`handleEvents`](../../client/src/Engine/Networking.cpp#L147) first forgets all moves up to the confirmed number. If the move was rejected, it goes to the server's position and
@@ -54,7 +54,7 @@ The server checks walls, **not speed**. A client could move very far in one pack
 ## Changing a block
 
 1. The client changes its own world at once and sends `PlaceBlock` or `DestroyBlock`.
-2. The [`server`](../../server/src/ServerPackets.cpp#L62) changes its world and sends `BlockUpdate` to **all other** players, wherever they are.
+2. The [`server`](../../server/src/ServerPackets.cpp#L59) changes its world and sends `BlockUpdate` to **all other** players, wherever they are.
 3. Their client calls [`updateBlock`](../../client/src/Engine/Networking.cpp#L190), which also rebuilds the mesh.
 
 The server does not check anything here: not the distance, not whether the block exists. The sender gets no answer.

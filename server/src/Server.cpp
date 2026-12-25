@@ -104,7 +104,9 @@ void Server::run() {
             if (isNewlyConnected) {
                 newlyConnectedClients.erase(address); // Remove from newly connected set
             }
-            if (currentChunkColumnPos != player.previousChunkColumnPosition || isNewlyConnected || 1) {
+            if (currentChunkColumnPos != player.previousChunkColumnPosition || isNewlyConnected) {
+                // Only remembered here: several moves can arrive in one tick, and none of them may hide a change.
+                player.previousChunkColumnPosition = currentChunkColumnPos;
 
                 // loading chunks based on render distance
                 for (auto& offset : chunksToLoadOffset) {
@@ -156,6 +158,13 @@ void Server::run() {
                 }
                 if (chunkToSend.upload) {
                     world.uploadChunk(chunkToSend.chunkPacket);
+                }
+                // The player may have moved on or left while the column was generated. The client keeps
+                // everything it gets until we tell it to unload, so it must not get this one any more.
+                auto receiver = connectedClients.find(chunkToSend.peer->address);
+                if (receiver == connectedClients.end() || !receiver->second.loadedChunkColumns.contains(chunkToSend.chunkPacket->position)) {
+                    world.chunksToSend.pop();
+                    continue;
                 }
                 ChunkSendBuffer* chunkColumnBuffers = world.chunkColumnToPacket(*chunkToSend.chunkPacket);
                 for (int y = 0; y < WorldConfig::CHUNK_COLUMN_HEIGHT; y++) {
