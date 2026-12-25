@@ -198,6 +198,7 @@ void Server::addPlayer(ENetPeer* peer, const std::string& name) {
     packet.pitch = player.pitch;
     send(peer, packet);
     std::cout << name << " joined (" << players.size() << " online)" << std::endl;
+    announce("", name + " joined");
 }
 
 void Server::removePlayer(ENetPeer* peer) {
@@ -210,7 +211,9 @@ void Server::removePlayer(ENetPeer* peer) {
     leaveColumns(id, player);
     save.storePlayer(player.name, recordOf(player));
     std::cout << player.name << " left (" << players.size() - 1 << " online)" << std::endl;
+    const std::string name = player.name;
     players.erase(it); // the next sendEntities tells the others
+    announce("", name + " left");
 }
 
 void Server::leaveColumns(PlayerId id, Player& player) {
@@ -279,7 +282,9 @@ void Server::hurtPlayer(Player& player, float damage) {
     player.health = std::max(0.0f, player.health - damage);
     player.lastHurtTick = currentTick;
     player.hasStatusChanged = true;
-    if (!player.isAlive()) std::cout << player.name << " died" << std::endl;
+    if (player.isAlive()) return;
+    std::cout << player.name << " died" << std::endl;
+    announce("", player.name + " died");
 }
 
 // The client has to follow. Until it has, its moves still start from the old place and are ignored.
@@ -320,12 +325,16 @@ void Server::sendPlayerChanges(Player& player) {
         send(player.peer, packet);
     }
     if (currentTick % (5 * TARGET_TPS) == 0 || player.isNew) {
-        WorldTimePacket packet;
-        packet.time = static_cast<uint32_t>(getTime());
-        packet.rain = static_cast<uint8_t>(std::clamp(getRain(), 0.0f, 1.0f) * 255.0f);
-        send(player.peer, packet);
+        sendWorldTime(player);
         player.isNew = false;
     }
+}
+
+void Server::sendWorldTime(Player& player) {
+    WorldTimePacket packet;
+    packet.time = static_cast<uint32_t>(getTime());
+    packet.rain = static_cast<uint8_t>(std::clamp(getRain(), 0.0f, 1.0f) * 255.0f);
+    send(player.peer, packet);
 }
 
 void Server::updateWater() {
@@ -535,6 +544,8 @@ void Server::runConsoleCommands() {
         if (commands.front() == "exit") {
             std::cout << "Shutting down server..." << std::endl;
             running = false;
+        } else if (commands.front().starts_with("say ")) {
+            announce("", commands.front().substr(4, MAX_CHAT_LENGTH));
         } else {
             std::cout << "Unknown command: " << commands.front() << std::endl;
         }

@@ -53,6 +53,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildParticlesScenario();
     } else if (options.testScenario == "water") {
         buildWaterScenario();
+    } else if (options.testScenario == "chat") {
+        buildChatScenario();
     } else if (options.testScenario == "swim") {
         buildSwimScenario();
     } else if (options.testScenario == "travel") {
@@ -467,6 +469,46 @@ void TestRunner::addWalk(const std::string& name, Fits fits) {
         if (glm::length(ahead) > 1.0f) game.freeCamera.setRotation(glm::degrees(std::atan2(ahead.z, ahead.x)), -4.0f);
         return false;
     }});
+}
+
+// Writes with the same key events as a keyboard would send.
+void TestRunner::buildChatScenario() {
+    const auto write = [this](const char* start, const std::string& text) {
+        addAction("open the chat", [this, start] { game.menus.openChat(start); });
+        addWait(0.2);
+        addAction("write", [text] { ImGui::GetIO().AddInputCharactersUTF8(text.c_str()); });
+        addWait(0.2);
+    };
+    const auto pressEnter = [this] {
+        addAction("enter", [] { ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); });
+        addWait(0.1);
+        addAction("let go", [] { ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); });
+    };
+    const auto waitForLine = [this](const std::string& sender, const std::string& text) {
+        addWaitFor("line: " + text, 3.0, [this, sender, text] {
+            return !game.playerState.chat.empty() && game.playerState.chat.back().sender == sender && game.playerState.chat.back().text == text;
+        });
+    };
+    addWaitUntilLoaded();
+    addAction("joined", [this] { if (game.playerState.chat.empty()) fail("Nobody said that we joined"); });
+    write("", "Zażółć gęślą jaźń! Is anybody here?");
+    addScreenshot("writing");
+    pressEnter();
+    waitForLine(game.options.playerName, "Zażółć gęślą jaźń! Is anybody here?");
+    addAction("closed", [this] { if (game.menus.screen != Screen::NONE) fail("The chat did not close"); });
+    write("/", "time midnight");
+    pressEnter();
+    waitForLine("", game.options.playerName + " set the time to midnight");
+    addWaitFor("midnight", 3.0, [this] { return DayTime::isNight(game.playerState.worldTime); });
+    write("/", "dance");
+    pressEnter();
+    waitForLine("", "There is no command /dance. Try /help");
+    write("", "A longer line, to see that it goes on below: " + std::string("the quick brown fox jumps over the lazy dog and runs away into the forest."));
+    pressEnter();
+    addWait(0.5);
+    addScreenshot("night");
+    addWait(9.5);
+    addScreenshot("gone");
 }
 
 // Pours out a bucket of water, stands in the stream, and takes the water back.
@@ -1256,7 +1298,8 @@ void TestRunner::addCullingCheck(glm::vec3 position, bool isInCave) {
     auto state = std::make_shared<State>();
     steps.push_back({"compare culling", [this, position, isInCave, state] {
         constexpr int VIEWS = 40;
-        game.showsEntities = state->view == VIEWS; // other players do not stand still between two pictures
+        // Other players do not stand still between two pictures, and lines of the chat fade away.
+        game.showsEntities = game.showsHud = state->view == VIEWS;
         game.isTimeFrozen = state->view != VIEWS;
         if (state->view == VIEWS) {
             game.world.setCullingEnabled(true);

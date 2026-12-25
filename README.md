@@ -143,6 +143,7 @@ Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 | `F5` | Przełączanie widoku: 1. osoba → 3. osoba z tyłu → 3. osoba z przodu |
 | `F2` | Wolna kamera (włącz/wyłącz) |
 | `P` | Włączanie/wyłączanie fizyki |
+| `T` | Czat, `/` otwiera go od razu z komendą (`/help`) |
 | `F1` | Ukrywa interfejs |
 | `Esc` | Pauza |
 

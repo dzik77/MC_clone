@@ -77,6 +77,9 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
                 it->second.isDigging = true;
             }
             break;
+        case PacketType::Chat:
+            handleChat(it->first, it->second, data, length);
+            break;
         case PacketType::UseBucket:
             if (const auto packet = readPacket<UseBucketPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) useBucket(it->second, packet->position);
             break;

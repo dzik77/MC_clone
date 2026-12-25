@@ -71,7 +71,8 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 8.2 More creatures
 - [x] 8.3 Ruins and villages
 - [x] 8.4 Flowing water
-- [ ] 8.5 chat, 8.6 minimap
+- [x] 8.5 Chat
+- [ ] 8.6 minimap
 
 ## Parked
 

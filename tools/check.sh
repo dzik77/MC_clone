@@ -82,6 +82,7 @@ play "a skitter" creature skitter --server-args "--mode survival --creatures 1 -
 play "fish" creature fish --server-args "--creatures 1 --only-creature 10 --spawn-x -64 --spawn-z -64" --client-args "--creature 10"
 play "a settler in a village" creature settler --server-args "--creatures 1 --only-creature 11 --spawn-x 345 --spawn-z 64" --client-args "--creature 11"
 play "a bucket of water" water water --server-args "--mode survival"
+play "chat" chat chat --bots 2
 play "light in a cave" light light
 play "particles" particles particles
 play "swimming" swim swim --server-args "--spawn-x -64 --spawn-z -64"

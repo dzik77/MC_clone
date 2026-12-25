@@ -64,6 +64,7 @@ class Networking {
         void sendUseItem();
         void sendUseBucket(glm::ivec3 position);
         void sendDropItem(int slot, int count);
+        void sendChat(const std::string& text);
         // Around connectToServer, from another thread: allow it before that thread starts, and end it early.
         void allowConnecting() { isStopping = false; }
         void stopConnecting() { isStopping = true; }

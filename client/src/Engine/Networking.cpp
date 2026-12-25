@@ -216,6 +216,14 @@ void Networking::sendAttack(EntityId target) {
 
 void Networking::sendUseItem() { send(UseItemPacket{}); }
 
+void Networking::sendChat(const std::string& text) {
+    ByteWriter out;
+    out.write(PacketType::Chat);
+    out.writeString(text.substr(0, MAX_CHAT_LENGTH));
+    std::lock_guard<std::mutex> lock(hostMutex);
+    if (serverPeer) enet_peer_send(serverPeer, 0, enet_packet_create(out.bytes.data(), out.bytes.size(), ENET_PACKET_FLAG_RELIABLE));
+}
+
 void Networking::sendUseBucket(glm::ivec3 position) {
     UseBucketPacket packet;
     packet.teleportCount = teleportCount;
@@ -370,6 +378,15 @@ void Networking::handleMessage(Message& message) {
             if (std::abs(state->worldTime - packet.time) > 30.0) state->worldTime = packet.time;
             state->rain = packet.rain / 255.0f;
             if (state->shownRain < 0.0f) state->shownRain = state->rain;
+            break;
+        }
+        case PacketType::ChatLine: {
+            ByteReader in(message.bytes.data(), message.bytes.size());
+            in.read<PacketType>();
+            const std::string sender = in.readString(), text = in.readString();
+            if (!in.isComplete()) break;
+            state->chat.push_back({sender, text, secondsSinceStart()});
+            if (state->chat.size() > 100) state->chat.pop_front();
             break;
         }
         case PacketType::EntitySpawn:

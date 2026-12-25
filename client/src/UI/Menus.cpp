@@ -1,5 +1,6 @@
 #include <UI/Menus.hpp>
 #include <Game/Game.hpp>
+#include <Engine/Clock.hpp>
 #include <algorithm>
 #include <PlayerName.hpp>
 #include <cctype>
@@ -56,6 +57,12 @@ void Menus::open(Screen next) {
     game.updateCursor();
 }
 
+void Menus::openChat(const char* start) {
+    open(Screen::CHAT);
+    snprintf(chatInput, sizeof(chatInput), "%s", start);
+    wasChatOpened = true;
+}
+
 void Menus::draw() {
     if (!game.isInWorld || screen == Screen::CONNECTING) drawBackground();
     switch (screen) {
@@ -66,6 +73,7 @@ void Menus::draw() {
         case Screen::SETTINGS: drawSettings(); break;
         case Screen::PAUSE: drawPause(); break;
         case Screen::INVENTORY: drawInventory(); break;
+        case Screen::CHAT: drawChatInput(); break;
         case Screen::DEAD: drawDead(); break;
         case Screen::CONNECTING:
             if (beginPanel("Loading the world", 360)) {
@@ -270,6 +278,7 @@ void Menus::drawHeart(ImDrawList* drawList, ImVec2 corner, float pixel, int halv
 }
 
 void Menus::drawHud() {
+    drawChatLines();
     ImDrawList* drawList = ImGui::GetBackgroundDrawList();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const PlayerState& state = game.playerState;
@@ -309,6 +318,51 @@ void Menus::drawHud() {
         drawList->AddText(ImGui::GetFont(), size, ImVec2(position.x + 2, position.y + 2), IM_COL32(0, 0, 0, static_cast<int>(180 * opacity)), name.c_str());
         drawList->AddText(ImGui::GetFont(), size, position, IM_COL32(255, 255, 255, static_cast<int>(255 * opacity)), name.c_str());
     }
+}
+
+// New lines stay for a few seconds. While somebody is writing, the older ones are there too.
+void Menus::drawChatLines() {
+    const bool isOpen = screen == Screen::CHAT;
+    const float s = scale(), size = 17.0f * s, width = 460.0f * s, left = 12.0f * s;
+    float bottom = ImGui::GetIO().DisplaySize.y - 118.0f * s;
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+    int count = 0;
+    for (auto line = game.playerState.chat.rbegin(); line != game.playerState.chat.rend() && count < (isOpen ? 16 : 8); ++line, ++count) {
+        const float opacity = isOpen ? 1.0f : std::clamp(9.0f - static_cast<float>(secondsSinceStart() - line->time), 0.0f, 1.0f);
+        if (opacity <= 0.0f) break; // the others are even older
+        const bool isServer = line->sender.empty();
+        const std::string text = isServer ? line->text : line->sender + ": " + line->text;
+        const float height = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, width, text.c_str()).y;
+        bottom -= height + 5 * s;
+        if (bottom < 0.0f) break;
+        const int alpha = static_cast<int>(opacity * 255);
+        drawList->AddRectFilled(ImVec2(left - 5 * s, bottom - 2 * s), ImVec2(left + width + 5 * s, bottom + height + 3 * s), IM_COL32(0, 0, 0, alpha * 2 / 5));
+        drawList->AddText(ImGui::GetFont(), size, ImVec2(left, bottom), isServer ? IM_COL32(255, 222, 130, alpha) : IM_COL32(255, 255, 255, alpha), text.c_str(), nullptr, width);
+    }
+}
+
+void Menus::drawChatInput() {
+    const float s = scale();
+    ImGui::SetNextWindowPos(ImVec2(7 * s, ImGui::GetIO().DisplaySize.y - 112 * s));
+    ImGui::SetNextWindowSize(ImVec2(470 * s, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("Chat", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    // Selecting a field also marks its text, and the first letter would replace the /. So the cursor goes to the end.
+    const auto toEnd = [](ImGuiInputTextCallbackData* data) {
+        bool& isNew = *static_cast<bool*>(data->UserData);
+        if (isNew) data->CursorPos = data->SelectionStart = data->SelectionEnd = data->BufTextLen;
+        isNew = false;
+        return 0;
+    };
+    if (wasChatOpened && !ImGui::IsAnyItemActive()) ImGui::SetKeyboardFocusHere();
+    const bool isSent = ImGui::InputTextWithHint("##chat", "Enter sends, Esc closes, /help shows the commands", chatInput, sizeof(chatInput),
+                                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways, toEnd, &wasChatOpened);
+    ImGui::End();
+    if (!isSent) return;
+    if (chatInput[0] != 0) game.networking.sendChat(chatInput);
+    open(Screen::NONE);
 }
 
 void Menus::drawDebugInfo(double fps) {

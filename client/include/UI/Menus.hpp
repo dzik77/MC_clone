@@ -1,12 +1,13 @@
 #pragma once
 #include <Item.hpp>
+#include <PacketType.hpp>
 #include <imgui.h>
 #include <string>
 #include <vector>
 
 class Game;
 
-enum class Screen { NONE, TITLE, WORLDS, MULTIPLAYER, SETTINGS, CONNECTING, PAUSE, INVENTORY, DEAD };
+enum class Screen { NONE, TITLE, WORLDS, MULTIPLAYER, SETTINGS, CONNECTING, PAUSE, INVENTORY, CHAT, DEAD };
 
 // All screens and everything drawn over the picture, made with Dear ImGui. Draws between
 // ImGui::NewFrame and ImGui::Render. What a button does is a function of Game.
@@ -23,6 +24,7 @@ class Menus {
 
         Screen screen = Screen::NONE;
         void open(Screen next);
+        void openChat(const char* start); // what is already written there
         std::string message; // shown on the title screen, for example why the connection ended
         bool showsDebugInfo = false;
 
@@ -45,6 +47,8 @@ class Menus {
         void drawPause();
         void drawDead();
         void drawInventory();
+        void drawChatInput();
+        void drawChatLines();
         void drawRecipes(float size);
         void drawAllItems(float size);
         void drawSlot(int slot, ImVec2 corner, float size);
@@ -63,6 +67,9 @@ class Menus {
 
         // The stack at the mouse pointer still belongs to its slot until it is put down.
         int carriedSlot = -1, carriedCount = 0;
+
+        char chatInput[MAX_CHAT_LENGTH + 1] = "";
+        bool wasChatOpened = false; // in this frame: the text field has to be selected
 
         int lastSelectedSlot = -1;
         double selectionTime = -10.0;

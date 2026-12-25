@@ -33,6 +33,7 @@ struct Player {
     float health = FULL_HEALTH;
     bool isAlive() const { return health > 0.0f; }
     uint32_t lastHurtTick = 0, lastAttackTick = 0, lastDropTick = 0;
+    uint32_t chatUsedUntil = 0; // each line uses up a second
     float highestFall = 0.0f;  // where the current fall began
     int ticksUnderWater = 0;
     bool isNew = true;

@@ -108,6 +108,12 @@ class Server{
         void sendEntities();
         void updateCreatures();
         void updateWater();
+        // ServerChat.cpp
+        void sendChat(ENetPeer* peer, const std::string& sender, const std::string& text);
+        void announce(const std::string& sender, const std::string& text); // to everybody
+        void handleChat(PlayerId id, Player& player, const uint8_t* data, size_t length);
+        void runPlayerCommand(PlayerId id, Player& player, const std::string& command);
+        void sendWorldTime(Player& player);
         void useBucket(Player& player, glm::ivec3 position);
         std::array<WaterFlow, Dimension::COUNT> waterFlows;
         void updatePlayer(PlayerId id, Player& player);

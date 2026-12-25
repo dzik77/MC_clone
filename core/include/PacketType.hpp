@@ -12,7 +12,8 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 9;
+constexpr uint16_t PROTOCOL_VERSION = 10;
+constexpr size_t MAX_CHAT_LENGTH = 200; // bytes
 
 // When ENet gives up on a connection. While the world loads over a slow line, single packets get lost again and
 // again and wait longer each time. The usual limits (32 attempts, 5 and 30 seconds) cut such players off.
@@ -50,12 +51,14 @@ enum class PacketType : uint8_t {
     FarTileRequest = 26, // answered with FarTile
     SetCreepiness = 27,
     UseBucket = 28, // fill or empty the one in the hand
+    Chat = 29, // string text, a command if it begins with /
     // From the server
     InventoryState = 32,
     PlayerStatus = 33,
     Teleport = 34,
     WorldTime = 35,
-    FarTile = 36 // see FarTerrain.hpp
+    FarTile = 36, // see FarTerrain.hpp
+    ChatLine = 37 // string name of the player, empty if the server itself speaks, string text
 };
 
 // The structs below are sent byte for byte. Their members are arranged so that every number starts at

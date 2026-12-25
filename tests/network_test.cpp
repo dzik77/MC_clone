@@ -68,6 +68,14 @@ namespace {
         void sendBytes(const std::vector<uint8_t>& bytes, int channel) {
             enet_peer_send(peer, channel, enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE));
         }
+        std::vector<std::string> chat; // sender>text
+        bool heard(const std::string& line) const { return std::find(chat.begin(), chat.end(), line) != chat.end(); }
+        void say(const std::string& text) {
+            ByteWriter out;
+            out.write(PacketType::Chat);
+            out.writeString(text);
+            sendBytes(out.bytes, 0);
+        }
         uint8_t teleportCount = 0;
         void moveTo(glm::vec3 position, uint32_t sequence) {
             PlayerMovePacket packet;
@@ -118,6 +126,11 @@ namespace {
                     ByteReader in(data, length);
                     const PacketType type = in.read<PacketType>();
                     if (type == PacketType::LoginRejected) refusal = in.readString();
+                    if (type == PacketType::ChatLine) {
+                        const std::string sender = in.readString();
+                        chat.push_back(sender + ">" + in.readString());
+                        CHECK(in.isComplete());
+                    }
                     if (type == PacketType::EntitySpawn) {
                         const EntityId id = in.read<EntityId>();
                         in.read<EntityType>();
@@ -372,6 +385,20 @@ void testRulesAndLogin() {
 
             TestClient silent(""); // connects and never says who it is
             CHECK(waitFor({&ann, &silent}, [&] { return silent.isDisconnected; }));
+
+            // Chat: everybody hears it, without control characters, and nobody can speak for somebody else.
+            ann.say("  hello\n<Bob> \x01there ");
+            CHECK(waitFor({&ann, &bob}, [&] { return bob.heard("Ann>hello<Bob> there") && ann.heard("Ann>hello<Bob> there"); }));
+            CHECK(ann.heard(">Bob joined") || bob.heard(">Ann joined"));
+            bob.say(std::string(199, 'x') + "\xC5\xBC"); // the last letter would be cut in half
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.heard("Bob>" + std::string(199, 'x')); }));
+            ann.say("/players");
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.heard(">2 here: Ann, Bob") || ann.heard(">2 here: Bob, Ann"); }));
+            ann.sendBytes({static_cast<uint8_t>(PacketType::Chat), 50, 'a'}, 0); // promises more than there is
+            for (int i = 0; i < 20; i++) bob.say("spam " + std::to_string(i));
+            CHECK(waitFor({&ann, &bob}, [&] { return bob.heard(">Not so fast, please."); }));
+            CHECK(std::count_if(ann.chat.begin(), ann.chat.end(), [](const std::string& line) { return line.starts_with("Bob>spam"); }) <= 5);
+            CHECK(std::none_of(bob.chat.begin(), bob.chat.end(), [](const std::string& line) { return line.starts_with(">2 here"); }));
 
             // Both see each other, with names, and moves arrive.
             CHECK(waitFor({&ann, &bob}, [&] { return bob.entityStates.contains(ann.login.playerId) && ann.entityStates.contains(bob.login.playerId); }));

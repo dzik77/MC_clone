@@ -1,4 +1,5 @@
 #include <Game/Game.hpp>
+#include <filesystem>
 #include <Engine/Clock.hpp>
 #include <Engine/Tints.hpp>
 #include <chrono>
@@ -79,6 +80,17 @@ Game::Game(const LaunchOptions& options) : options(options) {
 #endif
 
     io.Fonts->AddFontDefaultVector(); // stays sharp at any size
+    // It only has the letters of western Europe. The missing ones, like the Polish ones in the chat, come from a
+    // font of the system. Without any of these files they are shown as question marks.
+    for (const char* file : {"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+                             "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf", "/usr/share/fonts/truetype/ubuntu/UbuntuMono[wght].ttf",
+                             "C:\\Windows\\Fonts\\consola.ttf", "/System/Library/Fonts/Menlo.ttc"}) {
+        if (!std::filesystem::exists(file)) continue;
+        ImFontConfig config;
+        config.MergeMode = true;
+        io.Fonts->AddFontFromFileTTF(file, 0.0f, &config);
+        break;
+    }
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 460");
@@ -341,6 +353,7 @@ void Game::handleKeys() {
     // Asked for in every frame, so that a key pressed in a menu does not count when the menu closes.
     const bool isEscape = wasPressed(GLFW_KEY_ESCAPE), isInventoryKey = wasPressed(GLFW_KEY_E), isDropKey = wasPressed(GLFW_KEY_Q);
     const bool isPhysicsKey = wasPressed(GLFW_KEY_P), isViewKey = wasPressed(GLFW_KEY_F5), isCameraKey = wasPressed(GLFW_KEY_F2);
+    const bool isChatKey = wasPressed(GLFW_KEY_T), isCommandKey = wasPressed(GLFW_KEY_SLASH);
     int slotKey = -1;
     for (int i = 0; i < Inventory::HOTBAR; i++) if (wasPressed(GLFW_KEY_1 + i)) slotKey = i;
     if (wasPressed(GLFW_KEY_F1)) showsHud = !showsHud;
@@ -349,7 +362,10 @@ void Game::handleKeys() {
 
     if (menus.screen == Screen::PAUSE && isEscape) return menus.open(Screen::NONE);
     if (menus.screen == Screen::INVENTORY && (isEscape || isInventoryKey)) return menus.open(Screen::NONE);
+    if (menus.screen == Screen::CHAT && isEscape) return menus.open(Screen::NONE);
     if (menus.screen != Screen::NONE) return;
+    if (isChatKey) return menus.openChat("");
+    if (isCommandKey) return menus.openChat("/");
     if (isEscape) return menus.open(Screen::PAUSE);
     if (isInventoryKey) return menus.open(Screen::INVENTORY);
 
