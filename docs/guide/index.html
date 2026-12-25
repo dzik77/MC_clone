@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the game works</title>
+<style>
+:root {
+  --page: #f4f6f1; --card: #ffffff; --ink: #1e2a22; --soft: #5b6b60; --line: #d5ddd4;
+  --client: #2f6fb0; --server: #a4541c; --core: #3c7a45; --mark: #fff3c4;
+  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #141a16; --card: #1d2520; --ink: #e4ebe5; --soft: #9dada2; --line: #334039;
+    --client: #7db4ec; --server: #e89a62; --core: #86c98f; --mark: #4a4220; }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 4rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; }
+nav { position: sticky; top: 0; z-index: 2; background: var(--page); border-bottom: 1px solid var(--line); overflow-x: auto; }
+nav div { display: flex; gap: 1.25rem; max-width: 62rem; margin: auto; padding: .75rem 1.25rem; white-space: nowrap; }
+nav a { color: var(--soft); text-decoration: none; }
+nav a:hover, nav a:focus-visible { color: var(--ink); text-decoration: underline; }
+main { max-width: 62rem; margin: auto; padding: 2rem 1.25rem 6rem; }
+h1 { font-size: 2.1rem; line-height: 1.2; margin: 1rem 0 .5rem; text-wrap: balance; }
+h2 { font-size: 1.45rem; margin: 4rem 0 .5rem; }
+h3 { font-size: 1.05rem; margin: 0 0 .25rem; }
+p, li { max-width: 68ch; }
+code { font: .88em var(--mono); background: color-mix(in srgb, var(--line) 45%, transparent); padding: .1em .35em; border-radius: 4px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--client); outline-offset: 2px; }
+.client { --c: var(--client); } .server { --c: var(--server); } .core { --c: var(--core); }
+.map { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 1.25rem; }
+.side { border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 8px; padding: 1rem; background: var(--card); }
+.side > p { margin: 0 0 .75rem; color: var(--soft); font-size: .92rem; }
+.side button { display: block; width: 100%; text-align: left; margin-top: .5rem; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; }
+.side button:hover { border-color: var(--c); }
+.side button[aria-pressed=true] { background: var(--c); border-color: var(--c); color: var(--card); }
+.side button.linked { border: 2px solid var(--c); padding: calc(.5rem - 1px) calc(.75rem - 1px); }
+.detail { margin-top: 1rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); min-height: 12rem; }
+.detail .files { margin: .75rem 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.walk { display: grid; grid-template-columns: 15rem 1fr; gap: 1.25rem; margin-top: 1.25rem; }
+.walk ol { list-style: none; margin: 0; padding: 0; }
+.walk li button { width: 100%; text-align: left; border: 0; border-left: 4px solid var(--c); background: transparent; padding: .45rem .75rem; margin-bottom: 2px; }
+.walk li button:hover { background: var(--card); }
+.walk li button[aria-current=step] { background: var(--card); font-weight: 600; }
+.walk .panel { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 1.25rem; min-height: 15rem; display: flex; flex-direction: column; }
+.walk .where { color: var(--c); font-size: .9rem; margin: 0; }
+.walk .next { margin-top: auto; padding-top: 1rem; display: flex; gap: .5rem; }
+.walk .next button { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: .35rem .9rem; }
+.walk .next button:disabled { opacity: .4; cursor: default; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin-top: 1rem; background: var(--card); }
+th, td { text-align: left; vertical-align: top; padding: .55rem .8rem; border: 1px solid var(--line); }
+th { font-weight: 600; }
+.time { margin-top: 1.25rem; padding: 0; list-style: none; border-left: 3px solid var(--line); }
+.time li { padding: 0 0 1.5rem 1.25rem; position: relative; }
+.time li::before { content: ""; position: absolute; left: -8px; top: .5rem; width: 13px; height: 13px; border-radius: 3px; background: var(--core); }
+.time b { display: block; } .time span { color: var(--soft); font-size: .92rem; }
+.time p { margin: .25rem 0 0; }
+dl { display: grid; grid-template-columns: 13rem 1fr; gap: .6rem 1.25rem; margin-top: 1rem; }
+dt { font-weight: 600; } dd { margin: 0; max-width: 62ch; }
+input[type=search] { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .75rem; width: min(100%, 22rem); }
+mark { background: var(--mark); color: inherit; }
+@media (max-width: 48rem) {
+  .map, .walk, dl { grid-template-columns: 1fr; }
+  dl { gap: 0; } dd { margin-bottom: .9rem; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="Sections"><div>
+  <a href="#map">Map</a><a href="#block">Follow a block</a><a href="#key">Follow a key press</a>
+  <a href="#threads">Threads and locks</a><a href="#change">Where to change things</a><a href="#story">The story</a><a href="#words">Glossary</a>
+</div></nav>
+<main>
+<h1>How the game works</h1>
+<p>A server creates the world and decides what is true. A client draws it and guesses ahead, so that moving feels
+instant. Both are built from the same shared code. This page describes the code after
+<b id="state"></b>.</p>
+
+<section id="map"><h2>Map of the code</h2>
+<p>Click a part to see what it does. The parts it talks to get a thick border.</p>
+<div class="map" id="mapSides"></div>
+<div class="detail" id="mapDetail" aria-live="polite"></div></section>
+
+<section id="block"><h2>Follow a block</h2>
+<p>How one block of a hill gets from a random number to your screen.</p>
+<div class="walk" data-walk="block"></div></section>
+
+<section id="key"><h2>Follow a key press</h2>
+<p>What happens when you hold <code>W</code>, and why you do not feel the delay to the server.</p>
+<div class="walk" data-walk="key"></div></section>
+
+<section id="threads"><h2>Threads and locks</h2>
+<div class="scroll"><table><thead><tr><th>Thread</th><th>Does</th><th>Must never</th></tr></thead><tbody id="threadRows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Lock</th><th>Protects</th></tr></thead><tbody id="lockRows"></tbody></table></div></section>
+
+<section id="change"><h2>Where to change things</h2>
+<div class="scroll"><table><thead><tr><th>I want to</th><th>Go to</th></tr></thead><tbody id="changeRows"></tbody></table></div></section>
+
+<section id="story"><h2>The story so far</h2><ul class="time" id="timeline"></ul></section>
+
+<section id="words"><h2>Glossary</h2>
+<label for="search">Find a word</label><br><input type="search" id="search" autocomplete="off">
+<dl id="glossary"></dl></section>
+</main>
+
+<script>
+// ---------------------------------------------------------------------------------------------
+// Content. Change the text here; the code below only draws it.
+// `code` inside text becomes code. "links" are the ids of parts it talks to.
+// ---------------------------------------------------------------------------------------------
+const STATE = "step 1.2 (cleaned up and split into smaller files)";
+
+const SIDES = {
+  client: "Runs on each player's computer",
+  core: "Shared by both, so they cannot disagree",
+  server: "Runs once and owns the world",
+};
+
+const PARTS = [
+  {id: "game", side: "client", name: "Game loop", links: ["player", "net", "world", "test"],
+   files: ["client/src/Game/Game.cpp"],
+   text: "Opens the window and repeats one frame until you quit: read keys, load and mesh the world, draw, move the player, talk to the server."},
+  {id: "player", side: "client", name: "Player and cameras", links: ["physics", "net", "world"],
+   files: ["client/src/Engine/Player.cpp", "client/include/Engine/Camera.hpp", "client/src/Engine/FreeCamera.cpp"],
+   text: "Turns keys and mouse into movement, breaks and places blocks through a ray cast, and holds the player model for the outside views."},
+  {id: "net", side: "client", name: "Networking", links: ["packets", "player", "world", "serverLoop"],
+   files: ["client/src/Engine/Networking.cpp"],
+   text: "Sends moves and block edits, and receives chunks and corrections. When the server disagrees with a move, it goes back to the server's position and replays the newer keys."},
+  {id: "world", side: "client", name: "World", links: ["meshing", "renderer", "net", "packets"],
+   files: ["client/src/WorldGeneration/World.cpp"],
+   text: "The client's copy of the blocks around you. Decides which columns need a mesh and passes finished meshes to the renderer."},
+  {id: "meshing", side: "client", name: "Mesh workers and mesher", links: ["world", "blocks"],
+   files: ["client/src/WorldGeneration/MeshWorkers.cpp", "client/src/WorldGeneration/ChunkMesher.cpp"],
+   text: "Background threads that turn blocks into triangles. Only faces that touch air or water are kept. Also works out the soft shadows in corners (ambient occlusion)."},
+  {id: "renderer", side: "client", name: "World renderer", links: ["world", "gpu"],
+   files: ["client/src/WorldGeneration/WorldRenderer.cpp", "client/Shaders/vertexWorld.glsl", "client/Shaders/fragmentWorld.glsl"],
+   text: "Keeps all meshes in one big buffer and draws thousands of sections with a single call. Opaque blocks first, then water from far to near."},
+  {id: "gpu", side: "client", name: "GPU helpers", links: ["renderer"],
+   files: ["client/src/Engine/VramAllocator.cpp", "client/src/Engine/TextureManager.cpp", "client/src/Engine/Shaders.cpp"],
+   text: "Hands out pieces of the big GPU buffer and merges them again when they are freed. Loads textures and shaders."},
+  {id: "test", side: "client", name: "Test runner", links: ["game"],
+   files: ["client/src/Game/TestRunner.cpp", "tools/play_test.py", "tools/check.sh"],
+   text: "Plays a script in a hidden window: walk, break a block, take a screenshot, measure frame times. Runs the same code as a real player."},
+
+  {id: "blocks", side: "core", name: "Blocks and chunk maths", links: ["meshing", "terrain"],
+   files: ["core/include/Block.hpp", "core/include/WorldConfig.hpp", "core/include/ChunkMath.hpp"],
+   text: "The list of blocks, the size of the world, and the conversion between block and column positions. Block -1 belongs to column -1, which is easy to get wrong."},
+  {id: "packets", side: "core", name: "Packets and compression", links: ["net", "serverPackets"],
+   files: ["core/include/PacketType.hpp", "core/include/ChunkCompression.hpp"],
+   text: "The messages both sides understand. Chunks are compressed: a layer or a whole section made of one block is sent as a single byte."},
+  {id: "physics", side: "core", name: "Physics", links: ["player", "serverPackets"],
+   files: ["core/src/PhysicsEngine.cpp"],
+   text: "Gravity, collision with blocks, and ray casts. The client and the server run the same code, so their results match and corrections are rare."},
+
+  {id: "serverLoop", side: "server", name: "Server loop", links: ["serverPackets", "serverWorld", "net"],
+   files: ["server/src/Server.cpp", "server/src/main.cpp"],
+   text: "One tick, about 60 times per second: read packets, decide which columns each player needs, send finished columns, handle console commands."},
+  {id: "serverPackets", side: "server", name: "Packet handling", links: ["packets", "physics", "serverWorld"],
+   files: ["server/src/ServerPackets.cpp"],
+   text: "Checks each requested move against the real world and answers with the true position. Applies block edits and tells the other players."},
+  {id: "serverWorld", side: "server", name: "World and generator threads", links: ["terrain", "serverLoop"],
+   files: ["server/src/World.cpp"],
+   text: "Holds the loaded columns and counts how many players see each one. Missing columns are queued for the generator threads."},
+  {id: "terrain", side: "server", name: "Terrain generator", links: ["blocks", "serverWorld"],
+   files: ["server/src/TerrainGenerator.cpp", "server/src/TerrainSpline.cpp"],
+   text: "Makes a column from the seed and its position only. Three noise maps give the height: how far inland, how eroded, and how mountainous. Trees come last."},
+];
+
+const WALKS = {
+  block: [
+    {side: "server", title: "Someone comes close", where: "Server::run", text: "Every tick the server compares the columns around each player with the ones already sent. A missing column goes into a queue."},
+    {side: "server", title: "Noise becomes height", where: "TerrainGenerator::generate", text: "A generator thread samples smooth random maps. Curves (splines) turn those numbers into a height, so that coasts, plains and mountains look different."},
+    {side: "server", title: "Height becomes blocks", where: "TerrainGenerator::getBlockFromHeight", text: "Stone at the bottom, dirt above it, grass on top, and water up to height 62. Then trees are placed. The noise reaches 8 blocks past the edge, so half a tree in this column fits the other half next door."},
+    {side: "core", title: "Blocks are compressed", where: "ChunkCompression::encodeChunk", text: "A column of 65,536 blocks shrinks to about 4,000 bytes, because most layers contain only one kind of block."},
+    {side: "client", title: "The column arrives", where: "Networking::handleEvents, World::loadTerrain", text: "The client unpacks the 16 sections of the column and copies them into its own world. When all 16 are there, the column is ready for meshing."},
+    {side: "client", title: "Blocks become triangles", where: "generateMeshForChunkThreadSafe", text: "A mesh worker looks at the six neighbours of every block. A side that touches air or water becomes two triangles. Position, texture, direction and shadow are packed into one 32-bit number per corner."},
+    {side: "client", title: "The mesh moves to the GPU", where: "WorldRenderer::uploadMesh", text: "The main thread copies the triangles into a free piece of the big vertex buffer. At most 100 sections per frame, so the game does not stutter."},
+    {side: "client", title: "One call draws everything", where: "WorldRenderer::renderOpaque", text: "For every section one small command is written: which piece of the buffer, which position. A single `glMultiDrawElementsIndirect` call draws them all."},
+    {side: "client", title: "The pixel gets its colour", where: "vertexWorld.glsl, fragmentWorld.glsl", text: "The vertex shader unpacks the number and adds the position of the section. The fragment shader looks up the texture and darkens it in corners."},
+  ],
+  key: [
+    {side: "client", title: "The key is read", where: "Game::processInput", text: "The pressed keys become one byte, one bit per key."},
+    {side: "client", title: "You move at once", where: "Player::handleInput, Player::updatePhysics", text: "The client does not wait for permission. It runs the physics itself and shows the result in the same frame. This is called prediction."},
+    {side: "client", title: "The move is sent and remembered", where: "Networking::sendPlayerMovePacket", text: "The packet holds the wanted position and a number that grows with every move. The client keeps a copy of the move until the server has answered it."},
+    {side: "server", title: "The server checks it", where: "Server::handlePacket", text: "The server moves its own copy of you towards the wanted position, with the same collision code. A wall stops you here too, whatever the client claims."},
+    {side: "server", title: "The answer", where: "Server::handlePacket", text: "It returns the true position and the number of the move. If both agree to a thousandth of a block, the answer says \"accepted\"."},
+    {side: "client", title: "Usually: nothing to do", where: "Networking::handleEvents", text: "The client forgets the confirmed move and everything before it."},
+    {side: "client", title: "Sometimes: a correction", where: "Networking::handleEvents", text: "On a disagreement, the client jumps back to the server's position and replays all newer moves on top. This is called reconciliation. With more than 60 unanswered moves it only jumps."},
+  ],
+};
+
+const THREADS = [
+  ["Client: main thread", "Input, physics, networking, all OpenGL calls", "Mesh a section itself, because that would drop frames"],
+  ["Client: 4 mesh workers", "Turn blocks into triangles", "Call OpenGL, which belongs to the main thread"],
+  ["Server: main thread", "All packets, all changes to the world, sending", "Generate terrain itself, because every player would wait"],
+  ["Server: 4 generator threads", "Create new columns", "Touch the map of loaded columns"],
+  ["Server: console thread", "Waits for typed commands", "Run a command itself; it only queues it"],
+];
+const LOCKS = [
+  ["MeshWorkers::jobsMutex", "Sections waiting for a mesh, and how many are being worked on"],
+  ["MeshWorkers::finishedMutex", "Sections whose mesh waits for upload"],
+  ["Chunk::meshMutex", "The triangles of one section. The main thread only tries this lock and never waits for it"],
+  ["World::chunksToGenerateMutex (server)", "Columns waiting to be generated"],
+  ["World::chunksToSendMutex (server)", "Finished columns waiting to be sent"],
+  ["Server::commandMutex", "Typed console commands"],
+];
+const CHANGES = [
+  ["Add a block", "`core/include/Block.hpp` (id and texture number) and the texture list in `client/include/Game/Game.hpp`"],
+  ["Change hills, coasts or sea level", "The splines in `server/src/TerrainGenerator.cpp`, `waterLevel` in its header"],
+  ["Use another world", "`./server_app --seed 123`"],
+  ["See further", "`renderDistance` in `server/include/Server.hpp` and in `client/include/WorldGeneration/World.hpp`. Both must match"],
+  ["Change walking speed or jump height", "`client/include/Engine/Player.hpp`"],
+  ["Change gravity", "`core/include/PhysicsEngine.hpp`"],
+  ["Add a message between client and server", "`core/include/PacketType.hpp`, then `ServerPackets.cpp` and `Networking.cpp`"],
+  ["Change how the world is lit or coloured", "`client/Shaders/fragmentWorld.glsl`"],
+  ["Check that everything still works", "`tools/check.sh`, and `tools/benchmark.py --dry-run test` for speed"],
+];
+const STORY = [
+  ["16 to 19 May 2026", "The first window", "A single-player prototype with its own chunk code. Within days it moved from OpenGL 3.3 to 4.6, which made drawing many chunks with one call possible."],
+  ["23 to 28 May", "A world, drawn fast", "Simple generated terrain, then \"AZDO\" rendering: one big buffer and one draw call. The game also learned to run on Windows. Meshes got faster and could be rebuilt."],
+  ["14 July to 4 August", "Split in two", "The project was rearranged into client, server and shared code. The server took over the world and sent it over the network."],
+  ["5 to 6 August", "Better land, clear water", "Nicer terrain, a Windows build, transparent water, and a fix for the slow sorting of chunks."],
+  ["7 to 11 August", "Threads, physics, blocks", "Meshing moved to background threads. Gravity and collision arrived, checked by the server. Blocks could be broken and placed, and corners got soft shadows."],
+  ["12 to 17 August", "The server streams the world", "The client stopped asking for chunks; the server now decides what each player needs. Unloading, a rewrite of the generator, and the hunt for memory leaks followed."],
+  ["20 August", "A body", "First version of the player model, for the view from outside."],
+  ["28 October", "Tidying up", "Build files left the repository, the shaders were updated and the README was written."],
+  ["25 December", "The overnight run", "Automatic tests, bots, benchmarks and this guide. What happened that night is in <code>docs/journal/</code>."],
+];
+const WORDS = [
+  ["Ambient occlusion (AO)", "Soft darkening where blocks meet. For each corner of a face, up to three neighbouring blocks are counted."],
+  ["Authoritative server", "The server's version of the world is the true one. Clients only ask."],
+  ["Block, section, column", "A section is 16×16×16 blocks. A column is 16 sections on top of each other, 256 blocks high."],
+  ["Culling", "Skipping things that cannot be seen, for example behind the camera."],
+  ["Fence", "A marker in the GPU's work queue. It tells the CPU when a piece of memory is no longer being read."],
+  ["Greedy meshing", "Joining neighbouring equal faces into one larger face to save memory."],
+  ["Indirect drawing", "The draw commands are data in a buffer. One call can then draw thousands of meshes."],
+  ["Mesh", "The triangles that show the surface of something."],
+  ["Noise", "Random numbers that change smoothly from place to place. The basis of all terrain."],
+  ["Persistent mapping", "GPU memory that the CPU can write to at any time, without asking the driver each time."],
+  ["Prediction", "The client shows the result of your key press before the server has confirmed it."],
+  ["Reconciliation", "Repairing a wrong prediction: go back to the server's position and replay the newer moves."],
+  ["Seed", "The number a world is made from. The same seed always gives the same world."],
+  ["Spline", "A curve through a few chosen points. Here it turns a noise value into a height."],
+  ["SSBO", "Shader storage buffer: a large list that shaders can read. Here it holds the position of every section."],
+  ["Tick", "One step of the server, about 60 per second."],
+  ["VRAM", "The graphics card's own memory."],
+];
+
+// ---------------------------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const format = text => text.replace(/`([^`]+)`/g, "<code>$1</code>");
+const rows = list => list.map(row => "<tr>" + row.map((cell, i) => `<td>${i === 0 ? "<b>" + format(cell) + "</b>" : format(cell)}</td>`).join("") + "</tr>").join("");
+
+$("state").textContent = STATE;
+$("threadRows").innerHTML = rows(THREADS);
+$("lockRows").innerHTML = rows(LOCKS);
+$("changeRows").innerHTML = rows(CHANGES);
+$("timeline").innerHTML = STORY.map(([when, title, text]) => `<li><b>${title}</b><span>${when}</span><p>${text}</p></li>`).join("");
+
+$("mapSides").innerHTML = Object.entries(SIDES).map(([side, text]) =>
+  `<div class="side ${side}"><h3>${side[0].toUpperCase() + side.slice(1)}</h3><p>${text}</p>` +
+  PARTS.filter(part => part.side === side).map(part => `<button type="button" data-part="${part.id}">${part.name}</button>`).join("") + "</div>").join("");
+function showPart(id) {
+  const part = PARTS.find(p => p.id === id);
+  const name = other => PARTS.find(p => p.id === other).name;
+  for (const button of document.querySelectorAll("[data-part]")) {
+    button.setAttribute("aria-pressed", button.dataset.part === id);
+    button.classList.toggle("linked", part.links.includes(button.dataset.part));
+  }
+  $("mapDetail").innerHTML = `<h3>${part.name}</h3><p>${format(part.text)}</p>` +
+    `<div class="files">${part.files.map(file => `<code>${file}</code>`).join("")}</div><p>Talks to: ${part.links.map(name).join(", ")}</p>`;
+}
+$("mapSides").addEventListener("click", event => event.target.dataset.part && showPart(event.target.dataset.part));
+showPart("game");
+
+for (const walk of document.querySelectorAll("[data-walk]")) {
+  const steps = WALKS[walk.dataset.walk];
+  const show = index => {
+    const step = steps[index];
+    walk.innerHTML = `<ol>${steps.map((s, i) => `<li class="${s.side}"><button type="button" data-go="${i}" ${i === index ? 'aria-current="step"' : ""}>${i + 1}. ${s.title}</button></li>`).join("")}</ol>` +
+      `<div class="panel ${step.side}"><p class="where">On the ${step.side === "core" ? "server, in shared code" : step.side}: <code>${step.where}</code></p><h3>${step.title}</h3><p>${format(step.text)}</p>` +
+      `<div class="next"><button type="button" data-go="${index - 1}" ${index === 0 ? "disabled" : ""}>Back</button>` +
+      `<button type="button" data-go="${index + 1}" ${index === steps.length - 1 ? "disabled" : ""}>Next</button></div></div>`;
+  };
+  walk.addEventListener("click", event => {
+    const button = event.target.closest("[data-go]");
+    if (!button) return;
+    const isNext = button.closest(".next") !== null, isForward = button.textContent === "Next";
+    show(Number(button.dataset.go));
+    // The buttons were redrawn, so give the keyboard focus back.
+    const next = isNext && walk.querySelector(`.next button:${isForward ? "last" : "first"}-child`);
+    (next && !next.disabled ? next : walk.querySelector("[aria-current]")).focus();
+  });
+  show(0);
+}
+
+function showWords() {
+  const wanted = $("search").value.trim().toLowerCase();
+  const found = WORDS.filter(([word, text]) => (word + text).toLowerCase().includes(wanted));
+  $("glossary").innerHTML = found.length ? found.map(([word, text]) => `<dt>${word}</dt><dd>${text}</dd>`).join("") : "<dt>Nothing found</dt><dd>Try a shorter word.</dd>";
+}
+$("search").addEventListener("input", showWords);
+showWords();
+</script>
+</body>
+</html>
