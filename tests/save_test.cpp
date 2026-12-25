@@ -11,6 +11,7 @@ int main() {
     ColumnBlocks column;
     column.set(1, 2, 3, Block::STONE);
     column.set(15, 200, 0, Block::OAK_LOG);
+    for (int form = 0; form < 8; form++) column.set(form, 5, 9, doorOf(form));
     const glm::ivec2 negative(-1, -33), positive(40, 5);
     {
         WorldSave save(folder, 123);
@@ -49,6 +50,7 @@ int main() {
         CHECK(edits.size() == 2);
         CHECK(edits.at(0)->get(1, 2, 3) == Block::STONE && edits.at(0)->get(1, 2, 4) == Block::DIRT);
         CHECK(edits.at(12)->get(15, 8, 0) == Block::OAK_LOG);
+        for (int form = 0; form < 8; form++) CHECK(edits.at(0)->get(form, 5, 9) == doorOf(form)); // doors stay as they were left
         CHECK(save.getEdits(Dimension::NORMAL, positive).size() == 1);
         CHECK(save.getEdits(Dimension::NORMAL, {0, 0}).empty());
         CHECK(save.findPlayer("Ann") && save.findPlayer("Ann")->position == glm::vec3(1.5f, 70.0f, -8.25f));
