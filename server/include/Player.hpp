@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <ankerl/unordered_dense.h>
 #include <enet/enet.h>
 #include <glm/glm.hpp>
@@ -17,6 +18,7 @@ struct Player {
     bool onGround = false;
     DimensionId dimension = Dimension::NORMAL;
     glm::vec3 wayBack{0.0f}; // see PlayerRecord
+    std::optional<glm::vec3> enteredPortal; // where a move of this tick went into a door
     Creepiness creepiness = Creepiness::RARE;
     uint32_t lastProcessedInputSequenceID = 0;
     int packetsThisTick = 0, movesThisTick = 0;

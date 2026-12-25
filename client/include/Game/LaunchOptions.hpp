@@ -14,6 +14,7 @@ struct LaunchOptions {
     // Test mode: a hidden window runs a scripted scenario and exits. Empty means normal play.
     std::string testScenario;
     int testSpeed = 80;  // blocks per second, for the scenario "travel"
+    int testCreature = 2; // the number of an EntityType, for the scenario "creature"
     int testHeight = 12; // of the camera above the ground, for the scenario "look"
     // Worlds and settings are kept here.
     std::filesystem::path dataDirectory = ".";
@@ -34,6 +35,7 @@ struct LaunchOptions {
         options.fpsLimit = commandLine.getInt("--fps-limit", 0);
         options.testScenario = commandLine.getString("--test", "");
         options.testSpeed = commandLine.getInt("--speed", options.testSpeed);
+        options.testCreature = commandLine.getInt("--creature", options.testCreature);
         options.testHeight = commandLine.getInt("--height", options.testHeight);
         options.dataDirectory = commandLine.getString("--data", ".");
         options.connectsAtOnce = commandLine.has("--host") || commandLine.has("--port");

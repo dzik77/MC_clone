@@ -71,7 +71,7 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
             handleInventoryPacket(it->first, it->second, data, length);
             break;
         case PacketType::StartDigging:
-            if (const auto packet = readPacket<StartDiggingPacket>(data, length)) {
+            if (const auto packet = readPacket<StartDiggingPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) {
                 it->second.digPosition = packet->position;
                 it->second.digStartTick = currentTick;
                 it->second.isDigging = true;
@@ -90,7 +90,7 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
             if (const auto packet = readPacket<SetCreepinessPacket>(data, length); packet && packet->creepiness <= Creepiness::NORMAL) it->second.creepiness = packet->creepiness;
             break;
         case PacketType::Attack:
-            if (const auto packet = readPacket<AttackPacket>(data, length)) attack(it->second, packet->target);
+            if (const auto packet = readPacket<AttackPacket>(data, length)) attack(it->first, it->second, packet->target);
             break;
         case PacketType::Respawn:
             if (!it->second.isAlive()) {
@@ -101,11 +101,11 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
             break;
         case PacketType::PlaceBlock:
             if (const auto packet = readPacket<PlaceBlockPacket>(data, length)) {
-                if (packet->block != Block::AIR) editBlock(it->first, packet->position, packet->block);
+                if (packet->block != Block::AIR) editBlock(it->first, packet->position, packet->block, packet->teleportCount);
             }
             break;
         case PacketType::DestroyBlock:
-            if (const auto packet = readPacket<DestroyBlockPacket>(data, length)) editBlock(it->first, packet->position, Block::AIR);
+            if (const auto packet = readPacket<DestroyBlockPacket>(data, length)) editBlock(it->first, packet->position, Block::AIR, packet->teleportCount);
             break;
         default:
             break;
@@ -202,6 +202,9 @@ void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
         player.position += updateEntity(entity, 1.0f, world);
         player.onGround = checkOnGround(entity, world);
         player.highestFall = std::max(player.highestFall, player.position.y); // several moves can arrive in one tick
+        // Also for doors: the last of these moves may already be on the other side.
+        const glm::vec3 feet = player.position + glm::vec3(0.0f, 0.3f, 0.0f);
+        if (!player.enteredPortal && isPortal(world.getBlockAt(glm::floor(feet)))) player.enteredPortal = player.position;
     }
 
     ServerAuthoritativeStatePacket answer;
@@ -284,13 +287,13 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
     return "";
 }
 
-void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
+void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block, uint8_t teleportCount) {
 
     Player& author = players.at(authorId);
     const World& world = worldOf(author);
     BlockUpdatePacket packet;
     packet.position = position;
-    if (!checkEdit(author, position, block).empty()) {
+    if (teleportCount != author.teleportCount || !checkEdit(author, position, block).empty()) {
         // The author has already changed the block on their own screen. Tell them what is really there.
         if (!ChunkMath::isInsideHeight(position.y) || !world.isGenerated(ChunkMath::columnOf(position))) return;
         packet.block = world.getBlockAt(position);
@@ -401,7 +404,7 @@ void Server::handleInventoryPacket(PlayerId id, Player& player, const uint8_t* d
 
 }
 
-void Server::attack(Player& player, EntityId target) {
+void Server::attack(PlayerId id, Player& player, EntityId target) {
     constexpr uint32_t TICKS_BETWEEN_ATTACKS = 15;
     const Creature* creature = creatures.find(target);
     if (!creature || !player.isAlive() || creature->dimension != player.dimension || currentTick - player.lastAttackTick < TICKS_BETWEEN_ATTACKS) return;
@@ -410,5 +413,5 @@ void Server::attack(Player& player, EntityId target) {
     if (glm::distance(eyes, nearest) > PLAYER_REACH) return;
     player.lastAttackTick = currentTick;
     const float damage = player.mode == GameMode::CREATIVE ? 1000.0f : infoOf(player.heldItem()).damage;
-    creatures.hurt(target, damage, player.position, nextEntityId);
+    creatures.hurt(target, damage, player.position, nextEntityId, true, player.mode == GameMode::SURVIVAL ? id : 0);
 }

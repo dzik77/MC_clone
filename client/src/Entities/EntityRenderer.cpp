@@ -23,16 +23,21 @@ void EntityRenderer::initialize() {
     shader.initialize("Shaders/vertexPlayer.glsl", "Shaders/fragmentPlayer.glsl");
 
     addHumanoidBoxes();
-    humanoid.indexCount = static_cast<GLsizei>(indices.size());
+    humanoid = finishModel("textures/skin_player.png");
     addGrazerBoxes();
-    grazer.firstIndex = humanoid.indexCount;
-    grazer.indexCount = static_cast<GLsizei>(indices.size()) - grazer.firstIndex;
-    ghoul = watcher = lamplighter = humanoid;
+    grazer = finishModel("textures/skin_grazer.png");
+    addCluckerBoxes();
+    clucker = finishModel("textures/skin_clucker.png");
+    addBristlerBoxes();
+    bristler = finishModel("textures/skin_bristler.png");
+    addSkitterBoxes();
+    skitter = finishModel("textures/skin_skitter.png");
+    addFishBoxes();
+    fish = finishModel("textures/skin_fish.png");
+    ghoul = watcher = lamplighter = humanoid; // the same boxes with other skins
     watcher.skin = loadSkin("textures/skin_watcher.png");
     lamplighter.skin = loadSkin("textures/skin_lamplighter.png");
-    humanoid.skin = loadSkin("textures/skin_player.png");
     ghoul.skin = loadSkin("textures/skin_ghoul.png");
-    grazer.skin = loadSkin("textures/skin_grazer.png");
 
     glCreateVertexArrays(1, &vertexArray);
     glCreateBuffers(1, &vertexBuffer);
@@ -49,6 +54,12 @@ void EntityRenderer::initialize() {
     glVertexArrayAttribFormat(vertexArray, 1, 2, GL_FLOAT, GL_FALSE, offsetof(Vertex, texCoords));
     glVertexArrayAttribIFormat(vertexArray, 2, 1, GL_INT, offsetof(Vertex, packed));
 
+}
+
+EntityRenderer::Model EntityRenderer::finishModel(const char* skin) {
+    const GLsizei first = finishedIndices;
+    finishedIndices = static_cast<GLsizei>(indices.size());
+    return {loadSkin(skin), first, finishedIndices - first};
 }
 
 GLuint EntityRenderer::loadSkin(const char* path) {
@@ -84,11 +95,47 @@ void EntityRenderer::addGrazerBoxes() {
     for (Part leg : {RIGHT_ARM, LEFT_ARM, RIGHT_LEG, LEFT_LEG}) addBox(leg, {3, 9, 3}, {-1.5f, -9, -1.5f}, {28, 0});
 }
 
+// The places in the skins are the same as in animal_skins() of tools/make_textures.py.
+void EntityRenderer::addCluckerBoxes() {
+    addBox(HEAD,  {4, 5, 4}, {-2, 0, -1},  {0, 0});
+    addBox(HEAD,  {2, 1, 2}, {-1, 2, 3},   {16, 0}); // beak
+    addBox(HEAD,  {1, 2, 3}, {-0.5f, 5, 0}, {26, 0}); // comb
+    addBox(TORSO, {6, 5, 8}, {-3, 4, -4},  {0, 12});
+    addBox(TORSO, {4, 4, 2}, {-2, 7, -6},  {36, 0}); // tail
+    for (Part wing : {RIGHT_ARM, LEFT_ARM}) addBox(wing, {1, 4, 6}, {-0.5f, -4, -3}, {30, 12});
+    for (Part leg : {RIGHT_LEG, LEFT_LEG}) addBox(leg, {1, 4, 1}, {-0.5f, -4, -0.5f}, {50, 0});
+}
+
+void EntityRenderer::addBristlerBoxes() {
+    addBox(HEAD,  {7, 7, 6},   {-3.5f, -4, 0},  {0, 0});
+    addBox(HEAD,  {4, 3, 3},   {-2, -3.5f, 6},  {28, 0}); // snout
+    addBox(HEAD,  {1, 3, 1},   {-3, -2, 6.5f},  {44, 0}); // tusks
+    addBox(HEAD,  {1, 3, 1},   {2, -2, 6.5f},   {44, 0});
+    addBox(TORSO, {9, 8, 14},  {-4.5f, 5, -7},  {0, 14});
+    addBox(TORSO, {2, 2, 12},  {-1, 13, -5},    {0, 40}); // mane
+    for (Part leg : {RIGHT_ARM, LEFT_ARM, RIGHT_LEG, LEFT_LEG}) addBox(leg, {3, 6, 3}, {-1.5f, -6, -1.5f}, {48, 0});
+}
+
+// Two legs in each part. They stick out to the side and are turned down in poseParts.
+void EntityRenderer::addSkitterBoxes() {
+    addBox(HEAD,  {6, 5, 5},  {-3, -2.5f, 0}, {0, 0});
+    addBox(TORSO, {5, 4, 6},  {-2.5f, 4, -2}, {24, 0});
+    addBox(TORSO, {9, 7, 9},  {-4.5f, 4, -11}, {0, 12});
+    for (Part legs : {RIGHT_ARM, RIGHT_LEG}) for (float z : {-1.5f, 1.5f}) addBox(legs, {11, 1, 1}, {-11, -0.5f, z - 0.5f}, {0, 30});
+    for (Part legs : {LEFT_ARM, LEFT_LEG}) for (float z : {-1.5f, 1.5f}) addBox(legs, {11, 1, 1}, {0, -0.5f, z - 0.5f}, {0, 30});
+}
+
+void EntityRenderer::addFishBoxes() {
+    addBox(TORSO, {2, 4, 8}, {-1, 1, -4},     {0, 0});
+    addBox(TORSO, {0.4f, 2, 4}, {-0.2f, 5, -2}, {20, 0}); // fin
+    addBox(LEFT_LEG, {0.6f, 4, 3}, {-0.3f, -2, -3}, {20, 6}); // tail
+}
+
 void EntityRenderer::clean() {
     glDeleteVertexArrays(1, &vertexArray);
     glDeleteBuffers(1, &vertexBuffer);
     glDeleteBuffers(1, &indexBuffer);
-    for (const Model& model : {humanoid, ghoul, grazer, watcher, lamplighter}) glDeleteTextures(1, &model.skin);
+    for (const Model& model : {humanoid, ghoul, grazer, watcher, lamplighter, clucker, bristler, skitter, fish}) glDeleteTextures(1, &model.skin);
 }
 
 void EntityRenderer::addBox(Part part, glm::vec3 size, glm::vec3 origin, glm::vec2 uvOffset) {
@@ -149,6 +196,38 @@ std::array<glm::mat4, EntityRenderer::PART_COUNT> EntityRenderer::poseParts(cons
     const float idle = std::sin(pose.walkPhase * 0.3f) * 0.02f;
 
     std::array<glm::mat4, PART_COUNT> parts;
+    parts.fill(glm::mat4(1.0f));
+    const glm::mat4 headTurn = glm::rotate(glm::mat4(1.0f), glm::radians(pose.bodyYaw - pose.headYaw), glm::vec3(0, 1, 0)) * swing(-glm::radians(pose.headPitch));
+    auto turn = [](float angle, glm::vec3 axis) { return glm::rotate(glm::mat4(1.0f), angle, axis); };
+    if (pose.type == EntityType::CLUCKER) {
+        parts[HEAD] = joint({0, 8, 4}) * headTurn;
+        parts[RIGHT_ARM] = joint({-3.5f, 8.5f, 0}) * turn(-std::abs(angle) * 0.6f, {0, 0, 1});
+        parts[LEFT_ARM] = joint({3.5f, 8.5f, 0}) * turn(std::abs(angle) * 0.6f, {0, 0, 1});
+        parts[RIGHT_LEG] = joint({-1.5f, 4, 0}) * swing(-angle);
+        parts[LEFT_LEG] = joint({1.5f, 4, 0}) * swing(angle);
+        return parts;
+    }
+    if (pose.type == EntityType::BRISTLER) {
+        parts[HEAD] = joint({0, 10, 7}) * headTurn;
+        parts[RIGHT_ARM] = joint({-3, 6, 5}) * swing(angle);
+        parts[LEFT_ARM] = joint({3, 6, 5}) * swing(-angle);
+        parts[RIGHT_LEG] = joint({-3, 6, -5}) * swing(-angle);
+        parts[LEFT_LEG] = joint({3, 6, -5}) * swing(angle);
+        return parts;
+    }
+    if (pose.type == EntityType::SKITTER) {
+        constexpr float DOWN = 0.55f, SPREAD = 0.4f;
+        parts[HEAD] = joint({0, 6.5f, 4}) * headTurn;
+        parts[RIGHT_ARM] = joint({-2, 6, 2.5f}) * turn(SPREAD + angle * 0.6f, {0, 1, 0}) * turn(DOWN, {0, 0, 1});
+        parts[RIGHT_LEG] = joint({-2, 6, -1}) * turn(-SPREAD - angle * 0.6f, {0, 1, 0}) * turn(DOWN, {0, 0, 1});
+        parts[LEFT_ARM] = joint({2, 6, 2.5f}) * turn(-SPREAD + angle * 0.6f, {0, 1, 0}) * turn(-DOWN, {0, 0, 1});
+        parts[LEFT_LEG] = joint({2, 6, -1}) * turn(SPREAD - angle * 0.6f, {0, 1, 0}) * turn(-DOWN, {0, 0, 1});
+        return parts;
+    }
+    if (pose.type == EntityType::FISH) {
+        parts[LEFT_LEG] = joint({0, 3, -4}) * turn(std::sin(pose.walkPhase * 4.0f) * 0.5f, {0, 1, 0});
+        return parts;
+    }
     if (pose.type == EntityType::GRAZER) {
         // Opposite legs move together.
         parts[HEAD] = joint(ANIMAL_NECK) * glm::rotate(glm::mat4(1.0f), glm::radians(pose.bodyYaw - pose.headYaw), glm::vec3(0, 1, 0)) * swing(-glm::radians(pose.headPitch));
@@ -178,7 +257,7 @@ glm::mat4 EntityRenderer::getBodyTransform(const EntityPose& pose) {
     // A yaw of 0 looks towards +x, the model towards +z.
     glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position);
     model = glm::rotate(model, glm::radians(90.0f - pose.bodyYaw), glm::vec3(0, 1, 0));
-    if (pose.type == EntityType::GRAZER) return model;
+    if (pose.type != EntityType::GHOUL && isAnimalOrMonster(pose.type)) return model;
     // The strangers have the shape of people, but not their proportions.
     if (pose.type == EntityType::WATCHER) return glm::scale(model, glm::vec3(0.72f, 1.35f, 0.72f));
     if (pose.type == EntityType::LAMPLIGHTER) return glm::scale(model, glm::vec3(0.95f, 1.45f, 0.8f));
@@ -198,6 +277,10 @@ const EntityRenderer::Model& EntityRenderer::modelOf(EntityType type) const {
     switch (type) {
         case EntityType::GRAZER: return grazer;
         case EntityType::GHOUL: return ghoul;
+        case EntityType::CLUCKER: return clucker;
+        case EntityType::BRISTLER: return bristler;
+        case EntityType::SKITTER: return skitter;
+        case EntityType::FISH: return fish;
         case EntityType::WATCHER: return watcher;
         case EntityType::LAMPLIGHTER: return lamplighter;
         default: return humanoid;

@@ -46,10 +46,15 @@ class World : public IWorldAccessor {
         void deliverFarTiles(const std::function<void(PlayerId, ENetPacket*)>& send);
 
         bool isGenerated(glm::ivec2 position) const;
+        Biome getBiome(glm::ivec3 position) const; // only where the column is generated
         // Where new players start: dry land near the middle of the world, on top of whatever is there now.
         glm::vec3 getSpawn();
         // In a quiet place: the nearest free floor, with some room and no door next to it.
         glm::vec3 findArrival(glm::vec2 near) const;
+        // Whether a player fits in there. These two also work where nothing is loaded.
+        bool isFree(glm::vec3 feet) const;
+        // The nearest ground within a few blocks where a player can stand, not next to a door
+        std::optional<glm::vec3> findStandingPlace(glm::vec3 near) const;
         // No opaque block above. Trees keep the light of the sky away, but they are no roof.
         bool isUnderSky(glm::ivec3 position, bool ignoresLeaves) const;
 

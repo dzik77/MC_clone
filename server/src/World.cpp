@@ -183,6 +183,16 @@ void World::releasePacket(ENetPacket*& packet) {
 // Blocks
 // ---------------------------------------------------------------------------------------------
 
+Biome World::getBiome(glm::ivec3 position) const {
+    const glm::ivec2 place = ChunkMath::columnOf(position);
+    const auto it = columns.find(place);
+    if (it == columns.end() || !it->second.isGenerated) return Biome::NOWHERE;
+    // The nearest of the few points where the climate is known
+    constexpr int STEP = WorldConfig::CHUNK_SIZE / ColumnClimate::POINTS;
+    const glm::ivec2 local = glm::ivec2(position.x, position.z) - place * WorldConfig::CHUNK_SIZE;
+    return it->second.climate.biome[(local.y / STEP) * ColumnClimate::POINTS + local.x / STEP];
+}
+
 bool World::isGenerated(glm::ivec2 position) const {
     auto it = columns.find(position);
     return it != columns.end() && it->second.isGenerated;
@@ -246,6 +256,46 @@ glm::vec3 World::findArrival(glm::vec2 near) const {
             best = glm::vec3(place.x, FLOOR + 1, place.y);
         }
         if (nearest < SIZE) break; // the other columns are further away
+    }
+    return best;
+}
+
+bool World::isFree(glm::vec3 feet) const {
+    ankerl::unordered_dense::map<glm::ivec2, ColumnBlocks, IVec2Hash> blocks;
+    for (float x : {-0.3f, 0.3f}) for (float z : {-0.3f, 0.3f}) for (float y : {0.01f, 0.9f, 1.79f}) {
+        const glm::ivec3 place = glm::floor(feet + glm::vec3(x, y, z));
+        if (!ChunkMath::isInsideHeight(place.y)) continue; // the sky
+        const glm::ivec2 column = ChunkMath::columnOf(place);
+        if (!blocks.contains(column)) blocks[column] = copyColumn(column);
+        const glm::ivec2 local = glm::ivec2(place.x, place.z) - column * WorldConfig::CHUNK_SIZE;
+        if (isSolid(blocks[column].get(local.x, place.y, local.y))) return false;
+    }
+    return true;
+}
+
+std::optional<glm::vec3> World::findStandingPlace(glm::vec3 near) const {
+    constexpr int WIDE = 6, DOWN = 6, UP = 24;
+    ankerl::unordered_dense::map<glm::ivec2, ColumnBlocks, IVec2Hash> columnsAround;
+    const auto get = [&](glm::ivec3 place) {
+        const glm::ivec2 column = ChunkMath::columnOf(place);
+        auto it = columnsAround.find(column);
+        if (it == columnsAround.end()) it = columnsAround.emplace(column, copyColumn(column)).first;
+        return it->second.get(place.x - column.x * WorldConfig::CHUNK_SIZE, place.y, place.z - column.y * WorldConfig::CHUNK_SIZE);
+    };
+    const auto isPassable = [&](glm::ivec3 place) { return !isSolid(get(place)) && !isLiquid(get(place)) && !isPortal(get(place)); };
+    const glm::ivec3 middle = glm::floor(near);
+    std::optional<glm::vec3> best;
+    float nearest = 1e9f;
+    for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) for (int y = -DOWN; y <= UP; y++) {
+        const glm::ivec3 place = middle + glm::ivec3(x, y, z);
+        const float distance = glm::length(glm::vec3(x, y, z));
+        if (distance >= nearest || place.y < 1 || place.y > WorldConfig::MAX_HEIGHT - 3) continue;
+        if (!isSolid(get(place - glm::ivec3(0, 1, 0))) || !isPassable(place) || !isPassable(place + glm::ivec3(0, 1, 0))) continue;
+        bool hasDoor = false;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) hasDoor = hasDoor || isPortal(get(place + glm::ivec3(dx, 0, dz)));
+        if (hasDoor) continue;
+        nearest = distance;
+        best = glm::vec3(place) + glm::vec3(0.5f, 0.01f, 0.5f);
     }
     return best;
 }

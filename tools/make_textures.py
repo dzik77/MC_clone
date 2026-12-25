@@ -775,7 +775,60 @@ def grazer_skin():
     Image.fromarray(image).save(OUT / "skin_grazer.png")
 
 
+def animal_skins():
+    """The boxes are those in EntityRenderer.cpp: place in the skin, width, height, depth."""
+    def skin(name, seed, boxes, finish):
+        rng = np.random.default_rng(seed)
+        image = np.zeros((64, 64, 4), dtype=np.uint8)
+        def paint(x, y, width, height, color, amount=6):
+            image[y:y + height, x:x + width, :3] = grain(rng, height, width, color, amount)
+            image[y:y + height, x:x + width, 3] = 255
+        for u, v, width, height, depth, color, amount in boxes:
+            paint(u, v, 2 * (width + depth), height + depth, color, amount)
+        finish(image, paint, rng)
+        Image.fromarray(image).save(OUT / f"skin_{name}.png")
+
+    def clucker(image, paint, rng):
+        # Eyes on the sides of the head
+        image[5, 2, :3] = image[5, 9, :3] = (22, 20, 24)
+        for x, y in rng.integers((0, 12), (28, 25), (40, 2)):
+            image[y, x, :3] = np.array((176, 120, 74)) + rng.integers(-8, 9)
+    skin("clucker", 5, [
+        (0, 0, 4, 5, 4, (232, 222, 204), 7), (16, 0, 2, 1, 2, (228, 160, 60), 6), (26, 0, 1, 2, 3, (190, 52, 44), 8),
+        (0, 12, 6, 5, 8, (214, 190, 156), 12), (36, 0, 4, 4, 2, (120, 74, 48), 10), (30, 12, 1, 4, 6, (168, 118, 78), 10),
+        (50, 0, 1, 4, 1, (222, 158, 66), 6)], clucker)
+
+    def bristler(image, paint, rng):
+        for x, eye in ((7, 8), (11, 10)):   # white, then the pupil
+            image[8, x, :3] = (226, 214, 190)
+            image[8, eye, :3] = (20, 14, 14)
+        image[5, 32, :3] = image[5, 33, :3] = (40, 24, 26)  # nostrils
+        for x, y in rng.integers((0, 14), (46, 36), (120, 2)):
+            image[y, x, :3] = np.array((62, 46, 38)) + rng.integers(-6, 7)
+    skin("bristler", 6, [
+        (0, 0, 7, 7, 6, (96, 72, 56), 9), (28, 0, 4, 3, 3, (158, 112, 100), 6), (44, 0, 1, 3, 1, (236, 228, 204), 5),
+        (0, 14, 9, 8, 14, (104, 78, 60), 10), (0, 40, 2, 2, 12, (46, 34, 32), 8), (48, 0, 3, 6, 3, (66, 48, 42), 7)], bristler)
+
+    def skitter(image, paint, rng):
+        for x, y in ((6, 7), (9, 7), (5, 6), (10, 6)):      # four eyes
+            image[y, x, :3] = (214, 60, 44)
+        for x, y in ((12, 13), (13, 14), (12, 15), (14, 16), (13, 17)):   # marks on its back
+            image[y, x, :3] = (150, 60, 44)
+            image[y, 26 - x, :3] = (150, 60, 44)
+    skin("skitter", 7, [
+        (0, 0, 6, 5, 5, (58, 50, 56), 7), (24, 0, 5, 4, 6, (50, 44, 50), 7), (0, 12, 9, 7, 9, (44, 38, 46), 9),
+        (0, 30, 11, 1, 1, (72, 60, 62), 8)], skitter)
+
+    def fish(image, paint, rng):
+        image[8:10, 0:20, :3] = np.clip(image[8:10, 0:20, :3].astype(int) + 12, 0, 255)
+        image[11:12, 0:20, :3] = (222, 224, 214)            # a light belly
+        image[9, 7, :3] = image[9, 10, :3] = (18, 18, 22)   # eyes
+        image[8:12, 3, :3] = image[8:12, 14, :3] = (226, 122, 62)
+    skin("fish", 8, [(0, 0, 2, 4, 8, (92, 142, 162), 10), (20, 0, 1, 2, 4, (226, 122, 62), 8), (20, 6, 1, 4, 3, (226, 122, 62), 8)], fish)
+
+
 def main():
+    animal_skins()
     humanoid_skin("player", (222, 172, 134), (92, 54, 38), (54, 118, 122), (62, 66, 92), (48, 42, 46), (240, 240, 236), (52, 78, 110))
     humanoid_skin("ghoul", (134, 146, 128), (58, 62, 58), (78, 66, 60), (52, 50, 58), (38, 34, 34), (212, 196, 120), (120, 24, 20))
     grazer_skin()

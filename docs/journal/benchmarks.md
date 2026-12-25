@@ -47,3 +47,5 @@ Times are in milliseconds, lower is better.
 | 7 The quiet places | server, 16 bots | | | | | | | | | 0.14 / 0.80 | 159 | 5438 |
 | 8.1 Particles | RTX 5060 | 0.73 | 0.77 | 0.71 | 0.91 | 0.30 | 1.2 | 359 | 150 | 0.00 / 0.73 | 147 | 5449 |
 | 8.1 Particles | server, 16 bots | | | | | | | | | 0.14 / 0.88 | 158 | 5438 |
+| 8.2 More creatures | RTX 5060 | 0.73 | 0.77 | 0.71 | 0.91 | 0.30 | 1.2 | 359 | 150 | 0.00 / 0.80 | 147 | 5449 |
+| 8.2 More creatures | server, 16 bots | | | | | | | | | 0.15 / 0.98 | 159 | 5438 |

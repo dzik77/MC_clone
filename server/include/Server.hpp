@@ -30,6 +30,7 @@ struct ServerOptions {
     GameMode defaultMode = GameMode::CREATIVE; // for players who are new in this world
     bool canChangeMode = true;      // players may switch between survival and creative
     bool hasCreatures = false;
+    int onlyCreature = 0;           // the number of an EntityType, for tests: no other kind appears
     bool hasStrangers = false;      // something may be there in the quiet places
     int strangerRate = 1;           // how many times as often, for tests
     DimensionId startDimension = Dimension::NORMAL; // of players who are new in this world
@@ -75,11 +76,11 @@ class Server{
         void followFlight(Player& player, glm::vec3 target) const;
         // Empty when the player may do this, otherwise the reason against it.
         std::string checkEdit(const Player& player, glm::ivec3 position, Block block) const;
-        void editBlock(PlayerId authorId, glm::ivec3 position, Block block);
+        void editBlock(PlayerId authorId, glm::ivec3 position, Block block, uint8_t teleportCount);
         void changeBlock(DimensionId dimension, glm::ivec3 position, Block block); // and tells everybody who can see it
         void breakBlock(DimensionId dimension, glm::ivec3 position, Item tool, bool dropsItems);
         void handleInventoryPacket(PlayerId id, Player& player, const uint8_t* data, size_t length);
-        void attack(Player& player, EntityId target);
+        void attack(PlayerId id, Player& player, EntityId target);
         void hurtPlayer(Player& player, float damage);
         void teleport(PlayerId id, Player& player, DimensionId dimension, glm::vec3 position, float yaw, float pitch);
         void usePortal(PlayerId id, Player& player);

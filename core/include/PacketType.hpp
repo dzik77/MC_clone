@@ -12,7 +12,7 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 7;
+constexpr uint16_t PROTOCOL_VERSION = 8;
 
 // When ENet gives up on a connection. While the world loads over a slow line, single packets get lost again and
 // again and wait longer each time. The usual limits (32 attempts, 5 and 30 seconds) cut such players off.
@@ -90,12 +90,14 @@ struct ServerAuthoritativeStatePacket {
 struct PlaceBlockPacket {
     const PacketType type = PacketType::PlaceBlock;
     Block block;
-    uint8_t unused[2] = {};
+    uint8_t teleportCount = 0; // as in PlayerMovePacket: a late click must not change the place behind a door
+    uint8_t unused = 0;
     glm::ivec3 position;
 };
 struct DestroyBlockPacket {
     const PacketType type = PacketType::DestroyBlock;
-    uint8_t unused[3] = {};
+    uint8_t teleportCount = 0;
+    uint8_t unused[2] = {};
     glm::ivec3 position;
 };
 struct BlockUpdatePacket {
@@ -148,7 +150,8 @@ struct SetGameModePacket {
 };
 struct StartDiggingPacket {
     const PacketType type = PacketType::StartDigging;
-    uint8_t unused[3] = {};
+    uint8_t teleportCount = 0;
+    uint8_t unused[2] = {};
     glm::ivec3 position;
 };
 struct AttackPacket {

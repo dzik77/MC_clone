@@ -9,6 +9,7 @@
 
 Server::Server(const ServerOptions& options) : options(options), save(options.worldFolder, options.seed) {
     worlds[Dimension::NORMAL] = std::make_unique<World>(save, Dimension::NORMAL, options.spawn);
+    if (options.onlyCreature != 0) creatures.setOnlyType(static_cast<EntityType>(options.onlyCreature));
     if (enet_initialize() != 0) {
         throw std::runtime_error("Failed to initialize ENet");
     }
@@ -220,7 +221,8 @@ void Server::leaveColumns(PlayerId id, Player& player) {
 // use the same door meet again behind it. Coming home leads back to where the player left.
 void Server::usePortal(PlayerId id, Player& player) {
     const World& world = worldOf(player);
-    const Block feet = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, 0.3f, 0.0f)));
+    const glm::vec3 place = std::exchange(player.enteredPortal, std::nullopt).value_or(player.position);
+    const Block feet = world.getBlockAt(glm::floor(place + glm::vec3(0.0f, 0.3f, 0.0f)));
     if (!isPortal(feet)) {
         // The last place without a door near it: nobody should come home in the middle of one.
         if (player.dimension != Dimension::NORMAL || !player.onGround || currentTick % 30 != 0) return;
@@ -231,9 +233,18 @@ void Server::usePortal(PlayerId id, Player& player) {
     }
     const DimensionId target = Dimension::behind(player.dimension, feet);
     std::cout << player.name << " walks from place " << static_cast<int>(player.dimension) << " to " << static_cast<int>(target) << std::endl;
-    if (target != Dimension::NORMAL) return teleport(id, player, target, worldOf(target).findArrival({player.position.x, player.position.z}), player.yaw, player.pitch);
-    const bool knowsWay = player.wayBack != glm::vec3(0.0f);
-    teleport(id, player, target, knowsWay ? player.wayBack : worldOf(target).getSpawn(), player.yaw + 180.0f, 0.0f);
+    if (target != Dimension::NORMAL) {
+        // Whoever flew here last stood on the ground somewhere far away.
+        constexpr float NEAR_DOOR = 8.0f;
+        if (player.dimension == Dimension::NORMAL && glm::distance(player.wayBack, place) > NEAR_DOOR) player.wayBack = world.findStandingPlace(place).value_or(player.wayBack);
+        return teleport(id, player, target, worldOf(target).findArrival({place.x, place.z}), player.yaw, player.pitch);
+    }
+    World& home = worldOf(target);
+    // Somebody may have built there in the meantime.
+    glm::vec3 arrival = player.wayBack;
+    if (arrival == glm::vec3(0.0f)) arrival = home.getSpawn();
+    else if (!home.isFree(arrival)) arrival = home.findStandingPlace(arrival).value_or(home.getSpawn());
+    teleport(id, player, target, arrival, player.yaw + 180.0f, 0.0f);
 }
 
 // Health: falling, lava, drowning, and slow healing.
@@ -283,6 +294,7 @@ void Server::teleport(PlayerId id, Player& player, DimensionId dimension, glm::v
     player.yaw = yaw;
     player.pitch = pitch;
     player.isDigging = false;
+    player.enteredPortal.reset();
     TeleportPacket packet;
     packet.teleportCount = ++player.teleportCount;
     packet.dimension = player.dimension;

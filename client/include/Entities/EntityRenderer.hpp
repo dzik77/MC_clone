@@ -5,7 +5,8 @@
 #include <array>
 #include <vector>
 
-// Draws players, animals and monsters: six textured boxes each, every one turning around its own joint.
+// Draws players, animals and monsters: six parts each, every one turning around its own joint. A part is
+// one textured box, or a few that move together.
 class EntityRenderer {
     public:
 
@@ -20,10 +21,17 @@ class EntityRenderer {
         // The order of partTransforms in vertexPlayer.glsl. The arms of an animal are its front legs.
         enum Part : int32_t { HEAD, TORSO, RIGHT_ARM, LEFT_ARM, RIGHT_LEG, LEFT_LEG, PART_COUNT };
         struct Model { GLuint skin = 0; GLsizei firstIndex = 0, indexCount = 0; };
-        Model humanoid, ghoul, grazer, watcher, lamplighter;
+        Model humanoid, ghoul, grazer, watcher, lamplighter, clucker, bristler, skitter, fish;
         const Model& modelOf(EntityType type) const;
         void addHumanoidBoxes();
         void addGrazerBoxes();
+        void addCluckerBoxes();
+        void addBristlerBoxes();
+        void addSkitterBoxes();
+        void addFishBoxes();
+        // The boxes added since the last model, with this skin
+        Model finishModel(const char* skin);
+        GLsizei finishedIndices = 0;
         static GLuint loadSkin(const char* path);
         struct Vertex {
             glm::vec3 position; // relative to the joint of its part, in blocks

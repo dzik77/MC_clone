@@ -201,6 +201,10 @@ add_executable(network_test tests/network_test.cpp ${SERVER_PARTS})
 target_include_directories(network_test PRIVATE server/include)
 target_link_libraries(network_test PRIVATE core_lib Threads::Threads)
 
+add_executable(creatures_test tests/creatures_test.cpp ${SERVER_PARTS})
+target_include_directories(creatures_test PRIVATE server/include)
+target_link_libraries(creatures_test PRIVATE core_lib Threads::Threads)
+
 add_executable(frustum_test tests/frustum_test.cpp)
 target_include_directories(frustum_test PRIVATE client/include)
 target_link_libraries(frustum_test PRIVATE core_lib)
@@ -223,6 +227,6 @@ add_executable(swimming_test tests/swimming_test.cpp client/src/Engine/Player.cp
 target_include_directories(swimming_test PRIVATE client/include)
 target_link_libraries(swimming_test PRIVATE core_lib)
 
-foreach(test quiet_test swimming_test inventory_test items_test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
+foreach(test creatures_test quiet_test swimming_test inventory_test items_test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()

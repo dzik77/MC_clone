@@ -3,6 +3,7 @@
 #include <PhysicsEngine.hpp>
 #include <World.hpp>
 #include <ankerl/unordered_dense.h>
+#include <optional>
 #include <random>
 #include <array>
 #include <string>
@@ -22,7 +23,8 @@ struct Creature {
     int ticksUntilDecision = 0;
     float heading = 0.0f;        // where it wants to go, in degrees
     bool isWalking = false;
-    PlayerId prey = 0;           // whom a monster is after, 0 for nobody
+    PlayerId prey = 0;           // whom a monster or an angry animal is after, 0 for nobody
+    int angryTicks = 0;
     bool isRemoved = false;
 
     // Strangers, the things in the quiet places. Each is there for one player, the prey.
@@ -69,8 +71,11 @@ class Creatures {
         EntityId add(EntityId id, EntityType type, DimensionId dimension, glm::vec3 position);
         EntityId drop(EntityId id, DimensionId dimension, glm::vec3 position, glm::vec3 velocity, ItemStack stack, int ticksUntilPickup);
         // Takes health away and pushes the creature. What it leaves behind is dropped when it dies.
-        void hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId, bool leavesLoot = true);
+        // Some animals go after the attacker, 0 for nobody.
+        void hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId, bool leavesLoot = true, PlayerId attacker = 0);
         void remove(EntityId id) { all.erase(id); }
+        // For tests: nothing but this appears.
+        void setOnlyType(EntityType type) { onlyType = type; }
 
         Creature* find(EntityId id) { auto it = all.find(id); return it == all.end() ? nullptr : &it->second; }
         const ankerl::unordered_dense::map<EntityId, Creature>& getAll() const { return all; }
@@ -83,11 +88,15 @@ class Creatures {
 
         void think(Creature& creature, const std::vector<PlayerSight>& players, const World& world, CreatureEvents& events);
         void move(Creature& creature, const World& world);
+        void swim(Creature& creature, const World& world);
+        void spawnFish(const PlayerSight& player, const World& world, EntityId& nextId);
+        void hunt(Creature& creature, const PlayerSight& player, CreatureEvents& events);
         void thinkStranger(Creature& creature, const std::vector<PlayerSight>& players, const World& world, CreatureEvents& events);
         static bool isSeen(glm::vec3 feet, DimensionId dimension, const std::vector<PlayerSight>& players, const World& world);
         std::string misspell(const std::string& name, const std::vector<PlayerSight>& players);
         float randomFloat() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(random); }
 
         ankerl::unordered_dense::map<EntityId, Creature> all;
+        std::optional<EntityType> onlyType;
         std::mt19937 random{std::random_device{}()};
 };

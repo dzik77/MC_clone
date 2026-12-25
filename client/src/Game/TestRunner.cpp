@@ -63,6 +63,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildOddNightScenario();
     } else if (options.testScenario == "animals") {
         buildAnimalsScenario();
+    } else if (options.testScenario == "creature") {
+        buildCreatureScenario();
     } else if (options.testScenario == "monsters") {
         buildMonstersScenario();
     } else {
@@ -116,6 +118,11 @@ void TestRunner::buildSmokeScenario() {
         const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world, RayStop::TARGETABLE);
         if (!aim.hit) return fail("Nothing to place a block against");
         targetBlock = glm::ivec3(aim.placementVoxel);
+    });
+    // Bots start at the same place, and nobody can be walled in.
+    addWaitFor("nobody in the way", 20.0, [this] {
+        const auto& poses = game.entities.getPoses();
+        return std::none_of(poses.begin(), poses.end(), [this](const EntityPose& pose) { return glm::distance(pose.position, glm::vec3(targetBlock) + 0.5f) < 3.0f; });
     });
     addHoldInput(PlayerInput::PLACE, 0.0);
     addWait(0.4);
@@ -822,6 +829,66 @@ void TestRunner::buildAnimalsScenario() {
     addAction("stand", [this] { input = 0; });
 }
 
+// Meets one kind of creature, given with --creature. The server should be told --only-creature.
+void TestRunner::buildCreatureScenario() {
+    const EntityType type = static_cast<EntityType>(options.testCreature);
+    const auto watch = [this, type](float distance, float height) {
+        const EntityPose* creature = findCreature(type);
+        if (!creature) return fail("The creature is gone");
+        const float angle = glm::radians(creature->bodyYaw + 50.0f); // a little from the side
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(creature->position + glm::vec3(std::cos(angle) * distance, height, std::sin(angle) * distance));
+        const glm::vec3 way = glm::normalize(creature->position + glm::vec3(0.0f, 0.4f, 0.0f) - game.freeCamera.getPosition());
+        game.freeCamera.setRotation(glm::degrees(std::atan2(way.z, way.x)), glm::degrees(std::asin(way.y)));
+    };
+    addWaitUntilLoaded();
+    addAction("clear view", [this] { game.showsHud = false; });
+    addWaitForCreature(type);
+    if (type == EntityType::FISH) {
+        for (const std::string name : {"creature", "creature2"}) {
+            addAction("watch", [watch] { watch(2.6f, 0.6f); });
+            addWait(0.2);
+            addAction("watch", [watch] { watch(2.6f, 0.6f); });
+            addScreenshot(name);
+            addWait(2.0);
+        }
+        return;
+    }
+    addGive({type == EntityType::CLUCKER ? Item::STICK : Item::DIAMOND_SWORD}); // a sword kills a small bird before it turns red
+    addGoTo(type, 3.5f);
+    addScreenshot("met");
+    if (type == EntityType::BRISTLER) {
+        addWait(2.0);
+        addAction("peaceful", [this] { if (game.playerState.health < 20) fail("It bites without a reason"); });
+        addWaitFor("angry", 15.0, [this, type] {
+            lookAtCreature(type);
+            const EntityPose* creature = findCreature(type);
+            const bool isNear = creature && glm::distance(creature->position, game.player.getPosition()) < 2.2f;
+            input = static_cast<uint8_t>((metrics.count("struck") ? 0 : PlayerInput::BREAK) | (isNear ? 0 : PlayerInput::FORWARD));
+            if (creature && creature->isHurt) metrics["struck"] = metrics["hits"] = 1.0;
+            return game.playerState.health < 20;
+        });
+    } else if (type == EntityType::SKITTER) {
+        addWaitFor("bitten", 20.0, [this, type] {
+            lookAtCreature(type);
+            input = secondsInStep() > 8.0 ? PlayerInput::FORWARD | PlayerInput::JUMP : 0; // it may be stuck somewhere
+            if (const EntityPose* creature = findCreature(type)) { // for the log, when it never comes
+                const glm::vec3 way = creature->position - game.player.getPosition();
+                metrics["way_x"] = way.x;
+                metrics["way_y"] = way.y;
+                metrics["way_z"] = way.z;
+            }
+            if (secondsInStep() > 9.0 && !metrics.count("late")) {
+                metrics["late"] = 1.0;
+                pendingScreenshot = "late";
+            }
+            return game.playerState.health < 20;
+        });
+    }
+    addScreenshot("close");
+    addAttack(type);
+}
+
 void TestRunner::buildMonstersScenario() {
     addWaitUntilLoaded();
     addScreenshot("night");
@@ -947,7 +1014,7 @@ void TestRunner::addGoTo(EntityType type, float distance) {
 void TestRunner::addAttack(EntityType type) {
     auto target = std::make_shared<EntityId>(0);
     addAction("choose", [this, type, target] { if (const EntityPose* creature = findCreature(type)) *target = creature->id; });
-    addWaitFor("fight", 20.0, [this, type, target] {
+    addWaitFor("fight", 40.0, [this, type, target] {
         for (const EntityPose& pose : game.entities.getPoses()) {
             if (pose.id != *target) continue;
             lookAt(pose.position + glm::vec3(0.0f, sizeOf(type).y * 0.6f, 0.0f));

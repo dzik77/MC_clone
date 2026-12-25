@@ -66,9 +66,10 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 7.1 Dimensions, 7.2 offices, 7.3 ways in and out, 7.4 strangers, 7.5 pools, 7.6 street, 7.7 small things, 7.8 look
 - [x] Benchmark of phase 7: 0.73 ms
 - [x] Findings of the review of phase 6 fixed
-- [ ] Review of phase 7
+- [x] Review of phase 7, all six findings fixed (see 8.2)
 - [x] 8.1 Particles
-- [ ] 8.2 More mobs, 8.3 ruins and villages, 8.4 flowing water, 8.5 chat, 8.6 minimap
+- [x] 8.2 More creatures
+- [ ] 8.3 ruins and villages, 8.4 flowing water, 8.5 chat, 8.6 minimap
 
 ## Parked
 

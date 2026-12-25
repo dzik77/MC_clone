@@ -112,6 +112,7 @@ class TestRunner {
         void buildMenusScenario();
         void buildSurvivalScenario();
         void buildAnimalsScenario();
+        void buildCreatureScenario();
         void buildLookScenario();
         void buildLightScenario();
         void buildParticlesScenario();

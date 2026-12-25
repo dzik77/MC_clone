@@ -113,7 +113,10 @@ void Game::drawWorld(float seconds) {
         poses = entities.getPoses();
         if (!freeCameraMode && viewMode != ViewMode::FirstPerson) poses.push_back(getOwnPose(seconds));
     }
-    for (EntityPose& pose : poses) pose.light = getLightAt(pose.position + glm::vec3(0.0f, pose.type == EntityType::ITEM ? 0.3f : 0.9f, 0.0f));
+    for (EntityPose& pose : poses) {
+        pose.light = getLightAt(pose.position + glm::vec3(0.0f, std::min(0.9f, sizeOf(pose.type).y * 0.5f + 0.18f), 0.0f));
+        if (pose.type == EntityType::FISH) pose.light.x = std::max(pose.light.x, 0.45f); // scales shine, or nobody would see them deep down
+    }
     entityRenderer.draw(poses);
     itemRenderer.begin(projection * view, false);
     for (const EntityPose& pose : poses) {

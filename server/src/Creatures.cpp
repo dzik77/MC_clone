@@ -7,8 +7,34 @@
 namespace {
 
     constexpr float TICK = 1.0f / 60.0f;
-    constexpr float WANDER_SPEED = 1.2f, FLEE_SPEED = 3.4f, CHASE_SPEED = 3.1f; // blocks per second
     constexpr float SIGHT = 18.0f;
+
+    // What makes one kind different from another. Speeds in blocks per second, a player walks 4.3.
+    struct Nature {
+        float health;
+        float wanderSpeed, fastSpeed; // fast when fleeing or hunting
+        float damage;                 // of one bite, 0 for those that never bite
+        bool isMonster;               // hunts everybody it sees. The others with damage only bite back.
+        bool climbs;                  // walks up walls
+        Item loot;
+        int leastLoot;                // up to two more
+    };
+    const Nature& natureOf(EntityType type) {
+        static constexpr Nature GRAZER{8.0f, 1.2f, 3.4f, 0.0f, false, false, Item::RAW_MEAT, 1};
+        static constexpr Nature CLUCKER{4.0f, 1.0f, 3.2f, 0.0f, false, false, Item::RAW_MEAT, 0};
+        static constexpr Nature BRISTLER{14.0f, 1.1f, 3.8f, 4.0f, false, false, Item::RAW_MEAT, 2};
+        static constexpr Nature FISH{3.0f, 1.0f, 3.0f, 0.0f, false, false, Item::RAW_MEAT, 0};
+        static constexpr Nature GHOUL{20.0f, 1.2f, 3.1f, 3.0f, true, false, Item::BONE, 0};
+        static constexpr Nature SKITTER{12.0f, 1.6f, 3.9f, 2.0f, true, true, Item::BONE, 0};
+        switch (type) {
+            case EntityType::CLUCKER: return CLUCKER;
+            case EntityType::BRISTLER: return BRISTLER;
+            case EntityType::FISH: return FISH;
+            case EntityType::GHOUL: return GHOUL;
+            case EntityType::SKITTER: return SKITTER;
+            default: return GRAZER;
+        }
+    }
 
     void setBox(Creature& creature) {
         const glm::vec2 size = sizeOf(creature.type);
@@ -25,7 +51,7 @@ EntityId Creatures::add(EntityId id, EntityType type, DimensionId dimension, glm
     creature.body.position = position;
     creature.body.velocity = glm::vec3(0.0f);
     creature.yaw = creature.heading = randomFloat() * 360.0f;
-    creature.health = type == EntityType::GHOUL ? 20.0f : 8.0f;
+    creature.health = natureOf(type).health;
     setBox(creature);
     return id;
 }
@@ -54,7 +80,7 @@ EntityId Creatures::drop(EntityId id, DimensionId dimension, glm::vec3 position,
     return id;
 }
 
-void Creatures::hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId, bool leavesLoot) {
+void Creatures::hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId, bool leavesLoot, PlayerId attacker) {
     Creature* creature = find(id);
     if (!creature || creature->type == EntityType::ITEM || creature->isRemoved) return;
     if (creature->isStranger()) { // there was nothing there
@@ -70,12 +96,17 @@ void Creatures::hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId
     creature->heading = glm::degrees(std::atan2(away.z, away.x));
     creature->isWalking = true;
     creature->ticksUntilDecision = 60;
+    const Nature& nature = natureOf(creature->type);
+    if (attacker != 0 && nature.damage > 0.0f && !nature.isMonster) {
+        creature->prey = attacker;
+        creature->angryTicks = 12 * 60;
+        creature->attackCooldown = 40; // time to step back
+    }
     if (creature->health > 0.0f) return;
 
     creature->isRemoved = true;
     if (!leavesLoot) return;
-    const bool isMonster = creature->type == EntityType::GHOUL;
-    const ItemStack loot{isMonster ? Item::BONE : Item::RAW_MEAT, static_cast<uint8_t>(random() % 3 + (isMonster ? 0 : 1))};
+    const ItemStack loot{nature.loot, static_cast<uint8_t>(random() % 3 + nature.leastLoot)};
     const glm::vec3 position = creature->body.position + glm::vec3(0.0f, 0.5f, 0.0f);
     drop(nextId++, creature->dimension, position, {0.0f, 3.0f, 0.0f}, loot, 30); // creature points nowhere after this
 }
@@ -99,19 +130,28 @@ CreatureEvents Creatures::update(const std::vector<PlayerSight>& players, const 
             const bool isInReach = glm::length(glm::vec2(way.x, way.z)) < 1.6f && way.y > -1.6f && way.y < 2.0f;
             if (creature.type == EntityType::ITEM && creature.age > 0 && isInReach) events.touches.push_back({player.id, id});
         }
+        // Things stay where they are when everybody has left, also after a restart. Only creatures disappear.
+        const bool isForgotten = nearest >= FORGET_DISTANCE && creature.type != EntityType::ITEM;
         const bool isTooOld = creature.type == EntityType::ITEM && creature.age > LONGEST_LIFE_OF_ITEMS;
-        if (creature.isRemoved || nearest >= FORGET_DISTANCE || isTooOld || creature.body.position.y < -20.0f) {
+        if (creature.isRemoved || isForgotten || isTooOld || creature.body.position.y < -20.0f) {
             gone.push_back(id);
             continue;
         }
-        if (!worlds[creature.dimension]) continue;
+        if (!worlds[creature.dimension] || !worlds[creature.dimension]->isGenerated(ChunkMath::columnOf(creature.body.position))) {
+            creature.age--; // waits for the ground, and does not grow older while nobody is there
+            continue;
+        }
         World& world = *worlds[creature.dimension];
-        if (!world.isGenerated(ChunkMath::columnOf(creature.body.position))) continue; // waits for the ground
         if (creature.isStranger()) {
             thinkStranger(creature, players, world, events);
             continue;
         }
-        if (creature.type == EntityType::GRAZER && isOdd && creature.hurtTicks == 0) {
+        if (creature.type == EntityType::FISH) {
+            swim(creature, world);
+            if (creature.age % 60 == 0 && !isLiquid(world.getBlockAt(glm::floor(creature.body.position + glm::vec3(0.0f, 0.1f, 0.0f))))) burnt.push_back(id); // no air to breathe
+            continue;
+        }
+        if (creature.type != EntityType::ITEM && !natureOf(creature.type).isMonster && isOdd && creature.hurtTicks == 0) {
             creature.isWalking = false;
             creature.heading = static_cast<float>(day * 73 % 360);
             creature.pitch = 0.0f;
@@ -120,7 +160,7 @@ CreatureEvents Creatures::update(const std::vector<PlayerSight>& players, const 
         }
         move(creature, world);
         // Monsters do not survive the morning, unless they are below a roof.
-        if (creature.type == EntityType::GHOUL && !isNight && creature.age % 60 == 0 && world.isUnderSky(glm::floor(creature.body.position), true)) burnt.push_back(id);
+        if (creature.type != EntityType::ITEM && natureOf(creature.type).isMonster && !isNight && creature.age % 60 == 0 && world.isUnderSky(glm::floor(creature.body.position), true)) burnt.push_back(id);
         if (creature.age % 30 == 0 && world.getBlockAt(glm::floor(creature.body.position)) == Block::LAVA) burnt.push_back(id);
     }
     for (EntityId id : gone) all.erase(id);
@@ -134,14 +174,17 @@ CreatureEvents Creatures::update(const std::vector<PlayerSight>& players, const 
 void Creatures::think(Creature& creature, const std::vector<PlayerSight>& players, const World& world, CreatureEvents& events) {
 
     const glm::vec3 position = creature.body.position;
-    if (creature.type == EntityType::GHOUL) {
+    const Nature& nature = natureOf(creature.type);
+    if (!nature.isMonster && creature.prey != 0 && --creature.angryTicks <= 0) creature.prey = 0;
+    if (nature.isMonster) {
         // Looks around twice a second. Walls hide a player, but whoever has been seen is followed for a while.
         if (creature.age % 30 == 0) {
             float nearest = SIGHT;
             PlayerId seen = 0;
             for (const PlayerSight& player : players) {
                 if (!player.isPrey || player.dimension != creature.dimension) continue;
-                const glm::vec3 eyes = position + glm::vec3(0.0f, 1.6f, 0.0f), way = player.position + glm::vec3(0.0f, 1.5f, 0.0f) - eyes;
+                // At least so high that a single step in the ground hides nobody from the low ones
+                const glm::vec3 eyes = position + glm::vec3(0.0f, std::max(1.3f, sizeOf(creature.type).y * 0.9f), 0.0f), way = player.position + glm::vec3(0.0f, 1.5f, 0.0f) - eyes;
                 const float distance = glm::length(way);
                 if (distance >= nearest || (player.id != creature.prey && distance > 0.1f && raycast(eyes, way / distance, distance, world).hit)) continue;
                 nearest = distance;
@@ -149,25 +192,18 @@ void Creatures::think(Creature& creature, const std::vector<PlayerSight>& player
             }
             creature.prey = seen;
         }
-        for (const PlayerSight& player : players) {
-            if (player.id != creature.prey || creature.prey == 0) continue;
-            const glm::vec3 way = player.position - position;
-            const float distance = glm::length(glm::vec2(way.x, way.z));
-            creature.heading = glm::degrees(std::atan2(way.z, way.x));
-            creature.pitch = 0.0f;
-            creature.isWalking = distance > 0.8f;
-            if (distance < 1.3f && std::abs(way.y) < 1.6f && creature.attackCooldown == 0 && player.isPrey) {
-                events.hits.push_back({player.id, 3.0f});
-                creature.attackCooldown = 60;
-            }
-            return;
-        }
+    }
+    if (creature.prey != 0) {
+        const auto prey = std::find_if(players.begin(), players.end(), [&](const PlayerSight& player) { return player.id == creature.prey; });
+        const bool isThere = prey != players.end() && prey->isPrey && prey->dimension == creature.dimension && glm::distance(prey->position, position) < 2.0f * SIGHT;
+        if (isThere) return hunt(creature, *prey, events);
+        creature.prey = 0;
     }
 
     if (creature.ticksUntilDecision-- <= 0) {
         creature.isWalking = randomFloat() < 0.45f;
         if (creature.isWalking) creature.heading = randomFloat() * 360.0f;
-        creature.pitch = !creature.isWalking && creature.type == EntityType::GRAZER && randomFloat() < 0.6f ? -55.0f : 0.0f; // eats
+        creature.pitch = !creature.isWalking && !nature.isMonster && randomFloat() < 0.6f ? -55.0f : 0.0f; // eats
         creature.ticksUntilDecision = 60 + static_cast<int>(random() % 180);
     }
     // Turns round at a drop or at the water, except in a panic.
@@ -179,6 +215,55 @@ void Creatures::think(Creature& creature, const std::vector<PlayerSight>& player
         if (!hasGround || isLiquid(world.getBlockAt(ahead - glm::ivec3(0, 1, 0)))) creature.heading += 120.0f + randomFloat() * 120.0f;
     }
 
+}
+
+void Creatures::hunt(Creature& creature, const PlayerSight& player, CreatureEvents& events) {
+    const glm::vec3 way = player.position - creature.body.position;
+    const float distance = glm::length(glm::vec2(way.x, way.z));
+    creature.heading = glm::degrees(std::atan2(way.z, way.x));
+    creature.pitch = 0.0f;
+    creature.isWalking = distance > 0.8f || way.y > 1.2f; // right below somebody it still tries to climb up
+    if (distance < 1.0f + sizeOf(creature.type).x / 2 && std::abs(way.y) < 1.6f && creature.attackCooldown == 0) {
+        events.hits.push_back({player.id, natureOf(creature.type).damage});
+        creature.attackCooldown = 60;
+    }
+}
+
+// Fish swim up and down as well. Out of the water they jump about helplessly.
+void Creatures::swim(Creature& creature, const World& world) {
+    Entity& body = creature.body;
+    const auto isWater = [&](glm::vec3 place) { return world.getBlockAt(glm::floor(place)) == Block::WATER; };
+    const auto wayOf = [&] {
+        const float yaw = glm::radians(creature.heading), pitch = glm::radians(creature.pitch);
+        return glm::vec3(std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch));
+    };
+    if (isWater(body.position + glm::vec3(0.0f, 0.1f, 0.0f))) {
+        if (creature.ticksUntilDecision-- <= 0) {
+            creature.heading += (randomFloat() - 0.5f) * 140.0f;
+            creature.pitch = (randomFloat() - 0.5f) * 40.0f;
+            creature.ticksUntilDecision = 60 + static_cast<int>(random() % 240);
+        }
+        // Looks one block ahead for the shore, the ground and the surface.
+        if (creature.age % 6 == 0) {
+            for (int attempt = 0; attempt < 6 && !isWater(body.position + wayOf() + glm::vec3(0.0f, 0.4f, 0.0f)); attempt++) {
+                creature.heading += 50.0f + randomFloat() * 80.0f;
+                creature.pitch = -creature.pitch * 0.5f;
+            }
+        }
+        const Nature& nature = natureOf(creature.type);
+        const glm::vec3 wanted = wayOf() * (creature.hurtTicks > 0 ? nature.fastSpeed : nature.wanderSpeed);
+        body.velocity += (wanted - body.velocity) * 0.06f;
+    } else {
+        applyGravity(body, TICK);
+        if (body.onGround) {
+            body.velocity = glm::vec3(randomFloat() - 0.5f, 0.0f, randomFloat() - 0.5f) * 3.0f;
+            body.velocity.y = 4.0f;
+        }
+    }
+    setBox(creature);
+    updateEntity(body, TICK, world);
+    body.onGround = checkOnGround(body, world);
+    creature.yaw += std::clamp(std::remainder(creature.heading - creature.yaw, 360.0f), -5.0f, 5.0f);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -325,7 +410,8 @@ void Creatures::move(Creature& creature, const World& world) {
     const bool isInWater = world.getBlockAt(glm::floor(body.position + glm::vec3(0.0f, 0.4f, 0.0f))) == Block::WATER;
     glm::vec2 wanted(0.0f);
     if (creature.type != EntityType::ITEM && creature.isWalking) {
-        const float speed = creature.prey ? CHASE_SPEED : creature.hurtTicks > 0 && creature.type == EntityType::GRAZER ? FLEE_SPEED : WANDER_SPEED;
+        const Nature& nature = natureOf(creature.type);
+        const float speed = creature.prey != 0 || (creature.hurtTicks > 0 && !nature.isMonster) ? nature.fastSpeed : nature.wanderSpeed;
         const float angle = glm::radians(creature.heading);
         wanted = glm::vec2(std::cos(angle), std::sin(angle)) * speed;
     }
@@ -344,22 +430,49 @@ void Creatures::move(Creature& creature, const World& world) {
 
     if (creature.type == EntityType::ITEM) return;
     const float moved = glm::distance(before, glm::vec2(body.position.x, body.position.z));
-    if (creature.isWalking && (body.onGround || isInWater) && moved < glm::length(wanted) * TICK * 0.3f) body.velocity.y = 8.4f;
+    if (creature.isWalking && moved < glm::length(wanted) * TICK * 0.3f) { // something is in the way
+        if (natureOf(creature.type).climbs && creature.prey != 0) body.velocity.y = 3.0f;
+        else if (body.onGround || isInWater) body.velocity.y = 8.4f;
+    }
     // Turns towards the heading, not at once
     creature.yaw += std::clamp(std::remainder(creature.heading - creature.yaw, 360.0f), -6.0f, 6.0f);
 
 }
 
+void Creatures::spawnFish(const PlayerSight& player, const World& world, EntityId& nextId) {
+    constexpr int MOST_FISH = 12;
+    int fish = 0;
+    for (const auto& [id, creature] : all) fish += creature.type == EntityType::FISH && creature.dimension == player.dimension && glm::distance(creature.body.position, player.position) < 64.0f;
+    for (int attempt = 0; attempt < 12 && fish < MOST_FISH; attempt++) {
+        const float angle = randomFloat() * 6.2831853f, distance = 10.0f + randomFloat() * 26.0f;
+        const glm::ivec3 place = glm::floor(player.position + glm::vec3(std::cos(angle) * distance, randomFloat() * 24.0f - 18.0f, std::sin(angle) * distance));
+        if (!world.isGenerated(ChunkMath::columnOf(place))) continue;
+        bool isDeep = true;
+        for (int y = -1; y <= 1; y++) isDeep = isDeep && world.getBlockAt(place + glm::ivec3(0, y, 0)) == Block::WATER;
+        if (!isDeep) continue;
+        // A small shoal that begins in the same direction
+        const float heading = randomFloat() * 360.0f;
+        for (int i = 0; i < 4; i++) {
+            Creature& one = all[add(nextId++, EntityType::FISH, player.dimension, glm::vec3(place) + 0.2f + glm::vec3(randomFloat(), randomFloat(), randomFloat()) * 0.6f)];
+            one.yaw = one.heading = heading + (randomFloat() - 0.5f) * 30.0f;
+            one.ticksUntilDecision = 180;
+        }
+        fish += 4;
+    }
+}
+
 void Creatures::spawnNear(const std::vector<PlayerSight>& players, World& world, bool isNight, EntityId& nextId) {
 
-    constexpr int MOST_GRAZERS = 8, MOST_GHOULS = 10;
+    constexpr int MOST_ANIMALS = 10, MOST_MONSTERS = 10;
     for (const PlayerSight& player : players) {
-        if (player.dimension != 0) continue;
-        int grazers = 0, ghouls = 0;
+        if (player.dimension != Dimension::NORMAL) continue;
+        if (!onlyType || onlyType == EntityType::FISH) spawnFish(player, world, nextId);
+        if (onlyType == EntityType::FISH) continue;
+        int animals = 0, monsters = 0;
         for (const auto& [id, creature] : all) {
-            if (creature.dimension != player.dimension || glm::distance(creature.body.position, player.position) > 80.0f) continue;
-            grazers += creature.type == EntityType::GRAZER;
-            ghouls += creature.type == EntityType::GHOUL;
+            if (creature.dimension != player.dimension || !isAnimalOrMonster(creature.type) || creature.type == EntityType::FISH) continue;
+            if (glm::distance(creature.body.position, player.position) > 80.0f) continue;
+            (natureOf(creature.type).isMonster ? monsters : animals)++;
         }
         for (int attempt = 0; attempt < 6; attempt++) {
             const float angle = randomFloat() * 6.2831853f, distance = 24.0f + randomFloat() * 40.0f;
@@ -375,12 +488,20 @@ void Creatures::spawnNear(const std::vector<PlayerSight>& players, World& world,
             const glm::vec3 position = glm::vec3(place) + glm::vec3(0.5f, 0.01f, 0.5f);
             const bool hasSky = world.isUnderSky(place, true);
             if (isLeaves(ground)) continue;
-            if ((isNight || !hasSky) && ghouls < MOST_GHOULS) {
-                add(nextId++, EntityType::GHOUL, player.dimension, position);
-                ghouls++;
-            } else if (hasSky && (ground == Block::GRASS || ground == Block::SNOWY_GRASS) && grazers < MOST_GRAZERS) {
-                for (int i = 0; i < 2; i++) add(nextId++, EntityType::GRAZER, player.dimension, position);
-                grazers += 2;
+            if (isNight || !hasSky) {
+                const EntityType type = onlyType.value_or(randomFloat() < 0.35f ? EntityType::SKITTER : EntityType::GHOUL);
+                if (monsters >= MOST_MONSTERS || !natureOf(type).isMonster) continue;
+                add(nextId++, type, player.dimension, position);
+                monsters++;
+            } else if ((ground == Block::GRASS || ground == Block::SNOWY_GRASS) && animals < MOST_ANIMALS) {
+                const Biome biome = world.getBiome(place);
+                const bool isForest = biome == Biome::FOREST || biome == Biome::BIRCH_FOREST || biome == Biome::DARK_FOREST || biome == Biome::TAIGA || biome == Biome::SWAMP;
+                const float choice = randomFloat();
+                const EntityType type = onlyType.value_or(isForest && choice < 0.5f ? EntityType::BRISTLER : choice > 0.72f ? EntityType::CLUCKER : EntityType::GRAZER);
+                if (natureOf(type).isMonster) continue;
+                const int count = type == EntityType::CLUCKER ? 3 : 2;
+                for (int i = 0; i < count; i++) add(nextId++, type, player.dimension, position);
+                animals += count;
             }
         }
     }

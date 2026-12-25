@@ -154,6 +154,7 @@ void Networking::sendPlayerMovePacket(SavedClientState state) {
 
 void Networking::sendPlaceBlockPacket(glm::ivec3 position, Block block) {
     PlaceBlockPacket packet;
+    packet.teleportCount = teleportCount;
     packet.position = position;
     packet.block = block;
     send(packet, 0, ENET_PACKET_FLAG_RELIABLE);
@@ -161,6 +162,7 @@ void Networking::sendPlaceBlockPacket(glm::ivec3 position, Block block) {
 
 void Networking::sendDestroyBlockPacket(glm::ivec3 position) {
     DestroyBlockPacket packet;
+    packet.teleportCount = teleportCount;
     packet.position = position;
     send(packet, 0, ENET_PACKET_FLAG_RELIABLE);
 }
@@ -201,6 +203,7 @@ void Networking::sendSetGameMode(GameMode mode) {
 
 void Networking::sendStartDigging(glm::ivec3 position) {
     StartDiggingPacket packet;
+    packet.teleportCount = teleportCount;
     packet.position = position;
     send(packet);
 }
