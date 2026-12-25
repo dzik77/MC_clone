@@ -654,5 +654,6 @@ void Server::consoleInput() {
             commandQueue.push(line);
         }
     }
+    if (options.stopsWithConsole) stop();
 
 }

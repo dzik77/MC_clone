@@ -14,6 +14,8 @@
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
+#elif defined(_WIN32)
+#include <WindowsHeaders.hpp>
 #endif
 
 namespace {
@@ -79,6 +81,8 @@ WorldSave::~WorldSave() {
     waitUntilWritten();
 #ifdef __unix__
     if (lockFile >= 0) close(lockFile);
+#elif defined(_WIN32)
+    if (lockHandle) CloseHandle(lockHandle);
 #endif
 }
 
@@ -91,6 +95,11 @@ void WorldSave::lockFolder() {
         if (lockFile >= 0) close(lockFile);
         throw std::runtime_error("The world " + folder.string() + " is already open in another server.");
     }
+#elif defined(_WIN32)
+    // Opened without sharing: nobody else can open the file until this program ends.
+    const HANDLE handle = CreateFileW((folder / "lock").wstring().c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) throw std::runtime_error("The world " + folder.string() + " is already open in another server.");
+    lockHandle = handle;
 #endif
 }
 
@@ -227,6 +236,18 @@ bool WorldSave::writeFile(const std::filesystem::path& file, const std::vector<u
     }
     isWritten = descriptor >= 0 && written == bytes.size() && fsync(descriptor) == 0;
     if (descriptor >= 0) close(descriptor);
+#elif defined(_WIN32)
+    // The same with the functions of Windows: FlushFileBuffers waits for the disk.
+    const HANDLE handle = CreateFileW(temporary.wstring().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    size_t written = 0;
+    while (handle != INVALID_HANDLE_VALUE && written < bytes.size()) {
+        DWORD count = 0;
+        const DWORD wanted = static_cast<DWORD>(std::min<size_t>(bytes.size() - written, 1 << 30));
+        if (!WriteFile(handle, bytes.data() + written, wanted, &count, nullptr) || count == 0) break;
+        written += count;
+    }
+    isWritten = handle != INVALID_HANDLE_VALUE && written == bytes.size() && FlushFileBuffers(handle);
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
 #else
     std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
     stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));

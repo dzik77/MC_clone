@@ -28,6 +28,7 @@ struct ServerOptions {
     int loginSeconds = 10;          // who has not logged in by then is disconnected
     bool checksReach = true;        // tests switch it off to edit everywhere
     bool readsConsole = true;
+    bool stopsWithConsole = false; // save and stop when nobody can write to the console any more
     std::string bindAddress;        // only for connections to this address of the computer; empty means all
     GameMode defaultMode = GameMode::CREATIVE; // for players who are new in this world
     bool canChangeMode = true;      // players may switch between survival and creative

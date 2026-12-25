@@ -34,6 +34,7 @@ int main(int argc, char** argv){
         const glm::ivec2 spawn(commandLine.getInt("--spawn-x", nowhere), commandLine.getInt("--spawn-z", nowhere));
         if (spawn.x != nowhere && spawn.y != nowhere) options.spawn = spawn;
         options.metricsFile = commandLine.getString("--metrics", "");
+        options.stopsWithConsole = commandLine.getInt("--stop-with-console", 0) != 0;
 
         Server server(options);
         // Ctrl+C and "kill" end the current tick and shut down cleanly.

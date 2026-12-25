@@ -155,6 +155,17 @@ Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 | `F1` | Ukrywa interfejs |
 | `Esc` | Pauza |
 
+## Wersja dla Windows 11 (kompilowana na Ubuntu)
+
+Wymaga pakietu `g++-mingw-w64-x86-64-posix`.
+
+```bash
+cmake -S . -B build-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/windows-toolchain.cmake
+cmake --build build-windows --target client_app server_app
+```
+
+Do uruchomienia potrzebne są `client_app.exe`, `server_app.exe` oraz foldery `Shaders` i `textures` w jednym miejscu.
+
 ## Testy
 
 ```bash

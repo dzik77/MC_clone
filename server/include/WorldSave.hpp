@@ -114,6 +114,7 @@ class WorldSave {
         void loadBeds();
         bool havePlayersChanged = false;
         int lockFile = -1;
+        void* lockHandle = nullptr; // the same on Windows
 
         std::mutex failedMutex; // protects the two below, which the writer thread fills
         std::vector<std::pair<DimensionId, glm::ivec2>> failedRegions;
