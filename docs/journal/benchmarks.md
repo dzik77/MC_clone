@@ -18,3 +18,6 @@ Times are in milliseconds, lower is better.
 | phase 1 clean-up | server, 16 bots | | | | | | | | | 2.10 / 2.71 | 3333 | 4006 |
 | 2.1 compact storage | RTX 5060 | 0.88 | 0.89 | 0.87 | 0.88 | 0.86 | 2.7 | 185 | 1025 | 0.12 / 0.75 | 33 | 4006 |
 | 2.1 compact storage | server, 16 bots | | | | | | | | | 1.95 / 2.53 | 284 | 4005 |
+| 2.2 worker pool | RTX 5060 | 0.81 | 0.83 | 0.80 | 0.81 | 0.78 | 1.2 | 126 | 1025 | 0.00 / 0.38 | 41 | 3829 |
+| 2.2 worker pool | integrated GPU | 6.23 | 6.30 | 6.23 | 6.13 | 6.33 | 1.2 | 123 | 1025 | 0.00 / 0.46 | 41 | 3829 |
+| 2.2 worker pool | server, 16 bots | | | | | | | | | 0.03 / 0.67 | 57 | 3806 |

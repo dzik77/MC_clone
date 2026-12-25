@@ -16,13 +16,10 @@ void Server::handlePacket(ENetEvent& event) {
         case PacketType::PlayerMove: {
 
             PlayerMovePacket* playerMovePacket = reinterpret_cast<PlayerMovePacket*>(event.packet->data);
-            auto it = connectedClients.find(event.peer->address);
-            if (it != connectedClients.end()) {
+            auto it = players.find(idOf(event.peer));
+            if (it != players.end()) {
                 Player& player = it->second;
                 if (playerMovePacket->sequenceID > player.lastProcessedInputSequenceID){
-
-                    player.previousChunkColumnPosition = {static_cast<int>(std::floor(player.position.x / WorldConfig::CHUNK_SIZE)),
-                                                          static_cast<int>(std::floor(player.position.z / WorldConfig::CHUNK_SIZE))};
 
                     Entity entity;
                     entity.position = player.position;
@@ -60,51 +57,31 @@ void Server::handlePacket(ENetEvent& event) {
 
         }
         case PacketType::PlaceBlock: {
-            
             PlaceBlockPacket* placeBlockPacket = reinterpret_cast<PlaceBlockPacket*>(event.packet->data);
-            world.updateBlock(placeBlockPacket->position, placeBlockPacket->block);
-
-            BlockUpdatePacket blockUpdatePacket;
-            blockUpdatePacket.position = placeBlockPacket->position;
-            blockUpdatePacket.block = placeBlockPacket->block;
-
-            ENetPacket* packet = enet_packet_create(&blockUpdatePacket, sizeof(BlockUpdatePacket), ENET_PACKET_FLAG_RELIABLE);
-            for (int i = 0; i < server->peerCount; i++) {
-                ENetPeer* peer = &server->peers[i];
-                if (peer->state != ENET_PEER_STATE_CONNECTED || peer == event.peer) {
-                    continue;
-                }
-                enet_peer_send(peer, 0, packet);
-            }
-
+            editBlock(event.peer, placeBlockPacket->position, placeBlockPacket->block);
             break;
-
         }
         case PacketType::DestroyBlock: {
-
             DestroyBlockPacket* destroyBlockPacket = reinterpret_cast<DestroyBlockPacket*>(event.packet->data);
-            world.updateBlock(destroyBlockPacket->position, Block::AIR);
-
-            BlockUpdatePacket blockUpdatePacket;
-            blockUpdatePacket.position = destroyBlockPacket->position;
-            blockUpdatePacket.block = Block::AIR;
-
-            ENetPacket* packet = enet_packet_create(&blockUpdatePacket, sizeof(BlockUpdatePacket), ENET_PACKET_FLAG_RELIABLE);
-            for (int i = 0; i < server->peerCount; i++) {
-                ENetPeer* peer = &server->peers[i];
-                if (peer->state != ENET_PEER_STATE_CONNECTED || peer == event.peer) {
-                    continue;
-                }
-                enet_peer_send(peer, 0, packet);
-            }
-
+            editBlock(event.peer, destroyBlockPacket->position, Block::AIR);
             break;
-
         }
         default:
         
             break;
     }
+}
 
-    enet_packet_destroy(event.packet);
+void Server::editBlock(ENetPeer* author, glm::ivec3 position, Block block) {
+    world.updateBlock(position, block);
+
+    BlockUpdatePacket packet;
+    packet.position = position;
+    packet.block = block;
+    // Everybody who can see the column, except the author, who has made the change already.
+    for (PlayerId id : world.getSubscribers(ChunkMath::columnOf(position))) {
+        ENetPeer* peer = players.at(id).peer;
+        if (peer == author) continue;
+        enet_peer_send(peer, 0, enet_packet_create(&packet, sizeof(packet), ENET_PACKET_FLAG_RELIABLE));
+    }
 }

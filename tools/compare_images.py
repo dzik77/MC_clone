@@ -19,4 +19,4 @@ for path in sorted(before.glob("*.png")):
     changed = 100.0 * (np.abs(a - b).max(axis=2) > 24).mean()
     worst = max(worst, changed)
     print(f"{path.name}: {changed:.2f}% of the pixels changed")
-sys.exit(worst > 1.0)
+sys.exit(1 if worst > 1.0 else 0)

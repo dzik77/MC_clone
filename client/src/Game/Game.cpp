@@ -95,7 +95,7 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
     stbi_set_flip_vertically_on_load(true);
 
-    networking.initialize(world.receivedChunks, player, world);
+    networking.initialize(world.receivedColumns, player, world);
 
     std::cout << "Loading shaders..." << std::endl;
     shaderWorld.initialize(vertexWorldShaderPath, fragmentWorldShaderPath);
@@ -163,7 +163,6 @@ int Game::run() {
     int frameCount = 0;
     float lastFPSmeasure = lastFrame;
 
-    world.startMeshGenerationThreads();
 
 
     while(!glfwWindowShouldClose(window)){
@@ -199,9 +198,7 @@ int Game::run() {
         shaderWorld.setMat4("projection", projection);
         shaderWorld.setMat4("view", getActiveView());
         
-        world.loadChunks(player.getPosition());
-        world.generateMesh();
-        world.uploadChunksToGPU();
+        world.update(player.getPosition());
         world.renderOpaque(player.getPosition());
         
         /*
@@ -238,7 +235,6 @@ int Game::run() {
         }
         networking.pollEvents();
 
-        world.loadTerrain();
 
 #ifdef DEBUG
         world.renderDebugWindow(player.getPosition());
@@ -263,7 +259,6 @@ int Game::run() {
         glfwPollEvents();
     }
     
-    world.stopMeshGenerationThreads();
     networking.disconnect();
 
     return testRunner ? testRunner->finish() : 0;

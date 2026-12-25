@@ -180,6 +180,16 @@ add_executable(terrain_test tests/terrain_test.cpp server/src/TerrainGenerator.c
 target_include_directories(terrain_test PRIVATE server/include)
 target_link_libraries(terrain_test PRIVATE core_lib Threads::Threads)
 
-foreach(test codec_test physics_test allocator_test terrain_test)
+add_executable(worker_pool_test tests/worker_pool_test.cpp)
+target_link_libraries(worker_pool_test PRIVATE core_lib Threads::Threads)
+
+# The whole server except its main function
+set(SERVER_PARTS ${SERVER_SRC})
+list(FILTER SERVER_PARTS EXCLUDE REGEX "/main\\.cpp$")
+add_executable(network_test tests/network_test.cpp ${SERVER_PARTS})
+target_include_directories(network_test PRIVATE server/include)
+target_link_libraries(network_test PRIVATE core_lib Threads::Threads)
+
+foreach(test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()

@@ -2,9 +2,6 @@
 
 #include <enet/enet.h>
 
-inline bool operator==(const ENetAddress& lhs, const ENetAddress& rhs) {
-    return lhs.host == rhs.host && lhs.port == rhs.port;
-}
 #include <iostream>
 #include <thread>
 #include <mutex>
@@ -13,16 +10,16 @@ inline bool operator==(const ENetAddress& lhs, const ENetAddress& rhs) {
 #include <string>
 #include <World.hpp>
 #include <PacketType.hpp>
-#include <condition_variable>
-#include <syncstream>
 #include <ankerl/unordered_dense.h>
 #include <Player.hpp>
 #include <PhysicsEngine.hpp>
 #include <chrono>
+#include <fstream>
 
 struct ServerOptions {
     uint16_t port = 1234;
     int seed = 67;
+    bool readsConsole = true;
     std::string metricsFile; // written on shutdown, empty means none
 };
 
@@ -39,8 +36,8 @@ class Server{
     private:
 
         // Server constants
-        const int TARGET_TPS = 60; // Target ticks per second
-        const std::chrono::milliseconds TICK_DURATION = std::chrono::milliseconds(1000 / TARGET_TPS);
+        static constexpr int TARGET_TPS = 60; // Target ticks per second
+        static constexpr std::chrono::nanoseconds TICK_DURATION{1'000'000'000 / TARGET_TPS};
 
         ServerOptions options;
         std::atomic<bool> running{true};
@@ -55,16 +52,22 @@ class Server{
         ENetHost* server;
         ENetAddress address;
         void handlePacket(ENetEvent& event);
+        void editBlock(ENetPeer* author, glm::ivec3 position, Block block);
         void sendUnloadChunkColumnPacket(ENetPeer* peer, glm::ivec2 chunkColumnPos);
 
-        // Client management
-        struct ENetAdressHash {
-            std::size_t operator()(const ENetAddress& k) const {
-                return std::hash<uint32_t>()(k.host) ^ (std::hash<uint16_t>()(k.port) << 1);
-            }
-        };
-        ankerl::unordered_dense::map<ENetAddress, Player, ENetAdressHash> connectedClients;
-        ankerl::unordered_dense::set<ENetAddress, ENetAdressHash> newlyConnectedClients; // Set of newly connected clients to send initial data
+        // Players. ENet keeps the id of each player with the connection (peer->data).
+        ankerl::unordered_dense::map<PlayerId, Player> players;
+        PlayerId nextPlayerId = 1; // never reused, so late results cannot reach the wrong player
+        static PlayerId idOf(const ENetPeer* peer) { return static_cast<PlayerId>(reinterpret_cast<uintptr_t>(peer->data)); }
+        void addPlayer(ENetPeer* peer);
+        void removePlayer(ENetPeer* peer);
+
+        // The parts of a tick
+        std::chrono::steady_clock::duration receivePacketsUntil(std::chrono::steady_clock::time_point end);
+        void handleEvent(ENetEvent& event);
+        void updateStreaming(PlayerId id, Player& player);
+        void sendColumns();
+        void runConsoleCommands();
 
         // Console input handling
 
@@ -74,11 +77,9 @@ class Server{
 
         void consoleInput();
 
-        // World generation
-        static constexpr int maxChunkColumnsSentPerTick = 50; // Maximum number of chunks to send per tick
-        int renderDistance = 32;
-        std::vector<glm::ivec2> chunksToLoadOffset;
-        void setRenderDistance(int distance);
+        // World and streaming
+        static constexpr int MAX_COLUMNS_REQUESTED_PER_TICK = 50; // per player
+        const std::vector<glm::ivec2> streamOffsets = ChunkMath::columnsInRadius(WorldConfig::STREAM_RADIUS);
         World world;
 
 };

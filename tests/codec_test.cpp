@@ -51,12 +51,21 @@ int main() {
     column.set(3, 70, 5, Block::AIR);
     CHECK(column.sections[4] == before); // back to the shared section of air
 
+    column.set(3, 70, 5, Block::LOG);
+    std::vector<uint8_t> packet;
+    ChunkCompression::encodeColumn(column, packet);
+    ColumnBlocks received;
+    CHECK(ChunkCompression::decodeColumn(packet.data(), packet.size(), received));
+    CHECK(received.get(3, 70, 5) == Block::LOG && received.get(0, 0, 0) == Block::AIR);
+    for (size_t cut = 0; cut < packet.size(); cut++) CHECK(!ChunkCompression::decodeColumn(packet.data(), cut, received));
+
     // Random bytes must not crash the decoder (the sanitizer build checks the memory accesses).
     for (int i = 0; i < 20000; i++) {
         uint8_t garbage[600];
         const size_t length = random() % sizeof(garbage);
         for (size_t j = 0; j < length; j++) garbage[j] = static_cast<uint8_t>(random() % 3 ? random() : 0);
         ChunkCompression::decodeSection(garbage, length);
+        ChunkCompression::decodeColumn(garbage, length, received);
     }
     return testResult();
 }

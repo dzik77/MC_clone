@@ -4,7 +4,6 @@
 #include <ankerl/unordered_dense.h>
 #include <glm/glm.hpp>
 #include <hash.hpp>
-#include <atomic>
 #include <memory>
 
 struct ChunkPosition{
@@ -58,17 +57,7 @@ class ChunkColumn{
         const glm::ivec2 position;
         ColumnBlocks blocks;
         Chunk chunks[WorldConfig::CHUNK_COLUMN_HEIGHT];
-        int loadedChunks = 0; // sections received from the server
-
-#ifdef DEBUG
-        enum class ChunkDebugState {
-            Unrequested,
-            Requested,
-            InMeshingQueue,
-            Ready
-        };
-        std::atomic<ChunkDebugState> debugState{ChunkDebugState::Unrequested};
-#endif
+        bool isMeshRequested = false; // a worker has or had the job for all 16 sections
 };
 
 // All loaded columns by their (x, z) position.

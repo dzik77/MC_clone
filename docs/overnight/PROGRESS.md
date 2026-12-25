@@ -28,12 +28,13 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 1.4 Comments
 - [x] 1.5 README
 - [x] 2.1 Compact chunk storage
-- [ ] 2.2 One worker pool
+- [x] 2.2 One worker pool (also completes 3.1: B2, B5, B6, B7, B8)
 - [ ] 2.3 Smaller geometry
 - [ ] 2.4 Culling, fences, diagonal neighbours
 - [ ] 2.5 Fixed 60 Hz client tick
 - [ ] 2.6 Greedy meshing (only if it helps)
 - [ ] 2.7 Before/after table, guide update
+- [x] 3.1 Server pipeline (done with 2.2)
 
 ## Parked
 
@@ -64,3 +65,5 @@ Nothing yet.
 
 - GitHub says the repository moved to `dzik77/MC_clone`. The old address still works, so the remote was left alone.
 - There is an old `git stash` entry from the owner (`28f05b4`). It was not touched.
+- An older `server_app` of the owner (started 23:09 on 2026-12-24 from a terminal, port 1234) is still running. It was
+  left alone. It speaks the old network format, so the morning page has to mention it.

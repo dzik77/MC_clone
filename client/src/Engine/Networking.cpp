@@ -4,7 +4,7 @@
 #include <ChunkCompression.hpp>
 #include <cstring>
 
-Networking::Networking() : client(nullptr), serverPeer(nullptr), receivedChunks(nullptr), player(nullptr), worldAccessor(nullptr) {}
+Networking::Networking() : client(nullptr), serverPeer(nullptr), receivedColumns(nullptr), player(nullptr), worldAccessor(nullptr) {}
 
 Networking::~Networking() {
     if (client) {
@@ -12,8 +12,8 @@ Networking::~Networking() {
     }
 }
 
-void Networking::initialize(std::queue<ReceivedSection> &receivedChunks, Player &player, World &worldAccessor) {
-    this->receivedChunks = &receivedChunks;
+void Networking::initialize(std::queue<ReceivedColumn> &receivedColumns, Player &player, World &worldAccessor) {
+    this->receivedColumns = &receivedColumns;
     this->player = &player;
     this->worldAccessor = &worldAccessor;
     // network initialization
@@ -130,18 +130,18 @@ void Networking::handleEvents(ENetEvent& event) {
     PacketType packetType = static_cast<PacketType>(event.packet->data[0]);
     switch(packetType) {
         case PacketType::Chunk: {
-            if (event.packet->dataLength < sizeof(ChunkPacketHeader) + 1) {
-                std::cerr << "Warning: Invalid ChunkPacket length: " << event.packet->dataLength << std::endl;
-                break;
-            }
             ChunkPacketHeader header;
-            std::memcpy(static_cast<void*>(&header), event.packet->data, sizeof(header));
-            SectionPtr section = ChunkCompression::decodeSection(event.packet->data + sizeof(header), event.packet->dataLength - sizeof(header));
-            if (!section) {
-                std::cerr << "Warning: Received a damaged chunk" << std::endl;
+            ReceivedColumn column;
+            if (event.packet->dataLength < sizeof(header)
+                || !ChunkCompression::decodeColumn(event.packet->data + sizeof(header), event.packet->dataLength - sizeof(header), column.blocks)) {
+                std::cerr << "Warning: Received a damaged column" << std::endl;
                 break;
             }
-            receivedChunks->push({header.x, header.y, header.z, std::move(section)});
+            std::memcpy(static_cast<void*>(&header), event.packet->data, sizeof(header));
+            column.position = {header.x, header.z};
+            // Straight into the world, so that a block edit in the very next packet finds the column.
+            receivedColumns->push(std::move(column));
+            worldAccessor->loadReceivedColumns();
             break;
         }
         case PacketType::ServerAuthoritativeState: {

@@ -1,104 +1,78 @@
 #pragma once
-
-#include <TerrainGenerator.hpp>
 #include <ChunkMath.hpp>
-#include <WorldConfig.hpp>
-#include <glm/glm.hpp>
-#include <PacketType.hpp>
-#include <ankerl/unordered_dense.h>
 #include <IWorldAccesor.hpp>
-#include <memory>
-#include <Chunk.hpp>
-#include <queue>
-#include <mutex>
+#include <TerrainGenerator.hpp>
+#include <WorkerPool.hpp>
+#include <ankerl/unordered_dense.h>
+#include <enet/enet.h>
+#include <functional>
+#include <glm/glm.hpp>
 #include <hash.hpp>
-#include <iostream>
-#include <thread>
-#include <atomic>
-#include <condition_variable>
-#include <ChunkCompression.hpp>
-#include <cstring>
+#include <mutex>
+#include <vector>
 
-// One compressed, ready-to-send chunk packet (header + variable-length compressed body).
-struct ChunkSendBuffer {
-    uint8_t data[sizeof(ChunkPacketHeader) + ChunkCompression::MAX_BODY_SIZE];
-    size_t length;
-};
+using PlayerId = uint32_t;
 
-// All columns that at least one player can see.
+// All columns that at least one player needs.
 //
-// The main thread asks for a column with sentAndLoadChunkColumn. If it is missing, a generator thread
-// creates it and puts it into chunksToSend, from where the main thread stores and sends it. The map
-// itself is only ever touched by the main thread, so it needs no lock.
+// The way of a column: a player subscribes to it, a worker generates and compresses it, and at the
+// next tick deliverFinished stores it and sends it to everybody who waits. The compressed packet is
+// kept until the column changes, so ten players in one place cost one compression, not ten.
+//
+// Only the main thread touches the columns. Workers get a snapshot and put their result into a
+// queue with a lock.
 class World : public IWorldAccessor {
     public:
 
-        explicit World(int seed);
+        explicit World(int seed) : generator(seed) {}
+        ~World();
 
-        // terain generation
-        void playerLoadedChunkColumn(glm::ivec2 chunkColumnPosition){
-            chunkColumnPlayersLoadedCount[chunkColumnPosition]++;
-        }
-        int playersLoadedChunkColumn(glm::ivec2 chunkColumnPosition){
-            if (chunkColumnPlayersLoadedCount.find(chunkColumnPosition) != chunkColumnPlayersLoadedCount.end()){
-                return chunkColumnPlayersLoadedCount[chunkColumnPosition];
-            } else {
-                return 0;
-            }
-        }
-        void sentAndLoadChunkColumn(glm::ivec2 chunkColumnPosition, ENetPeer* peer);
-        ChunkSendBuffer* chunkColumnToPacket(ChunkColumn& chunkColumn);
-        void uploadChunk(std::shared_ptr<ChunkColumn> chunkColumn){
-            chunkColumns[chunkColumn->position] = std::move(chunkColumn);
-        }
+        void subscribe(glm::ivec2 position, PlayerId player);
+        void unsubscribe(glm::ivec2 position, PlayerId player);
+        // Everybody who has the column or will get it.
+        const std::vector<PlayerId>& getSubscribers(glm::ivec2 position) const;
 
-        void unloadChunkColumns(std::vector<glm::ivec2> &chunkColumnsToUnload);
+        // The columns the players stand in. Work close to them is done first.
+        void setPlayerColumns(std::vector<glm::ivec2> columns) { workers.setFocus(std::move(columns)); }
 
-        // IWorldAccessor interface
+        // Stores what the workers finished and calls send for each player that waited for it.
+        void deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& send);
+
+        // IWorldAccessor
+        Block getBlockAt(const glm::ivec3& position) const override;
         void updateBlock(glm::ivec3 position, Block block) override;
-        
-        // Multithreading
-        std::condition_variable chunksToGenerateCV;
-       
-        std::queue<ChunkToSend> chunksToSend;
-        std::mutex chunksToSendMutex;
-        
-        void startTerrainGenerationThreads() {
-            terrainGenerationThreadsRunning = true;
-            for (int i = 0; i < terrainGenerationThreadsCount; i++) {
-                terrainGenerationThreads.emplace_back(&World::terrainGenerationWorkerThread, this);
-            }
-        }
-        void stopTerrainGenerationThreads() {
-            terrainGenerationThreadsRunning = false;
-            chunksToGenerateCV.notify_all();
-            for (auto& thread : terrainGenerationThreads) {
-                if (thread.joinable()) {
-                    thread.join();
-                }
-            }
-            terrainGenerationThreads.clear();
-        }
 
     private:
-        
-    const TerrainGenerator generator;
 
-    // Chunk data
-    ankerl::unordered_dense::map<glm::ivec2, std::shared_ptr<ChunkColumn>, IVec2Hash> chunkColumns; // access only on main thread
-    ankerl::unordered_dense::map<glm::ivec2, int, IVec2Hash> chunkColumnPlayersLoadedCount; // access only on main thread
+        struct LoadedColumn {
+            ColumnBlocks blocks;
+            bool isGenerated = false;
+            // Number of the newest job for this column. A result with another number is out of date,
+            // because the column was edited or unloaded in the meantime. 0 means no job is running.
+            uint64_t jobId = 0;
+            ENetPacket* packet = nullptr; // compressed and ready to send, null after an edit
+            std::vector<PlayerId> subscribers;
+            std::vector<PlayerId> waiting; // subscribers that have not got the column yet
+        };
+        struct FinishedColumn {
+            glm::ivec2 position;
+            uint64_t jobId;
+            ColumnBlocks blocks;
+            ENetPacket* packet;
+        };
 
-    // Multithreading
-    const int chunkToGeneratePerThread = 10;
-    const int terrainGenerationThreadsCount = 4;
-    std::atomic<bool> terrainGenerationThreadsRunning = true;
-    void terrainGenerationWorkerThread();
-    std::vector<std::thread> terrainGenerationThreads;
+        void startJob(glm::ivec2 position, LoadedColumn& column);
+        static ENetPacket* createPacket(glm::ivec2 position, const ColumnBlocks& blocks);
+        static void releasePacket(ENetPacket*& packet);
 
-    // Multithreading synchronization
-    std::queue<ChunkToGenerate> chunksToGenerate;
-    std::mutex chunksToGenerateMutex;
+        const TerrainGenerator generator;
+        ankerl::unordered_dense::map<glm::ivec2, LoadedColumn, IVec2Hash> columns;
+        std::vector<glm::ivec2> readyToSend; // columns with a packet and players waiting for it
+        bool hasUnloaded = false;
+        uint64_t nextJobId = 1;
 
-    Block getBlockAt(const glm::ivec3& position) const override;
+        std::mutex finishedMutex; // protects finished
+        std::vector<FinishedColumn> finished;
 
+        WorkerPool workers; // last member: stops before anything it uses is destroyed
 };

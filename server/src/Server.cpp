@@ -1,6 +1,5 @@
-#include "Server.hpp"
+#include <Server.hpp>
 #include <ProcessStats.hpp>
-#include <fstream>
 
 Server::Server(const ServerOptions& options) : options(options), world(options.seed) {
     if (enet_initialize() != 0) {
@@ -8,214 +7,178 @@ Server::Server(const ServerOptions& options) : options(options), world(options.s
     }
 
     address.host = ENET_HOST_ANY; // Bind to all available interfaces
-    address.port = options.port; // Set the port number
+    address.port = options.port;
 
-    server = enet_host_create(&address, 32, 2, 0, 0); // Create the server host
+    server = enet_host_create(&address, 32, 2, 0, 0);
     if (server == nullptr) {
         throw std::runtime_error("Failed to create ENet server host");
     }
 
-    setRenderDistance(renderDistance); // Initialize chunksToLoadOffset based on the render distance
-
     std::cout << "Server initialized and listening on port " << address.port << std::endl;
-
-}
-
-void Server::setRenderDistance(int distance) {
-    renderDistance = distance;
-    chunksToLoadOffset = ChunkMath::columnsInRadius(distance);
 }
 
 Server::~Server() {
     enet_host_destroy(server);
-    enet_deinitialize();    
+    enet_deinitialize();
 }
 
 void Server::run() {
-    
-    consoleThread = std::thread(&Server::consoleInput, this);
-    world.startTerrainGenerationThreads();
 
-    while(running) {
+    if (options.readsConsole) consoleThread = std::thread(&Server::consoleInput, this);
 
-        auto tickStartTime = std::chrono::high_resolution_clock::now();
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point nextTick = Clock::now();
 
-#ifdef PERFORMANCE_DEBUG
-        auto stepStartTime = tickStartTime;
-        auto logStep = [&stepStartTime](const char* stepName) {
-            auto now = std::chrono::high_resolution_clock::now();
-            std::cout << "[PERF] " << stepName << ": "
-                      << std::chrono::duration_cast<std::chrono::microseconds>(now - stepStartTime).count()
-                      << "us" << std::endl;
-            stepStartTime = now;
-        };
-#endif
+    while (running) {
 
-        ENetEvent event;
-        while (enet_host_service(server, &event, 0) > 0) {
-            switch (event.type) {
-                case ENET_EVENT_TYPE_CONNECT: {
+        const Clock::time_point tickStart = Clock::now();
 
-                    std::cout << "A new client connected from "
-                                << event.peer->address.host << ":" << event.peer->address.port
-                                << std::endl;
-                    glm::vec3 initialPosition(0.0f, 80.0f, 0.0f);
-                    connectedClients[event.peer->address] = {event.peer, initialPosition, glm::ivec2(0, 0), {}, 0};
-                    newlyConnectedClients.insert(event.peer->address); // Mark the client as newly connected
-                    event.peer->data = (void*)"Player 1";
+        for (auto& [id, player] : players) updateStreaming(id, player);
+        sendColumns();
+        runConsoleCommands();
+        // Hands everything that was queued during the tick to the network now, not at the next tick.
+        enet_host_flush(server);
 
-                    //sent PlayerInitialPositionPacket to the client
+        const Clock::time_point tickEnd = Clock::now();
 
-                    break;
-                }
-                case ENET_EVENT_TYPE_RECEIVE:
-                    handlePacket(event);
-                    break;
-                case ENET_EVENT_TYPE_DISCONNECT: {
-                    std::cout << (char *)event.peer->data << " disconnected." << std::endl;
-                    event.peer->data = nullptr;
-                    // Unload all chunk columns for this player
-                    std::vector<glm::ivec2> chunkColumnsToUnload;
-                    auto &player = connectedClients[event.peer->address];
-                    for (const auto& chunkColumnPos : player.loadedChunkColumns) {
-                        chunkColumnsToUnload.push_back(chunkColumnPos);
-                    }
-                    world.unloadChunkColumns(chunkColumnsToUnload);
-                    connectedClients.erase(event.peer->address);
-                    break;
-                }
-                case ENET_EVENT_TYPE_NONE:
-                    break;
-            }
+        // Ticks follow a fixed timetable, so a late one does not delay all the following ones. After a
+        // long pause the timetable starts again instead of rushing through everything missed.
+        nextTick += TICK_DURATION;
+        if (tickEnd > nextTick + 10 * TICK_DURATION) {
+            std::cout << "Warning: the server is running behind, last tick took "
+                      << std::chrono::duration_cast<std::chrono::milliseconds>(tickEnd - tickStart).count() << "ms" << std::endl;
+            nextTick = tickEnd;
         }
+        const Clock::duration receiveTime = receivePacketsUntil(nextTick);
 
-#ifdef PERFORMANCE_DEBUG
-        logStep("Event handling");
-#endif
-
-        // update chunks for players
-        std::vector<glm::ivec2> chunkColumnsToUnload;
-        for (auto& [address, player] : connectedClients) {
-            glm::ivec2 currentChunkColumnPos = {static_cast<int>(std::floor(player.position.x / WorldConfig::CHUNK_SIZE)),
-                                      static_cast<int>(std::floor(player.position.z / WorldConfig::CHUNK_SIZE))};
-            
-            // check if player has moved to a new chunk column
-            bool isNewlyConnected = newlyConnectedClients.find(address) != newlyConnectedClients.end();
-            if (isNewlyConnected) {
-                newlyConnectedClients.erase(address); // Remove from newly connected set
-            }
-            if (currentChunkColumnPos != player.previousChunkColumnPosition || isNewlyConnected || 1) {
-
-                // loading chunks based on render distance
-                for (auto& offset : chunksToLoadOffset) {
-                    glm::ivec2 chunkColumnToLoad = currentChunkColumnPos + offset;
-                    if (player.loadedChunkColumns.find(chunkColumnToLoad) == player.loadedChunkColumns.end()) {
-                        player.loadedChunkColumns.insert(chunkColumnToLoad);
-                        world.playerLoadedChunkColumn(chunkColumnToLoad);
-                        world.sentAndLoadChunkColumn(chunkColumnToLoad, player.peer);
-                    }
-                }
-
-                // unloading chunks based on render distance
-                // iterate back-to-front and erase by iterator: unordered_dense erases via swap-and-pop,
-                // which invalidates end() and can skip elements under forward iteration + erase
-                for (auto idx = player.loadedChunkColumns.size(); idx > 0;) {
-                    --idx;
-                    auto it = player.loadedChunkColumns.begin() + static_cast<std::ptrdiff_t>(idx);
-                    glm::ivec2 chunkColumnPos = *it;
-                    if ((currentChunkColumnPos.x - chunkColumnPos.x) * (currentChunkColumnPos.x - chunkColumnPos.x) +
-                        (currentChunkColumnPos.y - chunkColumnPos.y) * (currentChunkColumnPos.y - chunkColumnPos.y) > renderDistance * renderDistance) {
-                        chunkColumnsToUnload.push_back(chunkColumnPos);
-                        player.loadedChunkColumns.erase(it);
-                        sendUnloadChunkColumnPacket(player.peer, chunkColumnPos);
-                    }
-                }
-
-            }
-        }
-
-#ifdef PERFORMANCE_DEBUG
-        logStep("Chunk load/unload bookkeeping");
-#endif
-
-        world.unloadChunkColumns(chunkColumnsToUnload);
-
-#ifdef PERFORMANCE_DEBUG
-        logStep("Chunk column unloading");
-#endif
-
-        // Chunk sending
-        {
-            std::lock_guard<std::mutex> lock(world.chunksToSendMutex);
-            int chunksSentThisTick = 0;
-            while (!world.chunksToSend.empty() && chunksSentThisTick < maxChunkColumnsSentPerTick) {
-                ChunkToSend& chunkToSend = world.chunksToSend.front();
-                if (world.playersLoadedChunkColumn(chunkToSend.chunkPacket->position) <= 0) {
-                    world.chunksToSend.pop(); // Remove the chunk from the queue
-                    continue; // Skip sending this chunk if no players have it loaded
-                }
-                if (chunkToSend.upload) {
-                    world.uploadChunk(chunkToSend.chunkPacket);
-                }
-                ChunkSendBuffer* chunkColumnBuffers = world.chunkColumnToPacket(*chunkToSend.chunkPacket);
-                for (int y = 0; y < WorldConfig::CHUNK_COLUMN_HEIGHT; y++) {
-                    ENetPacket* packet = enet_packet_create(chunkColumnBuffers[y].data, chunkColumnBuffers[y].length, ENET_PACKET_FLAG_RELIABLE);
-                    enet_peer_send(chunkToSend.peer, 0, packet);
-                    columnBytesSent += chunkColumnBuffers[y].length;
-                }
-                columnsSent++;
-                delete[] chunkColumnBuffers;
-                world.chunksToSend.pop();
-                chunksSentThisTick++;
-            }
-        }
-
-#ifdef PERFORMANCE_DEBUG
-        logStep("Chunk sending");
-#endif
-
-        // input handling
-        std::string command = "";
-        {
-            std::lock_guard<std::mutex> lock(commandMutex);
-            if (!commandQueue.empty()) {
-                command = commandQueue.front();
-                commandQueue.pop();
-            }
-        }
-
-        // command processing
-        if (!command.empty()) {
-            if (command == "exit") {
-                std::cout << "Shutting down server..." << std::endl;
-                running = false;
-            } else {
-                std::cout << "Unknown command: " << command << std::endl;
-            }
-        }
-
-#ifdef PERFORMANCE_DEBUG
-        logStep("Command handling");
-#endif
-
-        auto tickEndTime = std::chrono::high_resolution_clock::now();
         if (!options.metricsFile.empty()) {
-            tickMilliseconds.push_back(std::chrono::duration<double, std::milli>(tickEndTime - tickStartTime).count());
-        }
-        auto tickDuration = std::chrono::duration_cast<std::chrono::milliseconds>(tickEndTime - tickStartTime);
-        if (tickDuration < TICK_DURATION) {
-            std::this_thread::sleep_for(TICK_DURATION - tickDuration);
-        } else {
-            std::cout << "Warning: Server tick took longer than expected: " << tickDuration.count() << "ms" << std::endl;
+            tickMilliseconds.push_back(std::chrono::duration<double, std::milli>(tickEnd - tickStart + receiveTime).count());
         }
 
     }
 
     // getline cannot be interrupted, so the thread is left behind and ends with the process.
-    consoleThread.detach();
-    world.stopTerrainGenerationThreads();
+    if (consoleThread.joinable()) consoleThread.detach();
     if (!options.metricsFile.empty()) writeMetrics();
 
+}
+
+// Fills the time until the next tick with listening, instead of sleeping through it. ENet has at most
+// 64 KB on the way to a player until they are confirmed. Confirmations read only once per tick would
+// limit a player to 4 MB per second, however fast the connection is.
+// Returns the time spent on packets, without the waiting.
+std::chrono::steady_clock::duration Server::receivePacketsUntil(std::chrono::steady_clock::time_point end) {
+    using Clock = std::chrono::steady_clock;
+    Clock::duration busy{0};
+    while (true) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(end - Clock::now());
+        ENetEvent event;
+        // Always looks at least once, so that a server that is running late still hears its players.
+        const bool hasEvent = enet_host_service(server, &event, static_cast<uint32_t>(std::max<int64_t>(0, remaining.count()))) > 0;
+        const Clock::time_point start = Clock::now();
+        if (hasEvent) {
+            handleEvent(event);
+            busy += Clock::now() - start;
+        } else if (remaining.count() <= 0) {
+            break;
+        }
+        // A flood of packets must not hold up the tick forever. The rest waits in the socket.
+        if (start > end + TICK_DURATION) break;
+    }
+    std::this_thread::sleep_until(end); // the last fraction of a millisecond
+    return busy;
+}
+
+void Server::handleEvent(ENetEvent& event) {
+    switch (event.type) {
+        case ENET_EVENT_TYPE_CONNECT:
+            addPlayer(event.peer);
+            break;
+        case ENET_EVENT_TYPE_RECEIVE:
+            handlePacket(event);
+            enet_packet_destroy(event.packet);
+            break;
+        case ENET_EVENT_TYPE_DISCONNECT:
+            removePlayer(event.peer);
+            break;
+        case ENET_EVENT_TYPE_NONE:
+            break;
+    }
+}
+
+void Server::addPlayer(ENetPeer* peer) {
+    const PlayerId id = nextPlayerId++;
+    peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(id));
+    players[id].peer = peer;
+    std::cout << "Player " << id << " connected" << std::endl;
+}
+
+void Server::removePlayer(ENetPeer* peer) {
+    const PlayerId id = idOf(peer);
+    peer->data = nullptr;
+    auto it = players.find(id);
+    if (it == players.end()) return;
+    for (const glm::ivec2& position : it->second.loadedChunkColumns) world.unsubscribe(position, id);
+    players.erase(it);
+    std::cout << "Player " << id << " disconnected" << std::endl;
+}
+
+void Server::updateStreaming(PlayerId id, Player& player) {
+
+    const glm::ivec2 center = ChunkMath::columnOf(player.position);
+    if (center != player.streamCenter || !player.isStreaming) {
+        player.streamCenter = center;
+        player.nextStreamOffset = 0;
+        player.isStreaming = true;
+
+        std::vector<glm::ivec2> outOfReach;
+        for (const glm::ivec2& position : player.loadedChunkColumns) {
+            const glm::ivec2 distance = position - center;
+            constexpr int RADIUS = WorldConfig::STREAM_RADIUS;
+            if (distance.x * distance.x + distance.y * distance.y > RADIUS * RADIUS) outOfReach.push_back(position);
+        }
+        for (const glm::ivec2& position : outOfReach) {
+            player.loadedChunkColumns.erase(position);
+            world.unsubscribe(position, id);
+            sendUnloadChunkColumnPacket(player.peer, position);
+        }
+    }
+
+    for (int requested = 0; requested < MAX_COLUMNS_REQUESTED_PER_TICK && player.nextStreamOffset < streamOffsets.size(); player.nextStreamOffset++) {
+        const glm::ivec2 position = center + streamOffsets[player.nextStreamOffset];
+        if (!player.loadedChunkColumns.insert(position).second) continue;
+        world.subscribe(position, id);
+        requested++;
+    }
+
+}
+
+void Server::sendColumns() {
+    std::vector<glm::ivec2> playerColumns;
+    for (const auto& [id, player] : players) playerColumns.push_back(player.streamCenter);
+    world.setPlayerColumns(std::move(playerColumns));
+
+    world.deliverFinished([this](PlayerId id, ENetPacket* packet) {
+        enet_peer_send(players.at(id).peer, 0, packet);
+        columnsSent++;
+        columnBytesSent += packet->dataLength;
+    });
+}
+
+void Server::runConsoleCommands() {
+    std::queue<std::string> commands;
+    {
+        std::lock_guard<std::mutex> lock(commandMutex);
+        commands.swap(commandQueue);
+    }
+    for (; !commands.empty(); commands.pop()) {
+        if (commands.front() == "exit") {
+            std::cout << "Shutting down server..." << std::endl;
+            running = false;
+        } else {
+            std::cout << "Unknown command: " << commands.front() << std::endl;
+        }
+    }
 }
 
 void Server::writeMetrics() const {

@@ -1,70 +1,45 @@
 // The chunk status map of debug builds: one square per column, coloured by how far it got.
 #ifdef DEBUG
 #include <WorldGeneration/World.hpp>
-#include <ChunkMath.hpp>
+#include <algorithm>
 #include <imgui.h>
 
 void World::renderDebugWindow(glm::vec3 playerPosition) {
-    ImGui::Begin("Chunk Status");
-    
-    glm::ivec2 playerChunkPos(
-        static_cast<int>(std::floor(playerPosition.x / WorldConfig::CHUNK_SIZE)),
-        static_cast<int>(std::floor(playerPosition.z / WorldConfig::CHUNK_SIZE))
-    );
 
-    ImDrawList* draw_list = ImGui::GetWindowDrawList();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    
-    float quadSize = 10.0f;
-    float spacing = 2.0f;
-    
-    for (int x = -renderDistance; x <= renderDistance; x++) {
-        for (int z = -renderDistance; z <= renderDistance; z++) {
-            glm::ivec2 chunkPos = playerChunkPos + glm::ivec2(x, z);
-            
-            ImU32 color = IM_COL32(50, 50, 50, 255);
-            
-            if (x*x + z*z <= renderDistance * renderDistance) {
-                auto it = chunkColumn.find(chunkPos);
-                if (it == chunkColumn.end()) {
-                    color = IM_COL32(100, 100, 100, 255);
-                } else {
-                    auto& col = it->second;
-                    switch (col->debugState.load()) {
-                        case ChunkColumn::ChunkDebugState::Requested:
-                            color = IM_COL32(200, 200, 50, 255);
-                            break;
-                        case ChunkColumn::ChunkDebugState::InMeshingQueue:
-                            color = IM_COL32(200, 100, 50, 255);
-                            break;
-                        case ChunkColumn::ChunkDebugState::Ready:
-                            color = IM_COL32(50, 200, 50, 255);
-                            break;
-                        default:
-                            color = IM_COL32(100, 100, 100, 255);
-                            break;
-                    }
-                }
+    struct Status { ImU32 color; const char* name; };
+    static constexpr Status MISSING{IM_COL32(100, 100, 100, 255), "Not received"};
+    static constexpr Status WAITING{IM_COL32(200, 200, 50, 255), "Waiting for its neighbours"};
+    static constexpr Status MESHING{IM_COL32(200, 100, 50, 255), "Being meshed or uploaded"};
+    static constexpr Status READY{IM_COL32(50, 200, 50, 255), "Ready"};
+
+    constexpr float STEP = 12.0f, SQUARE = 10.0f;
+    constexpr int RADIUS = WorldConfig::STREAM_RADIUS;
+    const glm::ivec2 center = ChunkMath::columnOf(playerPosition);
+
+    ImGui::Begin("Chunk Status");
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    for (int x = -RADIUS; x <= RADIUS; x++) {
+        for (int z = -RADIUS; z <= RADIUS; z++) {
+            if (x * x + z * z > RADIUS * RADIUS) continue;
+            Status status = MISSING;
+            auto it = columns.find(center + glm::ivec2(x, z));
+            if (it != columns.end()) {
+                const auto& chunks = it->second->chunks;
+                const bool isReady = std::all_of(std::begin(chunks), std::end(chunks), [](const Chunk& chunk) { return chunk.isMeshGenerated; });
+                status = isReady ? READY : it->second->isMeshRequested ? MESHING : WAITING;
             }
-            
-            float px = p.x + (x + renderDistance) * (quadSize + spacing);
-            float py = p.y + (z + renderDistance) * (quadSize + spacing);
-            draw_list->AddRectFilled(ImVec2(px, py), ImVec2(px + quadSize, py + quadSize), color);
-            
-            if (x == 0 && z == 0) {
-                draw_list->AddRect(ImVec2(px, py), ImVec2(px + quadSize, py + quadSize), IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f);
-            }
+            const ImVec2 corner(origin.x + (x + RADIUS) * STEP, origin.y + (z + RADIUS) * STEP);
+            const ImVec2 opposite(corner.x + SQUARE, corner.y + SQUARE);
+            drawList->AddRectFilled(corner, opposite, status.color);
+            if (x == 0 && z == 0) drawList->AddRect(corner, opposite, IM_COL32_WHITE, 0.0f, 0, 2.0f);
         }
     }
-    
-    float totalSize = (renderDistance * 2 + 1) * (quadSize + spacing);
-    ImGui::Dummy(ImVec2(totalSize, totalSize));
-    
-    ImGui::TextColored(ImVec4(100/255.f, 100/255.f, 100/255.f, 1.f), "Unrequested / Wait");
-    ImGui::TextColored(ImVec4(200/255.f, 200/255.f, 50/255.f, 1.f), "Requested");
-    ImGui::TextColored(ImVec4(200/255.f, 100/255.f, 50/255.f, 1.f), "In Meshing Queue");
-    ImGui::TextColored(ImVec4(50/255.f, 200/255.f, 50/255.f, 1.f), "Ready");
-    
+    ImGui::Dummy(ImVec2((2 * RADIUS + 1) * STEP, (2 * RADIUS + 1) * STEP));
+    for (const Status& status : {MISSING, WAITING, MESHING, READY}) {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(status.color), "%s", status.name);
+    }
     ImGui::End();
+
 }
 #endif

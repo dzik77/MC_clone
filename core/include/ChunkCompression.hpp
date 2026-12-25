@@ -1,7 +1,8 @@
 #pragma once
-#include <Section.hpp>
+#include <ColumnBlocks.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // How a section looks on its way through the network. The server encodes, the client decodes.
 //
@@ -22,5 +23,10 @@ namespace ChunkCompression {
 
     // Returns nullptr when the data is cut off or too long, and never reads past its end.
     SectionPtr decodeSection(const uint8_t* in, size_t length);
+
+    // All sections of a column behind each other, each with its length in front. Appends to out.
+    void encodeColumn(const ColumnBlocks& column, std::vector<uint8_t>& out);
+    // Returns false when anything is wrong with the data.
+    bool decodeColumn(const uint8_t* in, size_t length, ColumnBlocks& column);
 
 }

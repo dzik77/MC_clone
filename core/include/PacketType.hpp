@@ -6,7 +6,6 @@
 
 enum class PacketType : uint8_t {
     Chunk = 1,
-    RequestChunk = 2,
     PlayerMove = 3,
     ServerAuthoritativeState = 4,
     PlaceBlock = 5,
@@ -21,11 +20,11 @@ enum class PacketType : uint8_t {
 // corrections), channel 1 what may get lost because a newer one follows (moves).
 #pragma pack(push, 1)
 
-// Fixed-size header sent on the wire for PacketType::Chunk, immediately followed by a
-// variable-length compressed body (see ChunkCompression::encodeSection).
+// A whole column. After the header come its 16 sections from bottom to top, each as a uint16_t
+// length and that many bytes (see ChunkCompression::encodeColumn).
 struct ChunkPacketHeader {
     const PacketType type = PacketType::Chunk;
-    int32_t x,y,z;
+    int32_t x,z;
 };
 struct PlayerMovePacket {
     const PacketType type = PacketType::PlayerMove;

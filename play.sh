@@ -8,7 +8,12 @@ cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null
 cmake --build build-release
 cd build-release
 
-./server_app < /dev/null &
+# An older server may still be running. The client must not end up on that one, so take a free port.
+port=1234
+while ss -Huln "sport = :$port" 2> /dev/null | grep -q .; do port=$((port + 1)); done
+[ "$port" = 1234 ] || echo "Port 1234 is taken by another program, using $port instead."
+
+./server_app --port "$port" < /dev/null &
 server_pid=$!
 trap 'kill "$server_pid" 2> /dev/null || true' EXIT
 
@@ -17,4 +22,4 @@ trap 'kill "$server_pid" 2> /dev/null || true' EXIT
 if command -v nvidia-smi > /dev/null; then
     export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
 fi
-./client_app "$@"
+./client_app --port "$port" "$@"

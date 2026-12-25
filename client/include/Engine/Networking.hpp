@@ -4,7 +4,7 @@
 #include <iostream>
 #include <PacketType.hpp>
 #include <queue>
-#include <Section.hpp>
+#include <ColumnBlocks.hpp>
 #include <glm/glm.hpp>
 #include <deque>
 #include <IWorldAccesor.hpp>
@@ -13,10 +13,10 @@ class Player;
 class World;
 #include <IWorldAccesor.hpp>
 
-// A section as it came from the network, waiting to be put into its column.
-struct ReceivedSection {
-    int x, y, z; // column x, height, column z
-    SectionPtr section;
+// A column as it came from the network, waiting to be put into the world.
+struct ReceivedColumn {
+    glm::ivec2 position;
+    ColumnBlocks blocks;
 };
 
 // One move that the server has not confirmed yet, with everything needed to repeat it.
@@ -40,7 +40,7 @@ class Networking {
 
         Networking();
         ~Networking();
-        void initialize(std::queue<ReceivedSection> &receivedChunks, Player &player, World &worldAccessor);
+        void initialize(std::queue<ReceivedColumn> &receivedColumns, Player &player, World &worldAccessor);
         void sendPlayerMovePacket(SavedClientState state);
         void sendPlaceBlockPacket(glm::ivec3 position, Block block);
         void sendDestroyBlockPacket(glm::ivec3 position);
@@ -55,7 +55,7 @@ class Networking {
         ENetAddress address;
         ENetPeer* serverPeer;
 
-        std::queue<ReceivedSection>* receivedChunks;
+        std::queue<ReceivedColumn>* receivedColumns;
 
         Player* player;
         World* worldAccessor;

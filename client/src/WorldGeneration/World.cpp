@@ -2,18 +2,11 @@
 
 void World::initialize(unsigned int textureArray) {
     renderer.initialize(textureArray);
-    setRenderDistance(renderDistance);
 }
 
 void World::clean() {
-    meshWorkers.stop();
-    chunkColumn.clear();
+    columns.clear();
     renderer.clean();
-}
-
-void World::setRenderDistance(int distance) {
-    renderDistance = distance;
-    chunksToLoadOffset = ChunkMath::columnsInRadius(distance);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -22,8 +15,8 @@ void World::setRenderDistance(int distance) {
 
 Block World::getBlockAt(const glm::ivec3& position) const {
     if (!ChunkMath::isInsideHeight(position.y)) return Block::AIR;
-    auto it = chunkColumn.find(ChunkMath::columnOf(position));
-    if (it == chunkColumn.end()) return Block::AIR;
+    auto it = columns.find(ChunkMath::columnOf(position));
+    if (it == columns.end()) return Block::AIR;
     const glm::ivec3 local = ChunkMath::localPosition(position);
     return it->second->blocks.get(local.x, local.y, local.z);
 }
@@ -32,8 +25,8 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 
     if (!ChunkMath::isInsideHeight(position.y)) return;
     const glm::ivec2 column = ChunkMath::columnOf(position);
-    auto it = chunkColumn.find(column);
-    if (it == chunkColumn.end()) return;
+    auto it = columns.find(column);
+    if (it == columns.end()) return;
 
     const glm::ivec3 local = ChunkMath::localPosition(position);
     if (it->second->blocks.get(local.x, local.y, local.z) == block) return;
@@ -41,7 +34,7 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 
     // A block at the edge of its section also changes the faces and shadows of the sections next to it.
     // At a corner of the section that can be up to seven others.
-    const glm::ivec3 low = glm::ivec3(local.x, position.y % WorldConfig::CHUNK_SIZE, local.z);
+    const glm::ivec3 inSection(local.x, position.y % WorldConfig::CHUNK_SIZE, local.z);
     const glm::ivec3 section(column.x, position.y / WorldConfig::CHUNK_SIZE, column.y);
     auto touches = [](int coordinate, int offset) {
         return offset == 0 || (offset < 0 ? coordinate == 0 : coordinate == WorldConfig::CHUNK_SIZE - 1);
@@ -49,7 +42,7 @@ void World::updateBlock(glm::ivec3 position, Block block) {
     for (int dx = -1; dx <= 1; dx++) {
         for (int dy = -1; dy <= 1; dy++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (touches(low.x, dx) && touches(low.y, dy) && touches(low.z, dz)) regenerateMeshForChunk(section + glm::ivec3(dx, dy, dz));
+                if (touches(inSection.x, dx) && touches(inSection.y, dy) && touches(inSection.z, dz)) meshSectionUrgently(section + glm::ivec3(dx, dy, dz));
             }
         }
     }
@@ -60,156 +53,147 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 // Streaming
 // ---------------------------------------------------------------------------------------------
 
-void World::loadChunks(glm::vec3 playerPosition) {
-
-    const glm::ivec2 center = ChunkMath::columnOf(playerPosition);
-    if (center == lastPlayerChunkPosition && chunkColumn.contains(center)) return;
-    lastPlayerChunkPosition = center;
-
-    for (auto offset : chunksToLoadOffset) {
-        const glm::ivec2 position = center + offset;
-        if (chunkColumn.contains(position)) continue;
-        auto column = std::make_unique<ChunkColumn>(position, renderer.getAllocator());
-        renderer.addColumn(*column);
-#ifdef DEBUG
-        column->debugState = ChunkColumn::ChunkDebugState::Requested;
-#endif
-        chunkColumn[position] = std::move(column);
-    }
-
-}
-
-void World::loadTerrain() {
-
-    for (; !receivedChunks.empty(); receivedChunks.pop()) {
-
-        ReceivedSection& received = receivedChunks.front();
-        if (received.y < 0 || received.y >= WorldConfig::CHUNK_COLUMN_HEIGHT) continue;
-        auto it = chunkColumn.find({received.x, received.z});
-        if (it == chunkColumn.end()) continue;
-
-        it->second->blocks.sections[received.y] = std::move(received.section);
-        it->second->loadedChunks++;
-        if (it->second->loadedChunks == WorldConfig::CHUNK_COLUMN_HEIGHT) {
-            chunksToGenerateMesh.push(it->first);
-#ifdef DEBUG
-            it->second->debugState = ChunkColumn::ChunkDebugState::InMeshingQueue;
-#endif
+void World::loadReceivedColumns() {
+    for (; !receivedColumns.empty(); receivedColumns.pop()) {
+        ReceivedColumn& received = receivedColumns.front();
+        std::unique_ptr<ChunkColumn>& column = columns[received.position];
+        if (!column) {
+            column = std::make_unique<ChunkColumn>(received.position, renderer.getAllocator());
+            renderer.addColumn(*column);
+        }
+        column->blocks = std::move(received.blocks);
+        // It may have been the last missing neighbour of any of the columns around it.
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) meshColumnIfReady(received.position + glm::ivec2(dx, dz));
         }
     }
-
 }
 
-// The server decides what to unload, so that both sides always agree on what is loaded.
-void World::unloadChunkColumn(glm::ivec2 chunkColumnPos) {
-    auto it = chunkColumn.find(chunkColumnPos);
-    if (it == chunkColumn.end()) return;
+void World::unloadChunkColumn(glm::ivec2 position) {
+    auto it = columns.find(position);
+    if (it == columns.end()) return;
     renderer.removeColumn(*it->second);
-    chunkColumn.erase(it);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Meshing and drawing
-// ---------------------------------------------------------------------------------------------
-
-MeshJob World::createMeshJob(glm::ivec3 position, bool priority) {
-    MeshJob job{position, {}, timeStamp++, priority};
+    columns.erase(it);
+    hasUnloaded = true;
+    // Somebody may edit the column while we do not have it. When it comes back, the columns next to it
+    // have to be meshed again.
     for (int dx = -1; dx <= 1; dx++) {
         for (int dz = -1; dz <= 1; dz++) {
-            auto it = chunkColumn.find({position.x + dx, position.z + dz});
-            if (it == chunkColumn.end()) continue;
+            auto neighbour = columns.find(position + glm::ivec2(dx, dz));
+            if (neighbour != columns.end()) neighbour->second->isMeshRequested = false;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Meshing
+// ---------------------------------------------------------------------------------------------
+
+SectionNeighbourhood World::getNeighbourhood(glm::ivec3 position) const {
+    SectionNeighbourhood neighbourhood;
+    for (int dx = -1; dx <= 1; dx++) {
+        for (int dz = -1; dz <= 1; dz++) {
+            auto it = columns.find({position.x + dx, position.z + dz});
+            if (it == columns.end()) continue;
             for (int dy = -1; dy <= 1; dy++) {
                 const int height = position.y + dy;
                 if (height < 0 || height >= WorldConfig::CHUNK_COLUMN_HEIGHT) continue;
-                job.blocks.at(dx, dy, dz) = it->second->blocks.sections[height];
+                neighbourhood.at(dx, dy, dz) = it->second->blocks.sections[height];
             }
         }
     }
-    return job;
+    return neighbourhood;
 }
 
-void World::queueColumnForMeshing(glm::ivec2 position) {
-    if (!chunkColumn.contains(position)) return;
-    std::vector<MeshJob> jobs;
+void World::meshColumnIfReady(glm::ivec2 position) {
+
+    auto it = columns.find(position);
+    if (it == columns.end() || it->second->isMeshRequested) return;
+    for (int dx = -1; dx <= 1; dx++) {
+        for (int dz = -1; dz <= 1; dz++) {
+            if (!columns.contains(position + glm::ivec2(dx, dz))) return;
+        }
+    }
+    it->second->isMeshRequested = true;
+
+    std::vector<SectionNeighbourhood> snapshots;
     for (int height = 0; height < WorldConfig::CHUNK_COLUMN_HEIGHT; height++) {
-        jobs.push_back(createMeshJob({position.x, height, position.y}, false));
+        snapshots.push_back(getNeighbourhood({position.x, height, position.y}));
     }
-    meshWorkers.push(std::move(jobs));
+    workers.submit(position, [this, position, timestamp = nextTimestamp++, snapshots = std::move(snapshots)] {
+        std::vector<MeshResult> results;
+        for (int height = 0; height < WorldConfig::CHUNK_COLUMN_HEIGHT; height++) {
+            results.push_back({{position.x, height, position.y}, timestamp, meshSection(snapshots[height])});
+        }
+        std::lock_guard<std::mutex> lock(finishedMutex);
+        for (MeshResult& result : results) finished.push_back(std::move(result));
+    });
+
 }
 
-void World::regenerateMeshForChunk(glm::ivec3 position) {
+void World::meshSectionUrgently(glm::ivec3 position) {
     if (position.y < 0 || position.y >= WorldConfig::CHUNK_COLUMN_HEIGHT) return;
-    if (!chunkColumn.contains({position.x, position.z})) return;
-    meshWorkers.pushFirst(createMeshJob(position, true));
+    auto it = columns.find({position.x, position.z});
+    // A column that was not meshed yet will get the edit with its first mesh.
+    if (it == columns.end() || !it->second->isMeshRequested) return;
+    workers.submitUrgent({position.x, position.z}, [this, position, timestamp = nextTimestamp++, snapshot = getNeighbourhood(position)] {
+        MeshResult result{position, timestamp, meshSection(snapshot)};
+        std::lock_guard<std::mutex> lock(finishedMutex);
+        finished.push_front(std::move(result)); // also before all other uploads
+    });
 }
 
-void World::generateMesh() {
+// ---------------------------------------------------------------------------------------------
+// Every frame
+// ---------------------------------------------------------------------------------------------
 
-    const bool hasEdgeWork = !chunksGeneratedOnEdge.empty();
-    for (const glm::ivec2& position : chunksGeneratedOnEdge) queueColumnForMeshing(position);
-    chunksGeneratedOnEdge.clear();
-
-    for (; !chunksToGenerateMesh.empty(); chunksToGenerateMesh.pop()) {
-        const glm::ivec2 position = chunksToGenerateMesh.top();
-        queueColumnForMeshing(position);
-        // Neighbours meshed earlier treated this column as air and drew walls towards it.
-        for (const glm::ivec2 offset : {glm::ivec2(-1, 0), glm::ivec2(1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1),
-                                        glm::ivec2(-1, -1), glm::ivec2(1, -1), glm::ivec2(-1, 1), glm::ivec2(1, 1)}) {
-            if (chunkColumn.contains(position + offset)) chunksGeneratedOnEdge.insert(position + offset);
-        }
+void World::update(glm::vec3 playerPosition) {
+    if (hasUnloaded) {
+        workers.removeWhere([this](glm::ivec2 position) { return !columns.contains(position); });
+        hasUnloaded = false;
     }
-
-    if (hasEdgeWork) meshWorkers.wakeOne();
-
+    workers.setFocus({ChunkMath::columnOf(playerPosition)});
+    uploadFinishedMeshes();
 }
 
-void World::uploadChunksToGPU() {
-
-    for (int uploads = 0; uploads < MAX_UPLOADS_PER_FRAME;) {
-        const std::optional<MeshResult> result = meshWorkers.takeFinished();
-        if (!result) return;
-        const glm::ivec3 position = result->position;
-        auto it = chunkColumn.find({position.x, position.z});
-        if (it == chunkColumn.end()) continue;
-
+void World::uploadFinishedMeshes() {
+    const auto deadline = std::chrono::steady_clock::now() + UPLOAD_BUDGET;
+    while (std::chrono::steady_clock::now() < deadline) {
+        MeshResult result;
+        {
+            std::lock_guard<std::mutex> lock(finishedMutex);
+            if (finished.empty()) return;
+            result = std::move(finished.front());
+            finished.pop_front();
+        }
+        auto it = columns.find({result.position.x, result.position.z});
+        if (it == columns.end()) continue;
         // Workers can finish out of order. Never replace a newer mesh with an older one.
-        Chunk& chunk = it->second->chunks[position.y];
-        if (chunk.timeStamp > result->timestamp) continue;
-        chunk.timeStamp = result->timestamp;
-        renderer.uploadMesh(chunk, result->mesh);
-        uploads++;
-
-#ifdef DEBUG
-        bool allMeshed = true;
-        for (int i = 0; i < WorldConfig::CHUNK_COLUMN_HEIGHT; i++) {
-            if (!it->second->chunks[i].isMeshGenerated) {
-                allMeshed = false;
-                break;
-            }
-        }
-        if (allMeshed) {
-            it->second->debugState = ChunkColumn::ChunkDebugState::Ready;
-        }
-#endif
+        Chunk& chunk = it->second->chunks[result.position.y];
+        if (chunk.timeStamp > result.timestamp) continue;
+        chunk.timeStamp = result.timestamp;
+        renderer.uploadMesh(chunk, result.mesh);
     }
-
 }
 
 void World::renderOpaque(glm::vec3 playerPosition) {
-    renderer.renderOpaque(chunkColumn, chunksToLoadOffset, ChunkMath::columnOf(playerPosition));
+    renderer.renderOpaque(columns, viewOffsets, ChunkMath::columnOf(playerPosition));
 }
 
 void World::renderTransparent(glm::vec3 playerPosition) {
-    renderer.renderTransparent(chunkColumn, chunksToLoadOffset, ChunkMath::columnOf(playerPosition));
+    renderer.renderTransparent(columns, viewOffsets, ChunkMath::columnOf(playerPosition));
 }
 
 bool World::isFullyLoaded(glm::vec3 playerPosition) {
-    if (chunkColumn.empty() || !receivedChunks.empty() || !chunksToGenerateMesh.empty() || !chunksGeneratedOnEdge.empty()) return false;
-    if (!meshWorkers.isIdle()) return false;
+    if (columns.empty() || !receivedColumns.empty() || !workers.isIdle()) return false;
+    {
+        std::lock_guard<std::mutex> lock(finishedMutex);
+        if (!finished.empty()) return false;
+    }
     const glm::ivec2 center = ChunkMath::columnOf(playerPosition);
-    for (auto offset : chunksToLoadOffset) {
-        auto it = chunkColumn.find(center + offset);
-        if (it == chunkColumn.end()) return false;
+    for (const glm::ivec2& offset : viewOffsets) {
+        auto it = columns.find(center + offset);
+        if (it == columns.end()) return false;
         for (const Chunk& chunk : it->second->chunks) {
             if (!chunk.isMeshGenerated) return false;
         }

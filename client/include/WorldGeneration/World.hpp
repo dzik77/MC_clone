@@ -1,42 +1,36 @@
 #pragma once
 #include <ChunkMath.hpp>
-#include <IWorldAccesor.hpp>
 #include <Engine/Networking.hpp>
-#include <PacketType.hpp>
+#include <IWorldAccesor.hpp>
+#include <WorkerPool.hpp>
 #include <WorldGeneration/Chunk.hpp>
-#include <WorldGeneration/MeshWorkers.hpp>
+#include <WorldGeneration/ChunkMesher.hpp>
 #include <WorldGeneration/WorldRenderer.hpp>
-#include <ankerl/unordered_dense.h>
 #include <glm/glm.hpp>
-#include <hash.hpp>
+#include <chrono>
+#include <deque>
+#include <mutex>
 #include <queue>
-#include <stack>
 #include <vector>
 
 // The client's copy of the world around the player.
 //
-// Networking fills receivedChunks. Every frame the game calls, in this order: loadChunks (make room
-// for columns in view), generateMesh (hand new columns to the mesh workers), uploadChunksToGPU, the
-// two render passes, and loadTerrain (copy received blocks into their columns).
+// The server decides which columns the client has; this class only follows. A received column waits
+// until its eight neighbours are there too, because they influence the faces and shadows at its edge.
+// Then a worker meshes it, once, and the main thread copies the result to the GPU.
 class World : public IWorldAccessor {
     public:
 
         void initialize(unsigned int textureArray);
         void clean();
 
-        void setRenderDistance(int distance);
-        void startMeshGenerationThreads() { meshWorkers.start(); }
-        void stopMeshGenerationThreads() { meshWorkers.stop(); }
+        // Streaming. Networking fills receivedColumns.
+        std::queue<ReceivedColumn> receivedColumns;
+        void loadReceivedColumns();
+        void unloadChunkColumn(glm::ivec2 position);
 
-        // Streaming
-        std::queue<ReceivedSection> receivedChunks;
-        void loadChunks(glm::vec3 playerPosition);
-        void loadTerrain();
-        void unloadChunkColumn(glm::ivec2 chunkColumnPos);
-
-        // Meshing and drawing
-        void generateMesh();
-        void uploadChunksToGPU();
+        // Once per frame: sorts the waiting work by distance and uploads finished meshes.
+        void update(glm::vec3 playerPosition);
         void renderOpaque(glm::vec3 playerPosition);
         void renderTransparent(glm::vec3 playerPosition);
 #ifdef DEBUG
@@ -53,21 +47,30 @@ class World : public IWorldAccessor {
 
     private:
 
-        static constexpr int MAX_UPLOADS_PER_FRAME = 100; // more would make single frames visibly longer
+        // Uploading stops for this frame after this long, so that loading does not cause stutter.
+        static constexpr std::chrono::microseconds UPLOAD_BUDGET{2000};
 
-        int renderDistance = 32;
-        std::vector<glm::ivec2> chunksToLoadOffset; // columns in view relative to the player, nearest first
-        glm::ivec2 lastPlayerChunkPosition{0, 0};
+        struct MeshResult {
+            glm::ivec3 position; // column x, height, column z
+            int timestamp;
+            SectionMesh mesh;
+        };
+
+        SectionNeighbourhood getNeighbourhood(glm::ivec3 position) const;
+        void meshColumnIfReady(glm::ivec2 position);
+        void meshSectionUrgently(glm::ivec3 position);
+        void uploadFinishedMeshes();
+
+        // Columns in view relative to the player, nearest first
+        const std::vector<glm::ivec2> viewOffsets = ChunkMath::columnsInRadius(WorldConfig::VIEW_RADIUS);
 
         WorldRenderer renderer; // declared before the columns: they give their GPU memory back when destroyed
-        ColumnMap chunkColumn;
-        MeshWorkers meshWorkers;
+        ColumnMap columns;
+        int nextTimestamp = 1; // grows with every mesh job, so that old results can be told from new ones
+        bool hasUnloaded = false;
 
-        // Meshing
-        int timeStamp = 0; // grows with every mesh job, so workers can tell old jobs from new ones
-        std::stack<glm::ivec2> chunksToGenerateMesh; // columns that just became complete
-        ankerl::unordered_dense::set<glm::ivec2, IVec2Hash> chunksGeneratedOnEdge; // their neighbours, meshed again
-        MeshJob createMeshJob(glm::ivec3 position, bool priority);
-        void queueColumnForMeshing(glm::ivec2 position);
-        void regenerateMeshForChunk(glm::ivec3 position);
+        std::mutex finishedMutex; // protects finished
+        std::deque<MeshResult> finished;
+
+        WorkerPool workers; // last member: stops before anything it uses is destroyed
 };
