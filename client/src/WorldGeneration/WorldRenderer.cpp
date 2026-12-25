@@ -1,4 +1,6 @@
 #include <WorldGeneration/WorldRenderer.hpp>
+#include <Engine/Frustum.hpp>
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -29,12 +31,6 @@ void WorldRenderer::initialize(GLuint textureArray) {
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, POSITION_BINDING, positionBuffer);
     mappedPositions = static_cast<glm::vec4*>(glMapNamedBufferRange(positionBuffer, 0, POSITION_BYTES, MAP_FLAGS));
 
-    // Two passes (opaque, water) times two frames
-    indirectCommandBufferSize = MAX_SECTIONS * sizeof(DrawElementsIndirectCommand) * 4;
-    glCreateBuffers(1, &indirectCommandBuffer);
-    glNamedBufferStorage(indirectCommandBuffer, indirectCommandBufferSize, nullptr, MAP_FLAGS);
-    mappedIndirectCommands = static_cast<DrawElementsIndirectCommand*>(glMapNamedBufferRange(indirectCommandBuffer, 0, indirectCommandBufferSize, MAP_FLAGS));
-
     for (int i = MAX_SECTIONS - 1; i >= 0; i--) freePositionSlots.push_back(i);
 
 }
@@ -43,13 +39,17 @@ void WorldRenderer::clean() {
     glDeleteBuffers(1, &faceBuffer);
     glDeleteBuffers(1, &indexBuffer);
     glDeleteBuffers(1, &positionBuffer);
-    glDeleteBuffers(1, &indirectCommandBuffer);
+    for (Frame& frame : frames) {
+        glDeleteBuffers(1, &frame.commandBuffer);
+        glDeleteSync(frame.fence);
+    }
     glDeleteVertexArrays(1, &vertexArray);
 }
 
 size_t WorldRenderer::getGpuBufferBytes() const {
-    return faceAllocator.getCapacity() * sizeof(Face) + MAX_FACES_PER_SECTION * 6 * sizeof(uint16_t)
-         + MAX_SECTIONS * sizeof(glm::vec4) + indirectCommandBufferSize;
+    size_t bytes = faceAllocator.getCapacity() * sizeof(Face) + MAX_FACES_PER_SECTION * 6 * sizeof(uint16_t) + MAX_SECTIONS * sizeof(glm::vec4);
+    for (const Frame& frame : frames) bytes += frame.commandCapacity * sizeof(DrawElementsIndirectCommand);
+    return bytes;
 }
 
 void WorldRenderer::addColumn(ChunkColumn& column) {
@@ -65,7 +65,7 @@ void WorldRenderer::addColumn(ChunkColumn& column) {
 }
 
 void WorldRenderer::removeColumn(ChunkColumn& column) {
-    for (const Chunk& section : column.chunks) freePositionSlots.push_back(section.positionSlot);
+    for (const Chunk& section : column.chunks) frames[currentFrame].retiredPositionSlots.push_back(section.positionSlot);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -99,8 +99,15 @@ void WorldRenderer::upload(FaceRange& range, const std::vector<Face>& faces) {
         range.capacity = static_cast<uint32_t>(capacity);
     }
     range.count = static_cast<uint32_t>(faces.size());
-    if (faces.empty()) range.release();
-    else glNamedBufferSubData(faceBuffer, range.offset * sizeof(Face), faces.size() * sizeof(Face), faces.data());
+    if (faces.empty()) return range.release();
+
+    std::array<uint16_t, 6> perDirection{};
+    for (const Face& face : faces) perDirection[(face.shape >> 12) & 7]++;
+    for (int direction = 0; direction < 6; direction++) {
+        range.directionStarts[direction + 1] = range.directionStarts[direction] + perDirection[direction];
+    }
+    // Ordered with the draw calls by the driver, so this needs no fence.
+    glNamedBufferSubData(faceBuffer, range.offset * sizeof(Face), faces.size() * sizeof(Face), faces.data());
 }
 
 void WorldRenderer::uploadMesh(Chunk& section, const SectionMesh& mesh) {
@@ -113,66 +120,137 @@ void WorldRenderer::uploadMesh(Chunk& section, const SectionMesh& mesh) {
 // Drawing
 // ---------------------------------------------------------------------------------------------
 
-void WorldRenderer::addCommand(const Chunk& section, const FaceRange& range) {
+namespace {
+
+    // One bit per direction, set when a face of the box pointing there can be visible. A face can only be
+    // seen from the side it points to. The faces nearest to the opposite end of the box decide.
+    uint32_t findVisibleDirections(glm::vec3 lowest, glm::vec3 highest, glm::vec3 camera) {
+        auto bit = [](Direction direction, bool isVisible) { return static_cast<uint32_t>(isVisible) << static_cast<int>(direction); };
+        return bit(Direction::FORWARD, camera.z > lowest.z) | bit(Direction::BACKWARD, camera.z < highest.z)
+             | bit(Direction::RIGHT, camera.x > lowest.x) | bit(Direction::LEFT, camera.x < highest.x)
+             | bit(Direction::UP, camera.y > lowest.y) | bit(Direction::DOWN, camera.y < highest.y);
+    }
+    constexpr uint32_t ALL_DIRECTIONS = 0b111111;
+
+}
+
+void WorldRenderer::addCommands(Commands& commands, const Chunk& section, const FaceRange& range, uint32_t visibleDirections) {
     if (range.count == 0) return;
-    DrawElementsIndirectCommand command;
-    command.count = range.count * 6;
-    command.instanceCount = 1;
-    command.firstIndex = 0;
-    command.baseVertex = range.offset * 4; // the shader divides by four again to find the face
-    command.baseInstance = section.positionSlot;
-    commands.push_back(command);
+    for (int direction = 0; direction < 6; direction++) {
+        if (!(visibleDirections >> direction & 1)) continue;
+        // Visible directions next to each other in the buffer share a command.
+        const uint32_t start = range.directionStarts[direction];
+        while (direction < 5 && (visibleDirections >> (direction + 1) & 1)) direction++;
+        const uint32_t count = range.directionStarts[direction + 1] - start;
+        if (count == 0) continue;
+        DrawElementsIndirectCommand command;
+        command.count = count * 6;
+        command.instanceCount = 1;
+        command.firstIndex = 0;
+        command.baseVertex = (range.offset + start) * 4; // the shader divides by four again to find the face
+        command.baseInstance = section.positionSlot;
+        commands.push_back(command);
+        facesDrawn += count;
+    }
 }
 
-void WorldRenderer::draw(int bufferSlot) {
-    if (commands.empty()) return;
-    const size_t first = static_cast<size_t>(bufferSlot) * MAX_SECTIONS;
-    std::memcpy(mappedIndirectCommands + first, commands.data(), commands.size() * sizeof(DrawElementsIndirectCommand));
+void WorldRenderer::beginFrame(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center,
+                               const glm::mat4& viewProjection, glm::vec3 cameraPosition) {
 
-    glBindTextureUnit(0, textureArray);
-    glBindVertexArray(vertexArray);
-    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, indirectCommandBuffer);
-    glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(first * sizeof(DrawElementsIndirectCommand)),
-                                static_cast<GLsizei>(commands.size()), 0);
-}
+    // Normally the GPU finished this frame's memory long ago. If not, wait for it.
+    Frame& frame = frames[currentFrame];
+    if (frame.fence) {
+        while (glClientWaitSync(frame.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1'000'000'000) == GL_TIMEOUT_EXPIRED) {}
+        glDeleteSync(frame.fence);
+        frame.fence = nullptr;
+    }
+    freePositionSlots.insert(freePositionSlots.end(), frame.retiredPositionSlots.begin(), frame.retiredPositionSlots.end());
+    frame.retiredPositionSlots.clear();
 
-void WorldRenderer::renderOpaque(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center) {
+    constexpr float SIZE = WorldConfig::CHUNK_SIZE;
+    const Frustum frustum(viewProjection);
+    auto sectionCorner = [](glm::ivec2 column, int height) { return glm::vec3(column.x * SIZE, height * SIZE, column.y * SIZE); };
 
-    commands.clear();
+    // First whole columns, then the sections of those that are left.
+    visibleColumns.clear();
     for (const glm::ivec2& offset : offsets) {
-        auto it = columns.find(center + offset);
+        const glm::ivec2 position = center + offset;
+        const glm::vec3 lowest = sectionCorner(position, 0);
+        if (isCullingEnabled && !frustum.mayContain(lowest, lowest + glm::vec3(SIZE, WorldConfig::MAX_HEIGHT, SIZE))) continue;
+        auto it = columns.find(position);
         if (it == columns.end()) continue;
-        for (const Chunk& section : it->second->chunks) addCommand(section, section.opaque);
+        uint32_t visibleSections = 0;
+        for (int height = 0; height < WorldConfig::CHUNK_COLUMN_HEIGHT; height++) {
+            const Chunk& section = it->second->chunks[height];
+            if (section.opaque.count == 0 && section.transparent.count == 0) continue;
+            const glm::vec3 corner = sectionCorner(position, height);
+            if (!isCullingEnabled || frustum.mayContain(corner, corner + SIZE)) visibleSections |= 1u << height;
+        }
+        if (visibleSections) visibleColumns.push_back({it->second.get(), visibleSections});
     }
 
-    currentBufferIndex = currentFrame % 2;
-    currentFrame++;
+    facesDrawn = 0;
+    auto addColumn = [&](Commands& commands, const ChunkColumn& column, uint32_t visibleSections, FaceRange Chunk::* range) {
+        for (int height = 0; height < WorldConfig::CHUNK_COLUMN_HEIGHT; height++) {
+            if (!(visibleSections >> height & 1)) continue;
+            const glm::vec3 corner = sectionCorner(column.position, height);
+            const uint32_t directions = isCullingEnabled ? findVisibleDirections(corner, corner + SIZE, cameraPosition) : ALL_DIRECTIONS;
+            addCommands(commands, column.chunks[height], column.chunks[height].*range, directions);
+        }
+    };
+    opaqueCommands.clear();
+    transparentCommands.clear();
+    // Opaque from near to far, so that near blocks hide far ones before those are shaded.
+    for (const auto& [column, sections] : visibleColumns) addColumn(opaqueCommands, *column, sections, &Chunk::opaque);
+    // Water from far to near, so that water behind water blends in the right order.
+    for (auto it = visibleColumns.rbegin(); it != visibleColumns.rend(); ++it) addColumn(transparentCommands, *it->first, it->second, &Chunk::transparent);
 
+    const size_t commandCount = opaqueCommands.size() + transparentCommands.size();
+    if (commandCount > frame.commandCapacity) {
+        glDeleteBuffers(1, &frame.commandBuffer); // also ends the mapping
+        frame.commandCapacity = std::max<size_t>(commandCount * 2, 4096);
+        constexpr GLbitfield MAP_FLAGS = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+        const GLsizeiptr bytes = frame.commandCapacity * sizeof(DrawElementsIndirectCommand);
+        glCreateBuffers(1, &frame.commandBuffer);
+        glNamedBufferStorage(frame.commandBuffer, bytes, nullptr, MAP_FLAGS);
+        frame.mappedCommands = static_cast<DrawElementsIndirectCommand*>(glMapNamedBufferRange(frame.commandBuffer, 0, bytes, MAP_FLAGS));
+    }
+    if (frame.mappedCommands) {
+        std::copy(opaqueCommands.begin(), opaqueCommands.end(), frame.mappedCommands);
+        std::copy(transparentCommands.begin(), transparentCommands.end(), frame.mappedCommands + opaqueCommands.size());
+    }
+
+}
+
+void WorldRenderer::draw(size_t first, size_t count) {
+    if (count == 0) return;
+    glBindTextureUnit(0, textureArray);
+    glBindVertexArray(vertexArray);
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, frames[currentFrame].commandBuffer);
+    glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(first * sizeof(DrawElementsIndirectCommand)),
+                                static_cast<GLsizei>(count), 0);
+}
+
+void WorldRenderer::renderOpaque() {
     // This is also the state that anything drawn between the two passes (players) relies on.
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
-    draw(currentBufferIndex);
-
+    draw(0, opaqueCommands.size());
 }
 
-void WorldRenderer::renderTransparent(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center) {
-
-    // Far to near, so that water behind water blends in the right order.
-    commands.clear();
-    for (auto offset = offsets.rbegin(); offset != offsets.rend(); ++offset) {
-        auto it = columns.find(center + *offset);
-        if (it == columns.end()) continue;
-        for (const Chunk& section : it->second->chunks) addCommand(section, section.transparent);
-    }
-
+void WorldRenderer::renderTransparent() {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-    draw(2 + currentBufferIndex);
+    draw(opaqueCommands.size(), transparentCommands.size());
 
     // glClear only clears the depth buffer while writing to it is allowed.
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+}
 
+void WorldRenderer::endFrame() {
+    frames[currentFrame].fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    currentFrame = (currentFrame + 1) % FRAMES;
 }

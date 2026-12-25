@@ -4,6 +4,7 @@
 #include <ankerl/unordered_dense.h>
 #include <glm/glm.hpp>
 #include <hash.hpp>
+#include <array>
 #include <memory>
 
 // A piece of the face buffer on the GPU. Gives it back when destroyed.
@@ -22,6 +23,9 @@ struct FaceRange {
     uint32_t offset = 0;
     uint32_t capacity = 0; // a little more than count, so that an edit usually fits
     uint32_t count = 0;    // faces to draw
+    // Where the faces of each direction start. They are stored direction by direction, so that the
+    // ones facing away from the camera can be left out.
+    std::array<uint16_t, 7> directionStarts{};
 };
 
 // The mesh of one 16x16x16 section.

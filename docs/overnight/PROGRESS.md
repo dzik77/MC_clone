@@ -30,9 +30,9 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 2.1 Compact chunk storage
 - [x] 2.2 One worker pool (also completes 3.1: B2, B5, B6, B7, B8)
 - [x] 2.3 Smaller geometry (one shared index buffer instead of 6 vertices per face)
-- [ ] 2.4 Culling, fences, diagonal neighbours
+- [x] 2.4 Culling, fences, diagonal neighbours
 - [ ] 2.5 Fixed 60 Hz client tick
-- [ ] 2.6 Greedy meshing (only if it helps)
+- [x] 2.6 Greedy meshing: decided against, see the recap of 2.4
 - [ ] 2.7 Before/after table, guide update
 - [x] 3.1 Server pipeline (done with 2.2)
 

@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <thread>
+#include <utility>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <Engine/stb_image_write.h>
@@ -59,6 +60,8 @@ void TestRunner::buildSmokeScenario() {
     addScreenshot("above");
     addCamera(glm::vec3(8.0f, 110.0f, 8.0f), 60.0f, -20.0f);
     addScreenshot("hillside");
+    addCullingCheck(glm::vec3(8.0f, 110.0f, 8.0f));
+    addCullingCheck(glm::vec3(-70.3f, 75.5f, 40.7f)); // low, between the hills
     addAction("walk again", [this] {
         game.freeCameraMode = false;
         game.player.setPosition(playerStart);
@@ -110,6 +113,7 @@ void TestRunner::buildBenchScenario() {
     addCamera(glm::vec3(0.0f, 100.0f, 0.0f), 0.0f, -5.0f);
     addWait(1.0);
     addBenchmark("horizon", 3.0);
+    addAction("count faces", [this] { metrics["horizon_faces"] = static_cast<double>(game.world.getFacesDrawn()); });
     addScreenshot("horizon");
     addBenchmark("turning", 4.0, 90.0f);
     addCamera(glm::vec3(0.0f, 220.0f, 0.0f), 45.0f, -40.0f);
@@ -172,6 +176,47 @@ void TestRunner::addHoldInput(uint8_t heldInput, double seconds) {
         const bool isDone = secondsInStep() >= seconds && !isFirstFrameOfStep;
         input = isDone ? 0 : heldInput;
         return isDone;
+    }});
+}
+
+// Looks around and draws every view twice, with culling and without. Culling may only leave out what
+// cannot be seen, so both pictures have to be the same down to the last pixel.
+void TestRunner::addCullingCheck(glm::vec3 position) {
+    struct State {
+        int view = 0, attempts = 0;
+        bool isReference = false;
+        std::vector<uint8_t> reference;
+        uint64_t facesWithout = 0, facesWith = 0;
+    };
+    auto state = std::make_shared<State>();
+    steps.push_back({"compare culling", [this, position, state] {
+        constexpr int VIEWS = 40;
+        if (state->view == VIEWS) {
+            game.world.setCullingEnabled(true);
+            metrics["culling_kept_percent"] = 100.0 * state->facesWith / std::max<uint64_t>(1, state->facesWithout);
+            return true;
+        }
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(position);
+        game.freeCamera.setRotation(state->view * 47.0f, static_cast<float>(state->view * 29 % 178 - 89));
+        state->isReference = !state->isReference;
+        game.world.setCullingEnabled(!state->isReference);
+        onFrameDrawn = [this, state] {
+            std::vector<uint8_t> pixels = readPixels();
+            if (state->isReference) {
+                state->facesWithout += game.world.getFacesDrawn();
+                state->reference = std::move(pixels);
+                return;
+            }
+            state->facesWith += game.world.getFacesDrawn();
+            if (pixels == state->reference) {
+                state->view++;
+                state->attempts = 0;
+            } else if (++state->attempts == 5) { // a bot may have edited a block between the two pictures
+                fail("Culling changed the picture of view " + std::to_string(state->view));
+            }
+        };
+        return false;
     }});
 }
 
@@ -245,6 +290,7 @@ void TestRunner::endFrame() {
     glEndQuery(GL_TIME_ELAPSED);
     frameIndex++;
 
+    if (onFrameDrawn) std::exchange(onFrameDrawn, nullptr)();
     if (!pendingScreenshot.empty()) {
         writeScreenshot(pendingScreenshot);
         pendingScreenshot.clear();
@@ -281,10 +327,15 @@ void APIENTRY TestRunner::onOpenGLMessage(GLenum, GLenum type, GLuint, GLenum se
     std::cerr << "[test] OpenGL: " << message << std::endl;
 }
 
-void TestRunner::writeScreenshot(const std::string& name) {
+std::vector<uint8_t> TestRunner::readPixels() const {
     std::vector<uint8_t> pixels(static_cast<size_t>(options.width) * options.height * 3);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, options.width, options.height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    return pixels;
+}
+
+void TestRunner::writeScreenshot(const std::string& name) {
+    const std::vector<uint8_t> pixels = readPixels();
     // OpenGL stores the bottom row first, PNG the top row.
     stbi_flip_vertically_on_write(true);
     const std::string path = (options.outputDirectory / (name + ".png")).string();

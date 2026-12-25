@@ -199,7 +199,8 @@ int Game::run() {
         shaderWorld.setMat4("view", getActiveView());
         
         world.update(player.getPosition());
-        world.renderOpaque(player.getPosition());
+        world.beginFrame(player.getPosition(), projection, getActiveView());
+        world.renderOpaque();
         
         /*
         if (freeCameraMode || viewMode != ViewMode::FirstPerson){
@@ -217,7 +218,8 @@ int Game::run() {
         */
         
         shaderWorld.use();
-        world.renderTransparent(player.getPosition());
+        world.renderTransparent();
+        world.endFrame();
 
         if (physics && !freeCameraMode){
             player.updatePhysics(deltaTime);

@@ -193,6 +193,10 @@ add_executable(network_test tests/network_test.cpp ${SERVER_PARTS})
 target_include_directories(network_test PRIVATE server/include)
 target_link_libraries(network_test PRIVATE core_lib Threads::Threads)
 
-foreach(test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
+add_executable(frustum_test tests/frustum_test.cpp)
+target_include_directories(frustum_test PRIVATE client/include)
+target_link_libraries(frustum_test PRIVATE core_lib)
+
+foreach(test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()

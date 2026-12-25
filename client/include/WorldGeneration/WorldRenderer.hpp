@@ -5,6 +5,7 @@
 #include <WorldGeneration/ChunkMesher.hpp>
 #include <glad/glad.h>
 #include <glm/glm.hpp>
+#include <array>
 #include <vector>
 
 // Owns everything the terrain needs on the GPU and draws it.
@@ -13,6 +14,9 @@
 // shader reads the face and works out its corners. Each frame a list of draw commands is written, one
 // per visible section, and a single glMultiDrawElementsIndirect call draws them all. The shader finds
 // the position of a section in a second storage buffer, using the command's baseInstance.
+//
+// The CPU works ahead of the GPU by up to FRAMES frames. Memory that both can reach directly therefore
+// exists once per frame, and a fence tells when the GPU has finished with it.
 class WorldRenderer {
     public:
 
@@ -28,10 +32,15 @@ class WorldRenderer {
         // Copies a finished mesh to the GPU.
         void uploadMesh(Chunk& section, const SectionMesh& mesh);
 
-        // Opaque blocks first, then water from far to near. The two calls of a frame belong together:
-        // the first one picks the half of the command buffer that both of them use.
-        void renderOpaque(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center);
-        void renderTransparent(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center);
+        // Once per frame, in this order. The offsets are the columns in view, nearest first.
+        void beginFrame(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center,
+                        const glm::mat4& viewProjection, glm::vec3 cameraPosition);
+        void renderOpaque();
+        void renderTransparent();
+        void endFrame();
+
+        bool isCullingEnabled = true; // tests switch it off to compare
+        uint64_t getFacesDrawn() const { return facesDrawn; }
 
     private:
 
@@ -43,8 +52,9 @@ class WorldRenderer {
 
         void upload(FaceRange& range, const std::vector<Face>& faces);
         void growFaceBuffer();
-        void addCommand(const Chunk& section, const FaceRange& range);
-        void draw(int bufferSlot);
+        using Commands = std::vector<DrawElementsIndirectCommand>;
+        void addCommands(Commands& commands, const Chunk& section, const FaceRange& range, uint32_t visibleDirections);
+        void draw(size_t first, size_t count);
 
         GLuint textureArray = 0;
         GLuint vertexArray = 0; // has only the index buffer, no vertices
@@ -59,12 +69,21 @@ class WorldRenderer {
         glm::vec4* mappedPositions = nullptr;
         std::vector<int> freePositionSlots;
 
-        std::vector<DrawElementsIndirectCommand> commands; // kept between frames to reuse its memory
-        GLuint indirectCommandBuffer = 0;
-        DrawElementsIndirectCommand* mappedIndirectCommands = nullptr;
-        size_t indirectCommandBufferSize = 0;
-
-        // The CPU writes one half of the command buffer while the GPU may still read the other.
+        struct Frame {
+            GLsync fence = nullptr;
+            GLuint commandBuffer = 0;
+            DrawElementsIndirectCommand* mappedCommands = nullptr;
+            size_t commandCapacity = 0;
+            // Slots of columns removed during this frame. An earlier frame may still draw them, so they
+            // can only be used again when this frame is finished.
+            std::vector<int> retiredPositionSlots;
+        };
+        static constexpr int FRAMES = 3;
+        std::array<Frame, FRAMES> frames;
         int currentFrame = 0;
-        int currentBufferIndex = 0;
+
+        // Only for the frame being built. Members, so that their memory is reused.
+        std::vector<std::pair<const ChunkColumn*, uint32_t>> visibleColumns; // with a bit per visible section
+        Commands opaqueCommands, transparentCommands;
+        uint64_t facesDrawn = 0;
 };

@@ -16,7 +16,7 @@ struct SectionNeighbourhood {
 };
 
 struct SectionMesh {
-    std::vector<Face> opaque, transparent;
+    std::vector<Face> opaque, transparent; // sorted by direction
 };
 
 // Finds the visible faces of a section and how dark each of their corners is. Reads nothing but its argument, so it

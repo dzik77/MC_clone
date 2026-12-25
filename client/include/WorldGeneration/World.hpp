@@ -31,8 +31,11 @@ class World : public IWorldAccessor {
 
         // Once per frame: sorts the waiting work by distance and uploads finished meshes.
         void update(glm::vec3 playerPosition);
-        void renderOpaque(glm::vec3 playerPosition);
-        void renderTransparent(glm::vec3 playerPosition);
+        // Once per frame, in this order. The camera is not always where the player is.
+        void beginFrame(glm::vec3 playerPosition, const glm::mat4& projection, const glm::mat4& view);
+        void renderOpaque() { renderer.renderOpaque(); }
+        void renderTransparent() { renderer.renderTransparent(); }
+        void endFrame() { renderer.endFrame(); }
 #ifdef DEBUG
         void renderDebugWindow(glm::vec3 playerPosition);
 #endif
@@ -44,6 +47,8 @@ class World : public IWorldAccessor {
         // True when every column in view has arrived, is meshed and is on the GPU.
         bool isFullyLoaded(glm::vec3 playerPosition);
         size_t getGpuBufferBytes() const { return renderer.getGpuBufferBytes(); }
+        uint64_t getFacesDrawn() const { return renderer.getFacesDrawn(); }
+        void setCullingEnabled(bool isEnabled) { renderer.isCullingEnabled = isEnabled; }
 
     private:
 

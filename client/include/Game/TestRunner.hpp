@@ -59,6 +59,7 @@ class TestRunner {
         bool isWaitingForWorld = false;
         uint8_t input = 0;
         std::string pendingScreenshot;
+        std::function<void()> onFrameDrawn; // called once, before the picture is gone
         glm::vec3 playerStart{0.0f};
         glm::ivec3 targetBlock{0};
 
@@ -85,10 +86,12 @@ class TestRunner {
         void addHoldInput(uint8_t heldInput, double seconds);
         void addWait(double seconds);
         void addAction(const std::string& name, std::function<void()> action);
+        void addCullingCheck(glm::vec3 position);
         void addBenchmark(const std::string& name, double seconds, float degreesPerSecond = 0.0f);
 
         void buildSmokeScenario();
         void buildBenchScenario();
 
+        std::vector<uint8_t> readPixels() const;
         void writeScreenshot(const std::string& name);
 };

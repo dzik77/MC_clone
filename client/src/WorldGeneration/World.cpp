@@ -176,12 +176,9 @@ void World::uploadFinishedMeshes() {
     }
 }
 
-void World::renderOpaque(glm::vec3 playerPosition) {
-    renderer.renderOpaque(columns, viewOffsets, ChunkMath::columnOf(playerPosition));
-}
-
-void World::renderTransparent(glm::vec3 playerPosition) {
-    renderer.renderTransparent(columns, viewOffsets, ChunkMath::columnOf(playerPosition));
+void World::beginFrame(glm::vec3 playerPosition, const glm::mat4& projection, const glm::mat4& view) {
+    const glm::vec3 cameraPosition(glm::inverse(view)[3]);
+    renderer.beginFrame(columns, viewOffsets, ChunkMath::columnOf(playerPosition), projection * view, cameraPosition);
 }
 
 bool World::isFullyLoaded(glm::vec3 playerPosition) {
