@@ -26,6 +26,7 @@
 #include <Game/Settings.hpp>
 #include <Game/TestRunner.hpp>
 #include <Entities/ItemRenderer.hpp>
+#include <Engine/SceneRenderer.hpp>
 #include <UI/ItemIcons.hpp>
 #include <UI/Menus.hpp>
 #include <future>
@@ -100,9 +101,18 @@ class Game{
 
         // GameView.cpp
         void updateProjection();
-        float getBrightness() const;
+        SceneRenderer sceneRenderer;
+        SceneData scene;
+        SceneRenderer::RainMap rainMap;
+        double nextRainMap = 0.0;
+        float skyAround = 1.0f;     // how open the sky is around the camera, changes slowly
+        bool isTimeFrozen = false;  // tests compare pictures, then nothing may move by itself
+        double shownSeconds = 0.0;  // moves water and clouds
+        void updateScene(const glm::mat4& view, float seconds);
+        void updateRainMap(glm::vec3 camera);
+        glm::vec2 getLightAt(glm::vec3 position);
         void drawWorld(float seconds);
-        void drawHeldItem(float brightness);
+        void drawHeldItem();
         void drawOutline();
 
         // Main Player

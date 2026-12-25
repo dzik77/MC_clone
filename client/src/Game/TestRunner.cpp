@@ -45,6 +45,10 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildSurvivalScenario();
     } else if (options.testScenario == "look") {
         buildLookScenario();
+    } else if (options.testScenario == "light") {
+        buildLightScenario();
+    } else if (options.testScenario == "swim") {
+        buildSwimScenario();
     } else if (options.testScenario == "animals") {
         buildAnimalsScenario();
     } else if (options.testScenario == "monsters") {
@@ -132,6 +136,109 @@ void TestRunner::buildLookScenario() {
         addCamera(glm::vec3(0.0f, height, 0.0f), 45.0f + i * 90.0f, -8.0f);
         addScreenshot("look" + std::to_string(i));
     }
+}
+
+// A place under the ground with some room and no light at all, near the start
+std::optional<glm::ivec3> TestRunner::findCave() const {
+    const IWorldAccessor& blocks = game.world;
+    const glm::ivec3 start = glm::floor(playerStart);
+    for (int radius = 0; radius < 100; radius += 4) {
+        for (int x = -radius; x <= radius; x += 4) for (int z = -radius; z <= radius; z += 4) {
+            if (std::max(std::abs(x), std::abs(z)) != radius) continue;
+            for (int y = 40; y < start.y - 25; y += 3) {
+                const glm::ivec3 place(start.x + x, y, start.z + z);
+                bool isFree = isSolid(blocks.getBlockAt(place - glm::ivec3(0, 1, 0)));
+                for (int dx = -2; dx <= 2 && isFree; dx++) for (int dz = -2; dz <= 2 && isFree; dz++) for (int dy = 0; dy < 4; dy++) {
+                    isFree = isFree && blocks.getBlockAt(place + glm::ivec3(dx, dy, dz)) == Block::AIR;
+                }
+                if (isFree && game.world.getLightAt(place) == 0) return place;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+// A cave is dark, a torch lights it, and without the torch it is exactly as dark as before.
+void TestRunner::buildLightScenario() {
+    addWaitUntilLoaded();
+    auto cave = std::make_shared<glm::ivec3>(0);
+    struct Pictures { std::vector<uint8_t> dark, lit, after; };
+    auto pictures = std::make_shared<Pictures>();
+    const auto addPicture = [this, pictures](std::vector<uint8_t> Pictures::* picture) {
+        addAction("read", [this, pictures, picture] { onFrameDrawn = [this, pictures, picture] { (*pictures).*picture = readPixels(); }; });
+        addWait(0.1);
+    };
+    const auto setTorch = [this, cave](Block block) {
+        addAction("torch", [this, cave, block] { static_cast<IWorldAccessor&>(game.world).updateBlock(*cave + glm::ivec3(1, 0, 1), block); });
+        addWait(0.5);
+    };
+    addAction("find a cave", [this, cave] {
+        const auto found = findCave();
+        if (!found) return fail("There is no cave near the start");
+        *cave = *found;
+        game.isTimeFrozen = true;
+        game.showsHud = false;
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(glm::vec3(*cave) + glm::vec3(-1.5f, 2.2f, -1.5f));
+        game.freeCamera.setRotation(45.0f, -25.0f);
+    });
+    addWaitUntilLoaded();
+    addScreenshot("dark");
+    addPicture(&Pictures::dark);
+    addAction("count faces", [this] { metrics["faces_drawn_in_cave"] = static_cast<double>(game.world.getFacesDrawn()); });
+    setTorch(Block::TORCH);
+    addScreenshot("torch");
+    addPicture(&Pictures::lit);
+    setTorch(Block::AIR);
+    addPicture(&Pictures::after);
+    addAction("compare", [this, pictures] {
+        const auto brightness = [](const std::vector<uint8_t>& pixels) {
+            double sum = 0;
+            for (uint8_t value : pixels) sum += value;
+            return sum / static_cast<double>(std::max<size_t>(1, pixels.size()));
+        };
+        metrics["cave_dark"] = brightness(pictures->dark);
+        metrics["cave_lit"] = brightness(pictures->lit);
+        if (metrics["cave_dark"] > 15.0) fail("The cave is not dark");
+        if (metrics["cave_lit"] < metrics["cave_dark"] + 15.0) fail("The torch gives no light");
+        if (pictures->dark != pictures->after) fail("The light of the torch stays after it is gone");
+    });
+    // Every part of the cave has to be found by the search for visible sections as well.
+    addAction("where the cave is", [this, cave] { cavePosition = glm::vec3(*cave) + glm::vec3(0.5f, 1.5f, 0.5f); });
+    addCullingCheck(glm::vec3(0.0f), true);
+    addAction("time goes on", [this] { game.isTimeFrozen = false; });
+}
+
+// Needs a start in the water. Sinks slowly, comes up again, stays on top and swims without corrections.
+void TestRunner::buildSwimScenario() {
+    addWaitUntilLoaded();
+    addAction("look", [this] {
+        game.player.setRotation(0.0f, -15.0f);
+        correctionsBefore = game.networking.getCorrectionCount();
+    });
+    const auto addCheck = [this](const std::string& name, bool isUnder) {
+        addAction(name, [this, name, isUnder] {
+            const Block block = static_cast<const IWorldAccessor&>(game.world).getBlockAt(glm::floor(game.player.getEyePosition()));
+            metrics[name] = game.player.getPosition().y;
+            if ((block == Block::WATER) != isUnder) fail(name + ": the eyes are in the wrong place at " + std::to_string(game.player.getEyePosition().y));
+        });
+    };
+    addHoldInput(PlayerInput::DOWN, 2.0);
+    addCheck("under water", true);
+    addScreenshot("under_water");
+    addAction("look up", [this] { game.player.setRotation(0.0f, 60.0f); });
+    addScreenshot("surface_from_below");
+    addAction("look", [this] { game.player.setRotation(0.0f, -15.0f); });
+    addHoldInput(PlayerInput::JUMP, 5.0);
+    addCheck("on top", false);
+    addScreenshot("on_top");
+    addAction("before", [this] { targetBlock = glm::ivec3(glm::floor(game.player.getPosition())); });
+    addHoldInput(PlayerInput::JUMP | PlayerInput::FORWARD, 2.0);
+    addAction("distance", [this] {
+        metrics["swim_distance"] = glm::length(glm::vec2(game.player.getPosition().x - targetBlock.x, game.player.getPosition().z - targetBlock.z));
+        if (metrics["swim_distance"] < 3.0) fail("The player does not swim forward");
+        expectNoCorrections();
+    });
 }
 
 void TestRunner::buildBenchScenario() {
@@ -697,7 +804,7 @@ void TestRunner::addHoldInput(uint8_t heldInput, double seconds) {
 
 // Looks around and draws every view twice, with culling and without. Culling may only leave out what
 // cannot be seen, so both pictures have to be the same down to the last pixel.
-void TestRunner::addCullingCheck(glm::vec3 position) {
+void TestRunner::addCullingCheck(glm::vec3 position, bool isInCave) {
     struct State {
         int view = 0, attempts = 0;
         bool isReference = false;
@@ -705,16 +812,17 @@ void TestRunner::addCullingCheck(glm::vec3 position) {
         uint64_t facesWithout = 0, facesWith = 0;
     };
     auto state = std::make_shared<State>();
-    steps.push_back({"compare culling", [this, position, state] {
+    steps.push_back({"compare culling", [this, position, isInCave, state] {
         constexpr int VIEWS = 40;
         game.showsEntities = state->view == VIEWS; // other players do not stand still between two pictures
+        game.isTimeFrozen = state->view != VIEWS;
         if (state->view == VIEWS) {
             game.world.setCullingEnabled(true);
             metrics["culling_kept_percent"] = 100.0 * state->facesWith / std::max<uint64_t>(1, state->facesWithout);
             return true;
         }
         game.freeCameraMode = true;
-        game.freeCamera.setPosition(aboveGround(position));
+        game.freeCamera.setPosition(isInCave ? cavePosition : aboveGround(position));
         game.freeCamera.setRotation(state->view * 47.0f, static_cast<float>(state->view * 29 % 178 - 89));
         state->isReference = !state->isReference;
         game.world.setCullingEnabled(!state->isReference);
@@ -870,6 +978,7 @@ int TestRunner::finish() {
     metrics["opengl_errors"] = openGLErrors;
     metrics["rss_mib"] = ProcessStats::residentMiB();
     metrics["rss_peak_mib"] = ProcessStats::peakResidentMiB();
+    metrics["visibility_search_ms_max"] = game.world.getLongestSearch();
     metrics["gpu_buffers_mib"] = game.world.getGpuBufferBytes() / 1048576.0;
 
     std::ofstream file(options.outputDirectory / "metrics.json");

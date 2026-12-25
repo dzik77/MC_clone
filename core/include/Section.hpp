@@ -37,6 +37,7 @@ class Section {
         void copyTo(Blocks& blocks) const;
 
         bool isUniform() const { return bitsPerBlock == 0; }
+        bool hasLamps() const { return containsLamps; } // any block that shines
         size_t getMemoryBytes() const { return sizeof(Section) + palette.capacity() + data.capacity(); }
 
     private:
@@ -48,6 +49,7 @@ class Section {
         }
 
         uint8_t bitsPerBlock = 0;   // 0, 4 or 8
+        bool containsLamps = false;
         std::vector<Block> palette; // empty with 8 bits
         std::vector<uint8_t> data;
 };

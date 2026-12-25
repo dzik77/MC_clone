@@ -36,3 +36,6 @@ Times are in milliseconds, lower is better.
 | 4.7 Menus, inventory, creatures | RTX 5060 | 0.35 | 0.38 | 0.33 | 0.40 | 0.18 | 1.2 | 147 | 35 | 0.00 / 0.37 | 41 | 3832 |
 | 4.7 Menus, inventory, creatures | integrated GPU | 1.34 | 1.38 | 1.27 | 1.60 | 0.25 | 1.2 | 123 | 35 | 0.00 / 0.41 | 41 | 3832 |
 | 4.7 Menus, inventory, creatures | server, 16 bots | | | | | | | | | 0.11 / 0.77 | 48 | 3809 |
+| 5.8 New world, light, weather | RTX 5060 | 0.62 | 0.65 | 0.59 | 0.77 | 0.26 | 1.2 | 340 | 133 | 0.00 / 1.33 | 144 | 5446 |
+| 5.8 New world, light, weather | integrated GPU | 4.73 | 4.85 | 4.58 | 7.55 | 1.51 | 1.2 | 218 | 133 | 0.00 / 0.59 | 143 | 5446 |
+| 5.8 New world, light, weather | server, 16 bots | | | | | | | | | 0.14 / 0.79 | 159 | 5435 |

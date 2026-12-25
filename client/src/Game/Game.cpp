@@ -106,9 +106,11 @@ Game::Game(const LaunchOptions& options) : options(options) {
     std::cout << "Loading shaders..." << std::endl;
     shaderWorld.initialize(vertexWorldShaderPath, fragmentWorldShaderPath);
     entityRenderer.initialize();
+    sceneRenderer.initialize();
     shaderWorld.use();
     shaderWorld.setInt("textureArray", 0);
     shaderWorld.setInt("tintMap", 1);
+    shaderWorld.setInt("waterLayer", static_cast<int>(Texture::water));
     setTintLayers(shaderWorld);
     std::cout << "Shaders loaded." << std::endl;
 
@@ -150,6 +152,7 @@ Game::~Game(){
     testRunner.reset();
     // Everything that owns OpenGL objects has to go before the window takes the context with it.
     entityRenderer.clean();
+    sceneRenderer.clean();
     itemRenderer.clean();
     icons.clean();
     world.clean();
@@ -273,7 +276,9 @@ uint8_t Game::readInput() const {
 // Everything that happens 60 times per second, however fast the screen is redrawn.
 void Game::tick() {
 
-    playerState.worldTime += 1.0;
+    if (!isTimeFrozen) playerState.worldTime += 1.0;
+    // Clouds gather and leave within half a minute.
+    if (playerState.shownRain >= 0.0f) playerState.shownRain += std::clamp(playerState.rain - playerState.shownRain, -0.0006f, 0.0006f);
     if (!playerState.isAlive()) return player.standStill(); // the server ignores the dead
     const uint8_t input = readInput();
     // Without the ground below, the player would fall through the world while it loads.

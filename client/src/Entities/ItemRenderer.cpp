@@ -1,5 +1,6 @@
 #include <Entities/ItemRenderer.hpp>
 #include <Engine/Tints.hpp>
+#include <algorithm>
 
 void ItemRenderer::initialize(GLuint textureArray) {
     this->textureArray = textureArray;
@@ -12,17 +13,17 @@ void ItemRenderer::clean() {
     glDeleteVertexArrays(1, &vertexArray);
 }
 
-void ItemRenderer::begin(const glm::mat4& viewProjection, float brightness) {
+void ItemRenderer::begin(const glm::mat4& viewProjection, bool isInHand) {
     shader.use();
     setTints(shader);
     shader.setInt("textureArray", 0);
-    shader.setFloat("brightness", brightness);
-    shader.setMat4("viewProjection", viewProjection);
+    shader.setBool("isInHand", isInHand);
+    shader.setMat4("camera", viewProjection);
     glBindTextureUnit(0, textureArray);
     glBindVertexArray(vertexArray);
 }
 
-void ItemRenderer::draw(Item item, const glm::mat4& model) const {
+void ItemRenderer::draw(Item item, const glm::mat4& model, glm::vec2 light) const {
     const bool flat = isFlat(item);
     glm::ivec3 layers(static_cast<int>(infoOf(item).texture));
     if (!flat) {
@@ -30,6 +31,9 @@ void ItemRenderer::draw(Item item, const glm::mat4& model) const {
         layers = {static_cast<int>(block.side), static_cast<int>(block.top), static_cast<int>(block.bottom)};
     }
     shader.setMat4("model", model);
+    // A torch or lamp is as bright as itself wherever it is.
+    if (isBlockItem(item)) light.y = std::max(light.y, infoOf(blockOf(item)).light / 15.0f);
+    shader.setVec2("light", light);
     shader.setIVec3("layers", layers);
     shader.setBool("isFlat", flat);
     glDrawArrays(GL_TRIANGLES, 0, flat ? 12 : 36);

@@ -10,6 +10,8 @@ struct PlayerState {
     GameMode mode = GameMode::SURVIVAL;
     int health = 20;
     double worldTime = DayTime::DAY_LENGTH / 4.0; // runs on by itself between the messages
+    float rain = 0.0f;                            // 0 to 1, as the server says
+    float shownRain = -1.0f;                      // follows slowly; negative before the first message
     bool wasTeleported = false;                   // since the last frame
     bool hasInventory = false;                    // the first message also chooses the slot
 

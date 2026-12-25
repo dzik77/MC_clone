@@ -23,6 +23,7 @@ int main(int argc, char** argv){
         options.canChangeMode = commandLine.getInt("--change-mode", 1) != 0;
         options.hasCreatures = commandLine.getInt("--creatures", 1) != 0;
         options.fixedTime = commandLine.getInt("--time", -1);
+        options.fixedRain = std::min(100, commandLine.getInt("--weather", -1));
         options.bindAddress = commandLine.getString("--bind", "");
         const int nowhere = std::numeric_limits<int>::min();
         const glm::ivec2 spawn(commandLine.getInt("--spawn-x", nowhere), commandLine.getInt("--spawn-z", nowhere));

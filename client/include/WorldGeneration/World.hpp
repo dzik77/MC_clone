@@ -46,6 +46,11 @@ class World : public IWorldAccessor {
         struct LocalClimate { float temperature = 0.5f, humidity = 0.5f; Biome biome = Biome::PLAINS; };
         LocalClimate getClimateAt(glm::vec3 position) const;
 
+        // Sky light in the upper four bits, lamps in the lower four. For everything that is not a block.
+        uint8_t getLightAt(glm::vec3 position);
+        // The lowest height that rain and sun reach directly
+        int getSkyHeight(int x, int z) const;
+
         bool hasColumn(glm::ivec2 position) const { return columns.contains(position); }
         // True when every column in view has arrived, is meshed and is on the GPU.
         bool isFullyLoaded(glm::vec3 playerPosition);
@@ -54,6 +59,7 @@ class World : public IWorldAccessor {
         // Forgets everything, before entering another world.
         void clear();
         uint64_t getFacesDrawn() const { return renderer.getFacesDrawn(); }
+        double getLongestSearch() const { return renderer.getLongestSearch(); }
         void setCullingEnabled(bool isEnabled) { renderer.isCullingEnabled = isEnabled; }
 
     private:
@@ -78,7 +84,9 @@ class World : public IWorldAccessor {
         WorldRenderer renderer; // declared before the columns: they give their GPU memory back when destroyed
         ColumnMap columns;
         int nextTimestamp = 1; // grows with every mesh job, so that old results can be told from new ones
+        void forgetLight(glm::ivec2 column); // after a change there
         bool hasUnloaded = false;
+        std::vector<std::pair<glm::ivec3, std::unique_ptr<SectionLight>>> lightCache; // the sections asked for last
 
         std::mutex finishedMutex; // protects finished
         std::deque<MeshResult> finished;

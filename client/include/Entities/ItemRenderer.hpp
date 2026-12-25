@@ -12,9 +12,10 @@ class ItemRenderer {
         void initialize(GLuint textureArray);
         void clean();
 
-        void begin(const glm::mat4& viewProjection, float brightness);
-        // Fills the cube from (0, 0, 0) to (1, 1, 1) of the model space.
-        void draw(Item item, const glm::mat4& model) const;
+        // In the hand of this player there is no fog in between.
+        void begin(const glm::mat4& viewProjection, bool isInHand);
+        // Fills the cube from (0, 0, 0) to (1, 1, 1) of the model space. The light is that of EntityPose.
+        void draw(Item item, const glm::mat4& model, glm::vec2 light) const;
 
         void drawOutline(glm::vec3 block, float progress, const glm::mat4& viewProjection) const;
 

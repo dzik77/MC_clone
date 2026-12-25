@@ -5,6 +5,7 @@
 #include <ankerl/unordered_dense.h>
 #include <glm/glm.hpp>
 #include <hash.hpp>
+#include <WorldGeneration/ChunkMesher.hpp>
 #include <WorldGeneration/Face.hpp>
 #include <array>
 #include <memory>
@@ -45,6 +46,15 @@ struct ChunkColumn {
     const glm::ivec2 position;
     ColumnBlocks blocks;
     ColumnClimate climate;
+    std::shared_ptr<const SkyHeights> skyHeights;
+    uint32_t reachable = ~0u; // a bit for each section that can be seen from the camera through air
+    // The exits of all sections, turned around for a fast search: passages[in][out] has a bit for each
+    // section that one can look through from side `in` to side `out`.
+    std::array<std::array<uint32_t, 6>, 6> passages = [] {
+        std::array<std::array<uint32_t, 6>, 6> open;
+        for (auto& sides : open) sides.fill(~0u);
+        return open;
+    }();
     Chunk chunks[WorldConfig::CHUNK_COLUMN_HEIGHT];
     bool isMeshRequested = false; // a worker has or had the job for all of its sections
 };

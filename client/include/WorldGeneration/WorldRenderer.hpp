@@ -32,7 +32,13 @@ class WorldRenderer {
         void setClimate(glm::ivec2 column, const ColumnClimate& climate);
 
         // Copies a finished mesh to the GPU.
-        void uploadMesh(Chunk& section, const SectionMesh& mesh);
+        void uploadMesh(ChunkColumn& column, int height, const SectionMesh& mesh);
+
+        // Finds out which sections can be seen at all from where the camera is, whatever way it looks. Works
+        // only when the camera has entered another section or a mesh has changed.
+        void findReachable(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center, glm::vec3 camera, bool isInsideRock);
+
+        double getLongestSearch() const { return longestSearch; } // in milliseconds, for tests
 
         // Once per frame, in this order. The offsets are the columns in view, nearest first.
         void beginFrame(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center,
@@ -46,7 +52,7 @@ class WorldRenderer {
 
     private:
 
-        static constexpr int MAX_SECTIONS = 150000;
+        static constexpr int MAX_SECTIONS = 200000;
         static constexpr size_t INITIAL_FACES = 1 << 20; // 8 MiB, doubles whenever it is full
         // The numbers of four corners per face have to fit into 16 bits. No section comes close: a
         // checkerboard of blocks, the worst case, has 12288 faces.
@@ -88,6 +94,14 @@ class WorldRenderer {
         static constexpr int FRAMES = 3;
         std::array<Frame, FRAMES> frames;
         int currentFrame = 0;
+
+        // For findReachable
+        glm::ivec4 lastSearch{INT32_MAX}; // section of the camera, and whether it is inside rock
+        glm::ivec2 lastSearchCenter{INT32_MAX};
+        bool haveExitsChanged = true;
+        double longestSearch = 0.0;
+        std::vector<ChunkColumn*> searchGrid;
+        std::vector<std::array<uint32_t, 6>> searchEntered;
 
         // Only for the frame being built. Members, so that their memory is reused.
         std::vector<std::pair<const ChunkColumn*, uint32_t>> visibleColumns; // with a bit per visible section

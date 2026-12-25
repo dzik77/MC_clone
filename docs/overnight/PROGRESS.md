@@ -56,9 +56,9 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 5.6 Ores
 - [x] 5.9 Plants
 - [x] 5.10 Maps and slices (`world_map`)
-- [ ] 5.7 Light
-- [ ] 5.4 Water: animated, under water, swimming (rivers, lakes and oceans are done)
-- [ ] 5.8 Day, night, fog, weather
+- [x] 5.7 Light
+- [x] 5.4 Water: animated, under water, swimming (rivers, lakes and oceans are done)
+- [x] 5.8 Day, night, fog, weather
 
 ## Parked
 

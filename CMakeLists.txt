@@ -174,7 +174,7 @@ target_link_libraries(physics_test PRIVATE core_lib)
 add_executable(allocator_test tests/allocator_test.cpp client/src/Engine/RangeAllocator.cpp)
 target_include_directories(allocator_test PRIVATE client/include)
 
-add_executable(mesher_test tests/mesher_test.cpp client/src/WorldGeneration/ChunkMesher.cpp)
+add_executable(mesher_test tests/mesher_test.cpp client/src/WorldGeneration/ChunkMesher.cpp client/src/WorldGeneration/SectionLight.cpp)
 target_include_directories(mesher_test PRIVATE client/include)
 target_link_libraries(mesher_test PRIVATE core_lib)
 

@@ -11,7 +11,7 @@ class EntityRenderer {
 
         void initialize();
         void clean();
-        void draw(const std::vector<EntityPose>& poses, const glm::mat4& projection, const glm::mat4& view, float brightness) const;
+        void draw(const std::vector<EntityPose>& poses) const;
         // Where a player holds an item: maps the cube from 0 to 1 into the right hand.
         static glm::mat4 getHandTransform(const EntityPose& pose, bool isFlat);
 

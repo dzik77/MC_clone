@@ -17,6 +17,7 @@ struct EntityPose {
     float walkAmount = 0.0f;  // 0 standing, 1 walking
     Item heldItem = Item::NONE; // or the item itself, when it lies on the ground
     bool isHurt = false;
+    glm::vec2 light{1.0f, 0.0f}; // where it stands, from the sky and from lamps, 0 to 1
 };
 
 // Moves the body behind the head and swings the limbs. Shared by the other players and your own

@@ -98,14 +98,68 @@ namespace {
         return side1 + side2 + isOpaque(blocks[index + steps.diagonal]);
     }
 
+    // Light at a corner: the average of the places around it in front of the face. Opaque ones do not count.
+    uint32_t cornerLight(const PaddedBlocks& blocks, const SectionLight& light, int front, int index, const CornerSteps& steps) {
+        const bool side1 = !isOpaque(blocks[index + steps.side1]), side2 = !isOpaque(blocks[index + steps.side2]);
+        const bool diagonal = (side1 || side2) && !isOpaque(blocks[index + steps.diagonal]);
+        uint32_t sky = light[front] >> 4, lamps = light[front] & 15, count = 1;
+        const auto add = [&](int place) {
+            sky += light[place] >> 4;
+            lamps += light[place] & 15;
+            count++;
+        };
+        if (side1) add(index + steps.side1);
+        if (side2) add(index + steps.side2);
+        if (diagonal) add(index + steps.diagonal);
+        return (sky + count / 2) / count << 4 | (lamps + count / 2) / count;
+    }
+
+    // Walks through every group of connected see-through blocks and notes which sides it touches.
+    SectionExits findExits(const Section& section) {
+        if (section.isUniform()) return isOpaque(section.get(0, 0, 0)) ? SectionExits{} : OPEN_SECTION;
+        Section::Blocks blocks;
+        section.copyTo(blocks);
+        std::array<bool, Section::VOLUME> isDone;
+        for (int i = 0; i < Section::VOLUME; i++) isDone[i] = isOpaque(blocks[i]);
+        std::array<uint16_t, Section::VOLUME> stack;
+        SectionExits exits{};
+        for (int start = 0; start < Section::VOLUME; start++) {
+            if (isDone[start]) continue;
+            uint8_t sides = 0;
+            int size = 0;
+            stack[size++] = static_cast<uint16_t>(start);
+            isDone[start] = true;
+            while (size > 0) {
+                const int place = stack[--size];
+                const int position[3] = {place & 15, place >> 8, place >> 4 & 15}; // x, y, z
+                constexpr int STEPS[3] = {1, 256, 16};
+                constexpr Direction LOWER[3] = {Direction::LEFT, Direction::DOWN, Direction::BACKWARD}, UPPER[3] = {Direction::RIGHT, Direction::UP, Direction::FORWARD};
+                for (int axis = 0; axis < 3; axis++) {
+                    for (int way : {-1, 1}) {
+                        if (position[axis] == (way < 0 ? 0 : Section::SIZE - 1)) {
+                            sides |= static_cast<uint8_t>(1 << static_cast<int>(way < 0 ? LOWER[axis] : UPPER[axis]));
+                            continue;
+                        }
+                        const int next = place + way * STEPS[axis];
+                        if (isDone[next]) continue;
+                        isDone[next] = true;
+                        stack[size++] = static_cast<uint16_t>(next);
+                    }
+                }
+            }
+            for (int side = 0; side < 6; side++) if (sides >> side & 1) exits[side] |= sides;
+        }
+        return exits;
+    }
+
     // Plants: two crossed pictures. Each can be seen from both sides, but the graphics card leaves out
     // faces seen from behind, so there are two faces for each picture.
-    void addPlants(const PaddedBlocks& blocks, std::vector<Face>& faces) {
+    void addPlants(const PaddedBlocks& blocks, const SectionLight& light, std::vector<Face>& faces) {
         for (int direction : {FIRST_CROSS_DIRECTION, FIRST_CROSS_DIRECTION + 1}) {
             for (int y = 0; y < Section::SIZE; y++) for (int z = 0; z < Section::SIZE; z++) for (int x = 0; x < Section::SIZE; x++) {
                 const BlockInfo& info = infoOf(blocks[PaddedBlocks::index(x, y, z)]);
                 if (info.shape != BlockShape::CROSS) continue;
-                Face face = packFace(x, y, z, static_cast<Direction>(direction), 0, static_cast<uint32_t>(info.side), FULL_SKY_LIGHT);
+                Face face = packFace(x, y, z, static_cast<Direction>(direction), 0, static_cast<uint32_t>(info.side), (light[PaddedBlocks::index(x, y, z)] | info.light) * 0x01010101u);
                 faces.push_back(face);
                 face.shape |= FACE_FROM_BEHIND;
                 faces.push_back(face);
@@ -118,8 +172,10 @@ namespace {
 SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
 
     SectionMesh mesh;
+    mesh.exits = findExits(*neighbourhood.at(0, 0, 0));
     if (hasNoFaces(neighbourhood)) return mesh;
     const PaddedBlocks blocks(neighbourhood);
+    const SectionLight light(neighbourhood);
 
     for (int direction = 0; direction < 6; direction++) {
         const FaceSteps& steps = FACE_STEPS[direction];
@@ -136,17 +192,38 @@ SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
                     if (isOpaque(inFront) || (inFront == block && !isOpaque(block))) continue;
                     if (infoOf(block).shape == BlockShape::CROSS) continue; // added at the end
 
-                    uint32_t occlusion = 0;
-                    for (int corner = 0; corner < 4; corner++) occlusion |= cornerOcclusion(blocks, index, steps.corners[corner]) << (corner * 2);
+                    uint32_t occlusion = 0, corners = 0;
+                    for (int corner = 0; corner < 4; corner++) {
+                        occlusion |= cornerOcclusion(blocks, index, steps.corners[corner]) << (corner * 2);
+                        corners |= cornerLight(blocks, light, index + steps.normal, index, steps.corners[corner]) << (corner * 8);
+                    }
+                    if (infoOf(block).light > 0) corners |= 0x0F0F0F0F; // shines itself
                     const Direction side = static_cast<Direction>(direction);
-                    (block == Block::WATER ? mesh.transparent : mesh.opaque)
-                        .push_back(packFace(x, y, z, side, occlusion, static_cast<uint32_t>(textureOf(block, side)), FULL_SKY_LIGHT));
+                    if (block != Block::WATER) {
+                        mesh.opaque.push_back(packFace(x, y, z, side, occlusion, static_cast<uint32_t>(textureOf(block, side)), corners));
+                        continue;
+                    }
+                    mesh.transparent.push_back(packFace(x, y, z, side, 0, static_cast<uint32_t>(Texture::water), corners));
 
                 }
             }
         }
     }
-    addPlants(blocks, mesh.opaque);
+    addPlants(blocks, light, mesh.opaque);
+
+    // The surface of water can be seen from below as well: as the bottom of the air on top of it. Those
+    // faces point down, the last direction water has.
+    const size_t surfaces = mesh.transparent.size();
+    for (size_t i = 0; i < surfaces; i++) {
+        const uint32_t shape = mesh.transparent[i].shape;
+        const uint32_t y = shape >> 4 & 15;
+        if ((shape >> 12 & 7) != static_cast<uint32_t>(Direction::UP)) continue;
+        if (y == 15) continue; // would belong to the section above. The sea does not end there, see SEA_LEVEL.
+        mesh.transparent.push_back(packFace(shape & 15, y + 1, shape >> 8 & 15, Direction::DOWN, 0, static_cast<uint32_t>(Texture::water), FULL_SKY_LIGHT));
+        const Face& above = mesh.transparent[i];
+        const auto corner = [&](int number) { return above.light >> (number * 8) & 0xFF; }; // the corners go round the other way
+        mesh.transparent.back().light = corner(3) | corner(2) << 8 | corner(1) << 16 | corner(0) << 24;
+    }
     return mesh;
 
 }

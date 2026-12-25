@@ -188,11 +188,9 @@ glm::mat4 EntityRenderer::getHandTransform(const EntityPose& pose, bool isFlat) 
     return glm::translate(glm::scale(hand, glm::vec3(0.8f)), glm::vec3(-0.15f, -0.2f, -0.5f));
 }
 
-void EntityRenderer::draw(const std::vector<EntityPose>& poses, const glm::mat4& projection, const glm::mat4& view, float brightness) const {
+void EntityRenderer::draw(const std::vector<EntityPose>& poses) const {
     if (poses.empty()) return;
     shader.use();
-    shader.setMat4("projection", projection);
-    shader.setMat4("view", view);
     shader.setInt("skin", 0);
     glBindVertexArray(vertexArray);
     for (const EntityPose& pose : poses) {
@@ -200,7 +198,8 @@ void EntityRenderer::draw(const std::vector<EntityPose>& poses, const glm::mat4&
         const Model& model = pose.type == EntityType::GRAZER ? grazer : pose.type == EntityType::GHOUL ? ghoul : humanoid;
         glBindTextureUnit(0, model.skin);
         shader.setMat4("model", getBodyTransform(pose));
-        shader.setVec3("tint", (pose.isHurt ? glm::vec3(1.0f, 0.45f, 0.45f) : glm::vec3(1.0f)) * brightness);
+        shader.setVec3("tint", pose.isHurt ? glm::vec3(1.0f, 0.45f, 0.45f) : glm::vec3(1.0f));
+        shader.setVec2("light", pose.light);
         const auto parts = poseParts(pose);
         glUniformMatrix4fv(glGetUniformLocation(shader.getID(), "partTransforms"), PART_COUNT, GL_FALSE, glm::value_ptr(parts[0]));
         glDrawElements(GL_TRIANGLES, model.indexCount, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(model.firstIndex * sizeof(uint16_t)));

@@ -46,6 +46,9 @@ tools/play_test.py menus --out test-output/menus > "$logs/menus.log" 2>&1 & menu
 tools/play_test.py survival --server-args "--mode survival" --out test-output/survival > "$logs/survival.log" 2>&1 & survival=$!
 tools/play_test.py animals --server-args "--mode survival --creatures 1" --out test-output/animals > "$logs/animals.log" 2>&1 & animals=$!
 tools/play_test.py monsters --server-args "--mode survival --creatures 1 --time 54000" --out test-output/monsters > "$logs/monsters.log" 2>&1 & monsters=$!
+tools/play_test.py light --out test-output/light > "$logs/light.log" 2>&1 & light=$!
+tools/play_test.py swim --server-args "--spawn-x -64 --spawn-z -64" --out test-output/swim > "$logs/swim.log" 2>&1 & swim=$!
+tools/play_test.py look --server-args "--spawn-x 320 --spawn-z 592 --weather 100 --time 35300" --out test-output/weather > "$logs/weather.log" 2>&1 & weather=$!
 if $with_asan; then
     (nice bash -c "$(declare -f build); build build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined" \
         && ctest --test-dir build-asan -j 8 --output-on-failure \
@@ -61,6 +64,9 @@ wait $menus; report "menus" $? "$logs/menus.log"
 wait $survival; report "survival" $? "$logs/survival.log"
 wait $animals; report "animals" $? "$logs/animals.log"
 wait $monsters; report "monsters" $? "$logs/monsters.log"
+wait $light; report "light in a cave" $? "$logs/light.log"
+wait $swim; report "swimming" $? "$logs/swim.log"
+wait $weather; report "snow at sunset" $? "$logs/weather.log"
 if $with_asan; then wait $asan; report "sanitizers" $? "$logs/asan.log"; fi
 [ -z "$compare" ] || tools/compare_images.py "$compare" test-output/smoke-nvidia
 exit $failures

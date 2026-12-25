@@ -8,6 +8,7 @@ struct Settings {
     bool hasVsync = true;
     int fpsLimit = 0;               // 0 means none
     float uiScale = 1.0f;
+    float brightness = 0.3f;        // of the darkest places, 0 to 1
 
     void load(const std::filesystem::path& file);
     void save(const std::filesystem::path& file) const;

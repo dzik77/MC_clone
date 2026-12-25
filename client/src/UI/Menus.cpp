@@ -216,6 +216,7 @@ void Menus::drawSettings() {
         ImGui::PushItemWidth(230 * scale());
         bool hasChanged = ImGui::SliderFloat("Field of view", &settings.fieldOfView, 50.0f, 110.0f, "%.0f");
         hasChanged |= ImGui::SliderFloat("Mouse speed", &settings.mouseSensitivity, 0.02f, 0.5f, "%.2f");
+        ImGui::SliderFloat("Brightness", &settings.brightness, 0.0f, 1.0f, "%.2f");
         hasChanged |= ImGui::SliderInt("Most FPS", &settings.fpsLimit, 0, 500, settings.fpsLimit == 0 ? "no limit" : "%d");
         hasChanged |= ImGui::Checkbox("Vertical sync", &settings.hasVsync);
         ImGui::SliderFloat("Size of menus", &settings.uiScale, 0.7f, 2.0f, "%.1f");
@@ -314,13 +315,16 @@ void Menus::drawDebugInfo(double fps) {
     const glm::vec3 position = game.player.getPosition();
     const glm::ivec3 block = glm::floor(position);
     const double hour = std::fmod(DayTime::partOfDay(game.playerState.worldTime) * 24.0 + 6.0, 24.0);
-    char lines[7][128];
+    char lines[8][128];
     snprintf(lines[0], 128, "%.0f FPS, %.2f ms", fps, fps > 0 ? 1000.0 / fps : 0.0);
     snprintf(lines[1], 128, "Position %.2f / %.2f / %.2f", position.x, position.y, position.z);
     snprintf(lines[2], 128, "Block %d %d %d in column %d %d", block.x, block.y, block.z, ChunkMath::columnOf(block).x, ChunkMath::columnOf(block).y);
     snprintf(lines[3], 128, "Looking %.1f / %.1f", std::remainder(game.player.getYaw(), 360.0f), game.player.getPitch());
     snprintf(lines[4], 128, "Faces drawn %llu, columns %zu", static_cast<unsigned long long>(game.world.getFacesDrawn()), game.world.getColumnCount());
     snprintf(lines[5], 128, "Time %02d:%02d, creatures and players near %zu", static_cast<int>(hour), static_cast<int>(hour * 60) % 60, game.entities.getPoses().size());
+    const World::LocalClimate climate = game.world.getClimateAt(position);
+    const uint8_t light = game.world.getLightAt(game.player.getEyePosition());
+    snprintf(lines[7], 128, "%s, light %d from the sky, %d from lamps, rain %.0f%%", BIOME_NAMES[static_cast<int>(climate.biome)], light >> 4, light & 15, game.playerState.rain * 100.0f);
     snprintf(lines[6], 128, "Corrections %d", game.networking.getCorrectionCount());
     ImDrawList* drawList = ImGui::GetBackgroundDrawList();
     const float size = 15.0f * scale();

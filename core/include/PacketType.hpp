@@ -11,7 +11,7 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 4;
+constexpr uint16_t PROTOCOL_VERSION = 5;
 
 enum class PacketType : uint8_t {
     Chunk = 1,
@@ -178,7 +178,8 @@ struct TeleportPacket {
 };
 struct WorldTimePacket {
     const PacketType type = PacketType::WorldTime;
-    uint8_t unused[3] = {};
+    uint8_t rain = 0; // how hard it rains, 0 to 255
+    uint8_t unused[2] = {};
     uint32_t time; // ticks since the first morning
 };
 static_assert(sizeof(SelectSlotPacket) == 2 && sizeof(MoveItemsPacket) == 4 && sizeof(CraftPacket) == 4 && sizeof(TakeCreativePacket) == 4

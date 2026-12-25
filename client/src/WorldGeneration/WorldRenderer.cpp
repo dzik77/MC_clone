@@ -1,6 +1,7 @@
 #include <WorldGeneration/WorldRenderer.hpp>
 #include <Engine/Frustum.hpp>
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <stdexcept>
 
@@ -136,10 +137,17 @@ void WorldRenderer::upload(FaceRange& range, const std::vector<Face>& faces) {
     glNamedBufferSubData(faceBuffer, range.offset * sizeof(Face), faces.size() * sizeof(Face), faces.data());
 }
 
-void WorldRenderer::uploadMesh(Chunk& section, const SectionMesh& mesh) {
+void WorldRenderer::uploadMesh(ChunkColumn& column, int height, const SectionMesh& mesh) {
+    Chunk& section = column.chunks[height];
     upload(section.opaque, mesh.opaque);
     upload(section.transparent, mesh.transparent);
     section.isMeshGenerated = true;
+    for (int in = 0; in < 6; in++) for (int out = 0; out < 6; out++) {
+        uint32_t& passages = column.passages[in][out];
+        const uint32_t changed = (passages & ~(1u << height)) | static_cast<uint32_t>(mesh.exits[in] >> out & 1) << height;
+        if (changed != passages) haveExitsChanged = true;
+        passages = changed;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -182,6 +190,80 @@ void WorldRenderer::addCommands(Commands& commands, const Chunk& section, const 
     }
 }
 
+// Looks from the section of the camera into its neighbours and on from there, but only through sides that
+// are connected by air, water or glass inside of each section, and only away from the camera. A straight
+// line of sight never turns back, so whatever is not found this way is hidden behind rock.
+//
+// Because the way only leads outwards, a column depends on nothing but the two next to it that are nearer
+// to the camera. One pass over the columns from the middle to the edge is enough, and all sections of a
+// column are done together as the 32 bits of a number.
+void WorldRenderer::findReachable(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center, glm::vec3 camera, bool isInsideRock) {
+
+    const glm::ivec3 start = glm::floor(camera / static_cast<float>(WorldConfig::CHUNK_SIZE));
+    const glm::ivec4 search(start, isInsideRock);
+    if (search == lastSearch && center == lastSearchCenter && !haveExitsChanged) return;
+    lastSearch = search;
+    lastSearchCenter = center;
+    haveExitsChanged = false;
+    const auto searchStart = std::chrono::steady_clock::now();
+
+    constexpr int RADIUS = WorldConfig::VIEW_RADIUS, WIDTH = 2 * RADIUS + 1, HEIGHT = WorldConfig::CHUNK_COLUMN_HEIGHT;
+    static_assert(HEIGHT == 32);
+    searchGrid.assign(WIDTH * WIDTH, nullptr);
+    const glm::ivec2 from = glm::ivec2(start.x, start.z) - center + RADIUS;
+    const bool canSearch = !isInsideRock && start.y >= 0 && start.y < HEIGHT && from.x >= 0 && from.x < WIDTH && from.y >= 0 && from.y < WIDTH;
+    for (const glm::ivec2& offset : offsets) {
+        auto it = columns.find(center + offset);
+        if (it == columns.end()) continue;
+        it->second->reachable = canSearch ? 0u : ~0u; // from inside rock or outside the world, everything is drawn
+        searchGrid[(offset.y + RADIUS) * WIDTH + offset.x + RADIUS] = it->second.get();
+    }
+    if (!canSearch) return;
+
+    constexpr int FORWARD = static_cast<int>(Direction::FORWARD), BACKWARD = static_cast<int>(Direction::BACKWARD), LEFT = static_cast<int>(Direction::LEFT),
+                  RIGHT = static_cast<int>(Direction::RIGHT), UP = static_cast<int>(Direction::UP), DOWN = static_cast<int>(Direction::DOWN);
+    const uint32_t camera1 = 1u << start.y, fromCameraUp = ~0u << start.y, fromCameraDown = ~fromCameraUp | camera1;
+    // For each column and side, the sections that can be entered through it
+    searchEntered.assign(WIDTH * WIDTH, {});
+
+    const auto visit = [&](int x, int z) {
+        ChunkColumn* column = searchGrid[z * WIDTH + x];
+        if (!column) return;
+        std::array<uint32_t, 6>& entered = searchEntered[z * WIDTH + x];
+        const uint32_t here = x == from.x && z == from.y ? camera1 : 0u; // the camera sees every side of its own section
+        const auto leaves = [&](int out) {
+            uint32_t sections = here;
+            for (int in = 0; in < 6; in++) sections |= entered[in] & column->passages[in][out];
+            return sections;
+        };
+        // Up and down inside the column until nothing new is found
+        uint32_t upwards = 0, downwards = 0;
+        do {
+            upwards = entered[DOWN];
+            entered[DOWN] |= (leaves(UP) & fromCameraUp) << 1;
+        } while (entered[DOWN] != upwards);
+        do {
+            downwards = entered[UP];
+            entered[UP] |= (leaves(DOWN) & fromCameraDown) >> 1;
+        } while (entered[UP] != downwards);
+
+        column->reachable = here;
+        for (uint32_t sections : entered) column->reachable |= sections;
+        if (x >= from.x && x + 1 < WIDTH) searchEntered[z * WIDTH + x + 1][LEFT] = leaves(RIGHT);
+        if (x <= from.x && x > 0) searchEntered[z * WIDTH + x - 1][RIGHT] = leaves(LEFT);
+        if (z >= from.y && z + 1 < WIDTH) searchEntered[(z + 1) * WIDTH + x][BACKWARD] = leaves(FORWARD);
+        if (z <= from.y && z > 0) searchEntered[(z - 1) * WIDTH + x][FORWARD] = leaves(BACKWARD);
+    };
+    const auto visitRow = [&](int z) {
+        for (int x = from.x; x < WIDTH; x++) visit(x, z);
+        for (int x = from.x - 1; x >= 0; x--) visit(x, z);
+    };
+    for (int z = from.y; z < WIDTH; z++) visitRow(z);
+    for (int z = from.y - 1; z >= 0; z--) visitRow(z);
+    longestSearch = std::max(longestSearch, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - searchStart).count());
+
+}
+
 void WorldRenderer::beginFrame(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center,
                                const glm::mat4& viewProjection, glm::vec3 cameraPosition) {
 
@@ -211,6 +293,7 @@ void WorldRenderer::beginFrame(const ColumnMap& columns, const std::vector<glm::
         for (int height = 0; height < WorldConfig::CHUNK_COLUMN_HEIGHT; height++) {
             const Chunk& section = it->second->chunks[height];
             if (section.opaque.count == 0 && section.transparent.count == 0) continue;
+            if (isCullingEnabled && !(it->second->reachable >> height & 1)) continue;
             const glm::vec3 corner = sectionCorner(position, height);
             if (!isCullingEnabled || frustum.mayContain(corner, corner + SIZE)) visibleSections |= 1u << height;
         }

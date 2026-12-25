@@ -262,6 +262,7 @@ void Server::sendPlayerChanges(Player& player) {
     if (currentTick % (5 * TARGET_TPS) == 0 || player.isNew) {
         WorldTimePacket packet;
         packet.time = static_cast<uint32_t>(getTime());
+        packet.rain = static_cast<uint8_t>(std::clamp(getRain(), 0.0f, 1.0f) * 255.0f);
         send(player.peer, packet);
         player.isNew = false;
     }

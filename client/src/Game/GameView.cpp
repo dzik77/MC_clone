@@ -19,54 +19,110 @@ void Game::updateProjection() {
     projection = glm::perspective(glm::radians(settings.fieldOfView), (float)width / (float)height, 0.1f, 1000.f);
 }
 
-float Game::getBrightness() const { return 0.3f + 0.7f * DayTime::daylight(playerState.worldTime); }
+// Sky light and lamps from 0 to 1
+glm::vec2 Game::getLightAt(glm::vec3 position) {
+    const uint8_t light = world.getLightAt(position);
+    return glm::vec2(light >> 4, light & 15) / 15.0f;
+}
+
+// Light, sky, fog and water of this frame, for all shaders
+void Game::updateScene(const glm::mat4& view, float seconds) {
+
+    if (!isTimeFrozen) shownSeconds += seconds;
+    const glm::vec3 camera(glm::inverse(view)[3]);
+    const float rain = std::max(playerState.shownRain, 0.0f);
+    scene.viewProjection = projection * view;
+    scene.directionOfPixel = glm::inverse(projection * glm::mat4(glm::mat3(view)));
+    scene.cameraPosition = glm::vec4(camera, static_cast<float>(std::fmod(shownSeconds, 3600.0)));
+    scene.setSky(playerState.worldTime, rain);
+    scene.lampLight = glm::vec4(1.0f, 0.84f, 0.62f, 0.15f * settings.brightness);
+
+    // The land ends in the fog. Rain makes the air thick, but not in a cave.
+    const glm::vec2 light = getLightAt(camera);
+    skyAround += (light.x - skyAround) * (isTimeFrozen ? 1.0f : std::min(1.0f, seconds * 1.5f));
+    constexpr float VIEW = WorldConfig::VIEW_RADIUS * WorldConfig::CHUNK_SIZE;
+    const World::LocalClimate climate = world.getClimateAt(camera);
+    const float swampAir = climate.biome == Biome::SWAMP ? 0.0025f : 0.0f;
+    scene.fog = glm::vec4(VIEW * 0.72f, VIEW * 0.96f, (0.0004f + 0.0045f * rain + swampAir) * skyAround, 0.0f);
+
+    const Block block = static_cast<const IWorldAccessor&>(world).getBlockAt(glm::floor(camera));
+    scene.inside = glm::vec4(0.0f);
+    if (block == Block::LAVA) scene.inside = glm::vec4(0.75f, 0.24f, 0.03f, 1.8f);
+    if (block == Block::WATER) {
+        const glm::vec3 color = BiomeColor::water(climate.temperature, climate.humidity, climate.biome) * glm::vec3(0.62f, 0.76f, 0.85f);
+        scene.inside = glm::vec4(color * scene.lightColor(std::max(light.x, 0.5f), light.y), climate.biome == Biome::SWAMP ? 0.11f : 0.055f);
+    }
+    sceneRenderer.begin(scene);
+
+}
+
+// Where drops fall around the camera. Looking up 4096 places takes a moment, so not in every frame.
+void Game::updateRainMap(glm::vec3 camera) {
+    constexpr int SIZE = SceneRenderer::RAIN_AREA;
+    const glm::ivec2 corner = glm::ivec2(glm::floor(glm::vec2(camera.x, camera.z))) - SIZE / 2;
+    if (corner == rainMap.corner && secondsSinceStart() < nextRainMap) return;
+    nextRainMap = secondsSinceStart() + 0.25;
+    rainMap.corner = corner;
+    for (int z = 0; z < SIZE; z++) for (int x = 0; x < SIZE; x++) {
+        const int height = world.getSkyHeight(corner.x + x, corner.y + z);
+        const World::LocalClimate climate = world.getClimateAt(glm::vec3(corner.x + x, 0.0f, corner.y + z));
+        // The same as in the generator: snow falls where it lies.
+        const float snowLine = 252.0f + (climate.temperature * 2.0f - 1.0f) * 75.0f;
+        const bool isCold = climate.temperature < 0.31f || height > snowLine;
+        const bool isDry = climate.biome == Biome::DESERT || climate.biome == Biome::SAVANNA;
+        rainMap.roofs[z * SIZE + x] = static_cast<float>(height);
+        rainMap.drops[z * SIZE + x] = isDry ? SceneRenderer::DRY : isCold ? SceneRenderer::SNOW : SceneRenderer::RAIN;
+    }
+    sceneRenderer.setRainMap(rainMap);
+}
 
 void Game::drawWorld(float seconds) {
 
-    const float brightness = getBrightness();
-    const glm::vec3 sky = glm::vec3(0.50f, 0.71f, 0.93f) * (brightness * 1.36f - 0.36f);
-    glClearColor(sky.r, sky.g, sky.b, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); // the sky covers what stays empty
+    entities.update(secondsSinceStart(), seconds); // first, so that slow work in this frame does not shift them
     const glm::mat4 view = getActiveView();
+    const glm::vec3 camera(glm::inverse(view)[3]);
+    updateScene(view, seconds);
     shaderWorld.use();
-    shaderWorld.setMat4("projection", projection);
-    shaderWorld.setMat4("view", view);
-    shaderWorld.setFloat("brightness", brightness);
     world.update(player.getPosition());
     world.beginFrame(player.getPosition(), projection, view);
     world.renderOpaque();
 
-    entities.update(secondsSinceStart(), seconds);
     std::vector<EntityPose> poses;
     if (showsEntities) {
         poses = entities.getPoses();
         if (!freeCameraMode && viewMode != ViewMode::FirstPerson) poses.push_back(getOwnPose(seconds));
     }
-    entityRenderer.draw(poses, projection, view, brightness);
-    itemRenderer.begin(projection * view, brightness);
+    for (EntityPose& pose : poses) pose.light = getLightAt(pose.position + glm::vec3(0.0f, pose.type == EntityType::ITEM ? 0.3f : 0.9f, 0.0f));
+    entityRenderer.draw(poses);
+    itemRenderer.begin(projection * view, false);
     for (const EntityPose& pose : poses) {
         if (pose.heldItem == Item::NONE) continue;
         const bool isFlat = ItemRenderer::isFlat(pose.heldItem);
         if (pose.type == EntityType::PLAYER) {
-            itemRenderer.draw(pose.heldItem, EntityRenderer::getHandTransform(pose, isFlat));
+            itemRenderer.draw(pose.heldItem, EntityRenderer::getHandTransform(pose, isFlat), pose.light);
         } else if (pose.type == EntityType::ITEM) {
             // Turns slowly and floats a little above the ground
             const float time = static_cast<float>(std::fmod(secondsSinceStart(), 1000.0)) + pose.id * 0.7f;
             glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position + glm::vec3(0.0f, 0.1f + 0.05f * std::sin(time * 2.5f), 0.0f));
             model = glm::rotate(model, time * 1.2f, glm::vec3(0, 1, 0));
             model = glm::scale(model, glm::vec3(isFlat ? 0.45f : 0.27f));
-            itemRenderer.draw(pose.heldItem, glm::translate(model, glm::vec3(-0.5f, 0.0f, -0.5f)));
+            itemRenderer.draw(pose.heldItem, glm::translate(model, glm::vec3(-0.5f, 0.0f, -0.5f)), pose.light);
         }
     }
+    sceneRenderer.drawSky();
 
     shaderWorld.use();
     world.renderTransparent();
+    if (playerState.shownRain > 0.0f && scene.inside.w == 0.0f) {
+        updateRainMap(camera);
+        sceneRenderer.drawRain(playerState.shownRain);
+    }
     world.endFrame();
 
     if (!freeCameraMode && showsHud) drawOutline();
-    if (!freeCameraMode && showsHud && viewMode == ViewMode::FirstPerson) drawHeldItem(brightness);
-    if (showsEntities) drawNameTags(entities.getPoses(), projection * view, glm::vec3(glm::inverse(view)[3]), world);
+    if (!freeCameraMode && showsHud && viewMode == ViewMode::FirstPerson) drawHeldItem();
+    if (showsEntities) drawNameTags(entities.getPoses(), projection * view, camera, world);
 #ifdef DEBUG
     world.renderDebugWindow(player.getPosition());
 #endif
@@ -81,12 +137,12 @@ void Game::drawOutline() {
 }
 
 // The item in front of your own eyes. It has its own view and depth, so it never sticks into a wall.
-void Game::drawHeldItem(float brightness) {
+void Game::drawHeldItem() {
     const Item item = playerState.heldItem();
     if (item == Item::NONE) return;
     const bool isFlat = ItemRenderer::isFlat(item);
     glClear(GL_DEPTH_BUFFER_BIT);
-    itemRenderer.begin(glm::perspective(glm::radians(70.0f), projection[1][1] / projection[0][0], 0.05f, 10.0f), brightness);
+    itemRenderer.begin(glm::perspective(glm::radians(70.0f), projection[1][1] / projection[0][0], 0.05f, 10.0f), true);
 
     const float swing = std::sin(player.getSwing() * 3.1415927f); // out and back again
     glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(0.62f - 0.2f * swing, -0.6f - 0.05f * swing, -1.0f - 0.15f * swing));
@@ -98,7 +154,7 @@ void Game::drawHeldItem(float brightness) {
         model = glm::rotate(model, glm::radians(45.0f), glm::vec3(0, 1, 0));
         model = glm::translate(glm::scale(model, glm::vec3(0.4f)), glm::vec3(-0.5f));
     }
-    itemRenderer.draw(item, model);
+    itemRenderer.draw(item, model, getLightAt(player.getEyePosition()));
 }
 
 glm::mat4 Game::getActiveView() {

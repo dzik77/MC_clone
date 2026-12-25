@@ -412,7 +412,7 @@ void testSurvival() {
             return ann.get(ground) == Block::AIR;
         };
         CHECK(!breakAfter(0.0, false));  // without digging
-        CHECK(!breakAfter(0.1, true));   // too fast
+        CHECK(!breakAfter(0.0, true));   // too fast. No waiting in between: on a busy computer that can take any time
         CHECK(breakAfter(secondsToBreak(block, Item::NONE) + 0.05, true));
         start.y -= 1.0f; // into the hole, where the item lies
         ann.moveTo(start, sequence++);

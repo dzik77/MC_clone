@@ -1,4 +1,5 @@
 #include <Section.hpp>
+#include <algorithm>
 #include <cstring>
 
 SectionPtr Section::uniform(Block block) {
@@ -7,6 +8,7 @@ SectionPtr Section::uniform(Block block) {
         for (int i = 0; i < 256; i++) {
             auto section = std::make_shared<Section>();
             section->palette = {static_cast<Block>(i)};
+            section->containsLamps = infoOf(static_cast<Block>(i)).light > 0;
             all[i] = std::move(section);
         }
         return all;
@@ -30,6 +32,7 @@ SectionPtr Section::fromBlocks(const Blocks& blocks) {
     if (palette.size() == 1) return uniform(palette[0]);
 
     auto section = std::make_shared<Section>();
+    section->containsLamps = std::any_of(blocks.begin(), blocks.end(), [](Block block) { return infoOf(block).light > 0; });
     if (palette.size() <= 16) {
         section->bitsPerBlock = 4;
         palette.shrink_to_fit();

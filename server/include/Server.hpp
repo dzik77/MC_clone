@@ -9,6 +9,7 @@
 #include <queue>
 #include <string>
 #include <World.hpp>
+#include <Weather.hpp>
 #include <WorldSave.hpp>
 #include <PacketType.hpp>
 #include <ankerl/unordered_dense.h>
@@ -30,6 +31,7 @@ struct ServerOptions {
     bool canChangeMode = true;      // players may switch between survival and creative
     bool hasCreatures = false;
     int64_t fixedTime = -1;         // stops the sun, in ticks; negative lets it move
+    int fixedRain = -1;             // 0 to 100 percent keeps the weather as it is; negative lets it change
     std::optional<glm::ivec2> spawn; // x and z where new players start, empty means a friendly place
     std::string metricsFile; // written on shutdown, empty means none
 };
@@ -119,6 +121,7 @@ class Server{
         Creatures creatures;
 
         uint32_t currentTick = 0;
+        float getRain() const { return options.fixedRain >= 0 ? static_cast<float>(options.fixedRain) / 100.0f : Weather::rain(save.getSeed(), static_cast<double>(save.worldTime)); }
         double getTime() const { return options.fixedTime >= 0 ? static_cast<double>(options.fixedTime) : static_cast<double>(save.worldTime); }
         static constexpr uint32_t TICKS_BETWEEN_ENTITY_STATES = 3;
         static constexpr uint32_t TICKS_BETWEEN_SAVES = 10 * TARGET_TPS;

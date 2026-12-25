@@ -6,8 +6,9 @@
 out vec2 TexCoords;
 flat out int TexLayer;
 out float Shade;
+out vec3 WorldPosition;
 
-uniform mat4 viewProjection, model;
+uniform mat4 camera, model;
 uniform ivec3 layers;  // side, top, bottom
 uniform bool isFlat;   // a single upright picture instead of a cube
 
@@ -27,7 +28,8 @@ void main() {
     int face = gl_VertexID / 6, corner = ORDER[gl_VertexID % 6];
     vec3 position = CORNERS[face * 4 + corner];
     if (isFlat) position.z = 0.5; // both sides of the cube fall together into one picture
-    gl_Position = viewProjection * model * vec4(position, 1.0);
+    WorldPosition = (model * vec4(position, 1.0)).xyz;
+    gl_Position = camera * vec4(WorldPosition, 1.0);
     TexCoords = UV[corner];
     if (isFlat && face == 1) TexCoords.x = 1.0 - TexCoords.x;
     TexLayer = (face == 4 ? layers.y : face == 5 ? layers.z : layers.x) - 1;

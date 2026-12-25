@@ -8,6 +8,7 @@
 #include <functional>
 #include <glm/glm.hpp>
 #include <map>
+#include <optional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -71,6 +72,7 @@ class TestRunner {
         void expectNoCorrections();
         float findFreeDirection() const;
         glm::ivec3 targetBlock{0};
+        glm::vec3 cavePosition{0.0f};
 
         GLuint framebuffer = 0, colorTexture = 0, depthBuffer = 0;
         GLuint timeQueries[4] = {};
@@ -103,6 +105,9 @@ class TestRunner {
         void buildSurvivalScenario();
         void buildAnimalsScenario();
         void buildLookScenario();
+        void buildLightScenario();
+        void buildSwimScenario();
+        std::optional<glm::ivec3> findCave() const;
         void buildMonstersScenario();
         void addWaitFor(const std::string& name, double seconds, std::function<bool()> condition);
         void addGive(std::vector<Item> items);
@@ -115,7 +120,7 @@ class TestRunner {
         void lookAt(glm::vec3 target);
         void lookAtCreature(EntityType type);
         void lookAtPlayer(const EntityPose& pose);
-        void addCullingCheck(glm::vec3 position);
+        void addCullingCheck(glm::vec3 position, bool isInCave = false);
         void addBenchmark(const std::string& name, double seconds, float degreesPerSecond = 0.0f);
 
         void buildSmokeScenario();

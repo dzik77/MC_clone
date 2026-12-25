@@ -334,7 +334,10 @@ void Networking::handleMessage(Message& message) {
         case PacketType::WorldTime: {
             WorldTimePacket packet;
             // A small difference is only the way through the network. Correcting it would make the sun twitch.
-            if (read(message.bytes, packet) && std::abs(state->worldTime - packet.time) > 30.0) state->worldTime = packet.time;
+            if (!read(message.bytes, packet)) break;
+            if (std::abs(state->worldTime - packet.time) > 30.0) state->worldTime = packet.time;
+            state->rain = packet.rain / 255.0f;
+            if (state->shownRain < 0.0f) state->shownRain = state->rain;
             break;
         }
         case PacketType::EntitySpawn:

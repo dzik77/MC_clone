@@ -32,12 +32,25 @@ void Player::move(uint8_t input) {
     if (input & PlayerInput::LEFT) movement -= Right;
     if (input & PlayerInput::RIGHT) movement += Right;
     if (glm::length(movement) > 0.0f) movement = glm::normalize(movement) * MOVEMENT_SPEED;
-    if ((input & PlayerInput::JUMP) && onGround) velocity.y = JUMP_SPEED;
+
+    // Swimming: water carries, so there is no falling, only slow sinking and rising.
+    const Block around = worldAccessor->getBlockAt(glm::floor(position + glm::vec3(0.0f, 0.4f, 0.0f)));
+    const bool isSwimming = isLiquid(around);
+    if (isSwimming) {
+        movement *= around == Block::LAVA ? 0.35f : 0.65f;
+        const float wanted = input & PlayerInput::JUMP ? 3.4f : input & PlayerInput::DOWN ? -3.8f : -1.1f;
+        velocity.y += (wanted - velocity.y) * 0.12f;
+    } else if ((input & PlayerInput::JUMP) && onGround) {
+        velocity.y = JUMP_SPEED;
+    }
     velocity = glm::vec3(movement.x, velocity.y, movement.z);
 
     previousPosition = position;
-    applyGravity(*this, FixedTimestep::TICK_SECONDS);
+    if (!isSwimming) applyGravity(*this, FixedTimestep::TICK_SECONDS);
     updateEntity(*this, FixedTimestep::TICK_SECONDS, *worldAccessor);
+    // Something in the way stops the speed in that direction. Then one can climb out onto the shore.
+    const bool isBlocked = velocity.x != movement.x || velocity.z != movement.z;
+    if (isSwimming && isBlocked && (input & PlayerInput::JUMP)) velocity.y = 7.5f;
     onGround = checkOnGround(*this, *worldAccessor);
 
 }

@@ -15,9 +15,22 @@ Shader::Shader(const std::filesystem::path& vertexShader, const std::filesystem:
         if (!file.is_open()) {
             throw std::runtime_error("Failed to open shader file: " + path.string());
         }
-        std::stringstream buffer;
-        buffer << file.rdbuf();
-        return buffer.str();
+        // GLSL knows no #include. A line with one is replaced by the file, which lies next to this one.
+        std::string code, line;
+        while (std::getline(file, line)) {
+            constexpr std::string_view INCLUDE = "#include \"";
+            if (!line.starts_with(INCLUDE)) {
+                code += line + "\n";
+                continue;
+            }
+            const std::string name = line.substr(INCLUDE.size(), line.rfind('"') - INCLUDE.size());
+            std::ifstream included(path.parent_path() / name);
+            if (!included.is_open()) throw std::runtime_error("Failed to open shader file: " + name);
+            std::stringstream buffer;
+            buffer << included.rdbuf();
+            code += buffer.str();
+        }
+        return code;
     };
 
     std::string vertexCode, fragmentCode;
@@ -91,6 +104,10 @@ void Shader::setInt(const std::string &name, int value) const {
 
 void Shader::setFloat(const std::string &name, float value) const {
     glUniform1f(glGetUniformLocation(ID, name.c_str()), value);
+}
+
+void Shader::setVec2(const std::string &name, glm::vec2 value) const {
+    glUniform2fv(glGetUniformLocation(ID, name.c_str()), 1, glm::value_ptr(value));
 }
 
 void Shader::setVec3(const std::string &name, glm::vec3 value) const {
