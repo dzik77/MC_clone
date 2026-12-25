@@ -9,6 +9,7 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Proceduralne generowanie terenu (FastNoise2): 13 biomów, wysokie góry z nawisami, rzeki, jaskinie, rudy
 - Poziom morza `y = 128`, wysokość świata 512 bloków (kolumny chunków 16×512×16)
 - Drzewa i rośliny zależne od biomu, rozmieszczane deterministycznie z seeda
+- Wioski z mieszkańcami, ruiny z piwnicami, płynąca woda
 - Dzień i noc, chmury, deszcz i śnieg, wspólne dla wszystkich graczy
 - Trzy „ciche miejsca” (nieskończone biura, baseny, ulica o zmierzchu) z własnymi zasadami, światłem i zapisem
 - Generowanie i kompresja terenu w puli wątków dopasowanej do procesora, najpierw najbliżej graczy
@@ -22,12 +23,14 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Stawianie i niszczenie bloków synchronizowane między graczami
 - Logowanie z nazwą gracza i sprawdzaną wersją protokołu; serwer weryfikuje każdy pakiet
 - Inni gracze widoczni w świecie: animowana postać, płynny ruch, nazwa nad głową
-- Zwierzęta i potwory symulowane na serwerze
+- Zwierzęta, ryby, potwory i mieszkańcy wiosek symulowani na serwerze
+- Czat z komendami (`/help`)
 - Zapis świata i graczy na dysku (tylko zmienione chunki, co 10 sekund i przy zamykaniu)
 
 **Rozgrywka**
 - Menu główne, gra jednoosobowa (serwer uruchamia się sam) i wieloosobowa, ustawienia, pauza
 - Tryb przetrwania i kreatywny; ekwipunek z 36 miejscami, crafting, narzędzia, zdrowie
+- Mapa okolicy w rogu ekranu, wiadra na wodę
 - Kopanie trwa zależnie od bloku i narzędzia, bloki wypadają jako przedmioty; o wszystkim decyduje serwer
 
 **Renderowanie**
@@ -135,7 +138,7 @@ Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 | `Spacja` | Skok / w górę (wolna kamera) |
 | `Lewy Shift` | W dół (wolna kamera) |
 | Lewy przycisk myszy | Kopanie, atak |
-| Prawy przycisk myszy | Stawianie bloku, jedzenie |
+| Prawy przycisk myszy | Stawianie bloku, jedzenie, nabieranie i wylewanie wody |
 | `1`–`9`, kółko myszy | Wybór przedmiotu |
 | `E` | Ekwipunek i crafting |
 | `Q` | Wyrzucenie przedmiotu |

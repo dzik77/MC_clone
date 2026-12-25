@@ -71,7 +71,7 @@ mark { background: var(--mark); color: inherit; }
 </head>
 <body>
 <nav aria-label="Sections"><div>
-  <a href="#map">Map</a><a href="#block">Follow a block</a><a href="#key">Follow a key press</a>
+  <a href="#map">Map</a><a href="#block">Follow a block</a><a href="#key">Follow a key press</a><a href="#water">Follow the water</a>
   <a href="#threads">Threads and locks</a><a href="#change">Where to change things</a><a href="#story">The story</a><a href="#words">Glossary</a>
 </div></nav>
 <main>
@@ -93,6 +93,10 @@ instant. Both are built from the same shared code. This page describes the code 
 <p>What happens when you hold <code>W</code>, and why you do not feel the delay to the server.</p>
 <div class="walk" data-walk="key"></div></section>
 
+<section id="water"><h2>Follow the water</h2>
+<p>What happens after a bucket is poured out. Again, the colour shows the side.</p>
+<div class="walk" data-walk="water"></div></section>
+
 <section id="threads"><h2>Threads and locks</h2>
 <div class="scroll"><table><thead><tr><th>Thread</th><th>Does</th><th>Must never</th></tr></thead><tbody id="threadRows"></tbody></table></div>
 <div class="scroll"><table><thead><tr><th>Lock</th><th>Protects</th></tr></thead><tbody id="lockRows"></tbody></table></div></section>
@@ -112,7 +116,7 @@ instant. Both are built from the same shared code. This page describes the code 
 // Content. Change the text here; the code below only draws it.
 // `code` inside text becomes code. "links" are the ids of parts it talks to.
 // ---------------------------------------------------------------------------------------------
-const STATE = "phase 7 (new world, land up to the horizon, the quiet places)";
+const STATE = "phase 8 (villages, flowing water, chat, a map)";
 
 const SIDES = {
   client: "Runs on each player's computer",
@@ -126,10 +130,16 @@ const PARTS = [
    text: "Opens the window and repeats one frame until you quit. Keys, physics and moves belong to a tick, 60 per second; drawing happens as often as the monitor allows."},
   {id: "player", side: "client", name: "Player and cameras", links: ["physics", "net", "world"],
    files: ["client/src/Engine/Player.cpp", "client/include/Engine/Camera.hpp", "client/src/Engine/FreeCamera.cpp"],
-   text: "Turns keys and mouse into movement. Finds the block or creature in front of you with a ray cast, then digs, places, hits or eats."},
+   text: "Turns keys and mouse into movement. Finds the block or creature in front of you with a ray cast, then digs, places, hits, eats or fills a bucket."},
   {id: "menus", side: "client", name: "Menus and inventory", links: ["game", "items", "localServer"],
    files: ["client/src/UI/Menus.cpp", "client/src/UI/ItemIcons.cpp", "client/include/Game/PlayerState.hpp"],
-   text: "All screens, the hotbar and the hearts, made with Dear ImGui. Shows what the server last said about you; every click is only a wish sent to the server."},
+   text: "All screens, the hotbar, the hearts and the chat, made with Dear ImGui. Shows what the server last said about you; every click is only a wish sent to the server."},
+  {id: "map", side: "client", name: "Map", links: ["menus", "world"],
+   files: ["client/src/UI/Minimap.cpp"],
+   text: "The land from above, one pixel per block. The picture wraps around, so walking only paints the columns that are new. A column is painted again when somebody builds there."},
+  {id: "particles", side: "client", name: "Particles", links: ["game", "world"],
+   files: ["client/src/WorldGeneration/Particles.cpp", "client/Shaders/vertexParticle.glsl"],
+   text: "Pieces of broken blocks, smoke over torches, sparks, splashes and dust. They only exist on your own screen; the server knows nothing about them."},
   {id: "localServer", side: "client", name: "Playing alone", links: ["menus", "serverLoop"],
    files: ["client/src/Game/LocalServer.cpp"],
    text: "Starts the normal server in the background when you choose Singleplayer, and stops it when you leave."},
@@ -186,9 +196,15 @@ const PARTS = [
   {id: "serverPackets", side: "server", name: "Packet handling", links: ["packets", "physics", "serverWorld"],
    files: ["server/src/ServerPackets.cpp"],
    text: "Lets players in by name. Checks the length and content of every packet, each move against the real world, and each edit, craft or attack against the rules. Then tells everybody who can see it."},
+  {id: "chat", side: "server", name: "Chat", links: ["serverPackets", "menus"],
+   files: ["server/src/ServerChat.cpp"],
+   text: "Cleans every line, keeps players from writing too fast, and passes it on with the right name. Lines that begin with / are commands, `/help` lists them."},
+  {id: "water", side: "server", name: "Flowing water", links: ["serverLoop", "serverWorld", "blocks"],
+   files: ["server/src/WaterFlow.cpp", "core/src/Water.cpp"],
+   text: "Looks only at places where something has changed, six times per second. Each place decides from its neighbours whether there should be water and how high. The sea stands still and costs nothing."},
   {id: "creatures", side: "server", name: "Creatures", links: ["physics", "serverLoop", "items"],
    files: ["server/src/Creatures.cpp"],
-   text: "Animals, monsters and things lying on the ground. Each has a direction and a timer for its next idea, and moves with the same physics as players. They appear near players and disappear when nobody is close."},
+   text: "Animals, fish, monsters, settlers and things lying on the ground. Each has a direction and a timer for its next idea, and moves with the same physics as players. They appear near players and disappear when nobody is close."},
   {id: "serverWorld", side: "server", name: "World", links: ["terrain", "serverLoop", "pool", "save"],
    files: ["server/src/World.cpp"],
    text: "Holds the loaded columns and knows who has each one and who still waits for it. A worker generates and compresses a missing column, and one finished packet goes to everybody."},
@@ -196,11 +212,19 @@ const PARTS = [
    files: ["server/src/WorldSave.cpp", "server/include/WorldSave.hpp"],
    text: "Writes changed sections and the players' positions to disk every ten seconds. Everything else can be made again from the seed. Files are replaced in one go, so a crash cannot leave half a file."},
   {id: "terrain", side: "server", name: "Terrain generator", links: ["blocks", "serverWorld"],
-   files: ["server/src/TerrainGenerator.cpp", "server/src/TerrainSpline.cpp"],
-   text: "Makes a column from the seed and its position only. Smooth random maps give height, rivers, temperature and humidity; those choose the biome. Then come overhangs, soil, caves, ores, trees and plants. Can also make the coarse tiles for the land far away."},
+   files: ["server/src/TerrainGenerator.cpp", "server/src/TerrainSpline.cpp", "server/include/Village.hpp"],
+   text: "Makes a column from the seed and its position only. Smooth random maps give height, rivers, temperature and humidity; those choose the biome. Then come overhangs, soil, caves, ores, trees and plants, villages and ruins. Every column makes the same plan of a village and draws its own part. Can also make the coarse tiles for the land far away."},
 ];
 
 const WALKS = {
+  water: [
+    {side: "client", title: "A bucket is emptied", where: "Player::useHands", text: "The game sends only the place. It shows nothing yet, because the server decides."},
+    {side: "server", title: "The server checks", where: "Server::useBucket", text: "Is there a full bucket in the hand, is the place near enough and free? Then a still block of water appears there, and the bucket is empty."},
+    {side: "server", title: "The neighbours wake up", where: "Server::changeBlock, WaterFlow::touch", text: "Every change of a block, by whomever, puts that place and the six around it on a list."},
+    {side: "server", title: "Each place decides", where: "WaterFlow::decide", text: "Water above? Then it is full. Water beside it that stands on something? Then one level lower than that. Nothing? Then dry. Whatever changes wakes up its own neighbours for the next step, a sixth of a second later."},
+    {side: "client", title: "A slope appears", where: "ChunkMesher, waterDrop", text: "The blocks arrive like any other change. At each corner the four blocks around it agree on one height, so the surface has no gaps."},
+    {side: "client", title: "It carries you along", where: "flowDirection", text: "Client and server work out the direction with the same function, so the stream needs no corrections."},
+  ],
   block: [
     {side: "server", title: "Someone comes close", where: "Server::updateStreaming", text: "When a player enters a new column, the server walks through the columns around them from near to far and signs the player up for each one they do not have, up to 50 per tick."},
     {side: "server", title: "Noise becomes height", where: "TerrainGenerator::generate", text: "A worker thread samples smooth random maps. Curves (splines) turn those numbers into a height, so that coasts, plains and mountains look different."},
@@ -245,6 +269,9 @@ const CHANGES = [
   ["Add a block", "A line in the table in `core/include/Block.hpp`; a new picture also needs `core/include/Textures.hpp` and `tools/make_textures.py`"],
   ["Add an item or a recipe", "`core/include/Item.hpp` and `core/src/Item.cpp`; recipes are the list in `core/src/Inventory.cpp`"],
   ["Change what creatures do", "`Creatures::think` in `server/src/Creatures.cpp`"],
+  ["Change how water flows", "`WaterFlow::decide`; how often is `TICKS_BETWEEN_WATER_STEPS` in `server/include/Server.hpp`"],
+  ["Add a chat command", "`Server::runPlayerCommand` in `server/src/ServerChat.cpp`"],
+  ["Change villages or ruins", "`TerrainGenerator::findVillage` for the plan, `addVillage` and `addRuin` for the buildings"],
   ["Change a menu", "`client/src/UI/Menus.cpp`, one function per screen"],
   ["Change hills, coasts or sea level", "The splines in `server/src/TerrainGenerator.cpp`, `SEA_LEVEL` in `core/include/WorldConfig.hpp`"],
   ["Use another world", "`./server_app --seed 123`"],
@@ -270,7 +297,7 @@ const STORY = [
   ["12 to 17 August", "The server streams the world", "The client stopped asking for chunks; the server now decides what each player needs. Unloading, a rewrite of the generator, and the hunt for memory leaks followed."],
   ["20 August", "A body", "First version of the player model, for the view from outside."],
   ["28 October", "Tidying up", "Build files left the repository, the shaders were updated and the README was written."],
-  ["25 December", "The overnight run", "Automatic tests, bots, benchmarks and this guide. What happened that night is in <code>docs/journal/</code>."],
+  ["25 December", "The overnight run", "New graphics, a new world, creatures, survival, menus, strange places behind a door, villages, flowing water, chat and a map, with automatic tests for all of it. What happened that night is in <code>docs/journal/</code>."],
 ];
 const WORDS = [
   ["Ambient occlusion (AO)", "Soft darkening where blocks meet. For each corner of a face, up to three neighbouring blocks are counted."],
