@@ -33,7 +33,7 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 2.4 Culling, fences, diagonal neighbours
 - [x] 2.5 Fixed 60 Hz client tick
 - [x] 2.6 Greedy meshing: decided against, see the recap of 2.4
-- [ ] 2.7 Before/after table, guide update
+- [x] 2.7 Before/after table, guide update
 - [x] 3.1 Server pipeline (done with 2.2)
 
 ## Parked

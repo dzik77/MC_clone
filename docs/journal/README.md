@@ -1,0 +1,35 @@
+# The overnight run
+
+Work on the branch `overnight`, started on 25 December 2026. `main` holds the state from before.
+
+## Where to start
+
+- **Play**: `./play.sh`
+- **Understand the code**: open [the guide](../guide/index.html) in a browser
+- **What each step did**: the list below, one page per step
+- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-2`
+
+## Before you play
+
+- A `server_app` that you started on 24 December at 23:09 was still running on port 1234. I left it alone. It speaks the old
+  network format, so stop it before you start a server by hand. `play.sh` notices it and takes another port.
+- Client and server have to come from the same build.
+
+## Steps
+
+| Phase | Steps |
+|---|---|
+| 0 Tests | [0.3 Test mode](0.3-test-mode.md) · [0.4 Bots](0.4-bots.md) · [0.5 Unit tests](0.5-unit-tests.md) · [0.6 Baseline](0.6-baseline.md) |
+| 1 Clean-up | [1.1 Clutter](1.1-remove-clutter.md) · [1.2 Big files split](1.2-split-the-big-files.md) · [1.3 Guide](1.3-guide.md) · [1.4 and 1.5 Comments and README](1.4-1.5-comments-and-readme.md) |
+| 2 Speed and memory | [2.1 Compact storage](2.1-compact-storage.md) · [2.2 Worker pool](2.2-worker-pool.md) · [2.3 Eight bytes per face](2.3-eight-bytes-per-face.md) · [2.4 Culling](2.4-culling.md) · [2.5 Fixed tick](2.5-fixed-tick.md) · [2.7 Summary](2.7-phase-2-summary.md) |
+
+All measurements: [benchmarks.md](benchmarks.md)
+
+## Parked
+
+Nothing so far.
+
+## Good to know
+
+- Only the 02:15 wakeup existed. The ones for 04:45, 07:20 and 07:45 were missing. The plan said to note that and carry on.
+- GitHub says the repository moved to `dzik77/MC_clone`. The old address still works, so I did not change it.

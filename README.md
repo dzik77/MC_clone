@@ -10,18 +10,21 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Bloki: ziemia, trawa, kamień, drewno, liście, woda (poziom wody `y = 62`)
 - Drzewa rozmieszczane deterministycznie (hash Squirrel3 z seedem)
 - Świat podzielony na kolumny chunków 16×256×16 (16 chunków 16³ w pionie)
-- Generowanie terenu na 4 wątkach roboczych serwera
+- Generowanie i kompresja terenu w puli wątków dopasowanej do procesora, najpierw najbliżej graczy
+- Oszczędne przechowywanie bloków: paleta i 0, 4 lub 8 bitów na blok
 
 **Sieć** (ENet, UDP, port `1234`)
-- Serwer autorytatywny, około 60 ticków na sekundę, do 32 graczy
+- Serwer autorytatywny, 60 ticków na sekundę, do 32 graczy
 - Predykcja ruchu po stronie klienta i rekoncyliacja ze stanem z serwera
 - Strumieniowanie chunków w promieniu widzenia (domyślnie 32 chunki) oraz ich wyładowywanie
 - Prosta kompresja chunków (warstwy i chunki jednolite wysyłane jako jeden bajt), patrz `core/include/ChunkCompression.hpp`
 - Stawianie i niszczenie bloków synchronizowane między graczami
 
 **Renderowanie**
-- Wierzchołki spakowane w jednym `uint32` (pozycja, tekstura, kierunek ściany, UV, ambient occlusion)
-- Jeden duży VBO/EBO z własnym alokatorem pamięci VRAM (`VramAllocator`)
+- 8 bajtów na ścianę bloku (pozycja, kierunek, tekstura, ambient occlusion, miejsce na światło); narożniki wylicza shader
+- Jeden bufor na wszystkie ściany, powiększany w razie potrzeby
+- Rysowane jest tylko to, co widzi kamera: kolumny, chunki i ściany zwrócone w jej stronę
+- Stałe 60 ticków na sekundę w grze i płynny obraz przy dowolnej liczbie klatek
 - `glMultiDrawElementsIndirect` z persistent-mapped buffer na komendy rysowania
 - Tablica tekstur (`GL_TEXTURE_2D_ARRAY`) 16×16
 - Osobny przebieg dla przezroczystej wody
@@ -98,6 +101,8 @@ ponawia próbę połączenia, dopóki serwer nie odpowie.
 |---|---|---|
 | `--port 1234` | oba | Port serwera |
 | `--host 127.0.0.1` | klient | Adres serwera |
+| `--vsync 0` | klient | Wyłącza synchronizację pionową |
+| `--fps-limit 120` | klient | Ogranicza liczbę klatek na sekundę |
 | `--seed 67` | serwer | Ziarno świata |
 
 Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
