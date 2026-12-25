@@ -309,7 +309,11 @@ std::optional<glm::vec3> World::findWakeUpPlace(glm::ivec3 bed, glm::vec3 feet) 
     if (get(bed) != Block::BED) return std::nullopt;
     constexpr int DEEPEST_STEP = 3; // a fall of three blocks does not hurt
     bool hasGround = false;
-    for (int depth = 1; depth <= DEEPEST_STEP; depth++) hasGround = hasGround || isSolid(get(glm::ivec3(glm::floor(feet + glm::vec3(0.0f, 0.1f, 0.0f))) - glm::ivec3(0, depth, 0)));
+    for (int depth = 0; depth <= DEEPEST_STEP && !hasGround; depth++) {
+        const Block below = get(glm::ivec3(glm::floor(feet + glm::vec3(0.0f, 0.1f, 0.0f))) - glm::ivec3(0, depth, 0));
+        if (below == Block::LAVA) break; // nobody should wake up in it
+        hasGround = isSolid(below);
+    }
     return hasGround && isFree(feet) ? std::optional(feet) : findStandingPlace(feet);
 }
 

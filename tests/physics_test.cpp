@@ -58,6 +58,20 @@ int main() {
     updateEntity(jumper, 1.0f, world);
     CHECK(std::abs(jumper.position.y - (14.0f - 1.8f)) < 1e-3f);
 
+    // A door that closed on the edge of a body: it can go back, but not through.
+    for (float inside : {0.03f, 0.4f}) {
+        Entity caught = playerAt({4.7f + inside, 10.0f, 0.5f});
+        caught.velocity = {3.0f, 0.0f, 0.0f};
+        updateEntity(caught, 1.0f, world);
+        CHECK(std::abs(caught.position.x - 4.7f - inside) < 1e-3f);
+        caught.velocity = {-1.0f, 0.0f, 0.0f};
+        updateEntity(caught, 1.0f, world);
+        CHECK(std::abs(caught.position.x - 3.7f - inside) < 1e-3f);
+        caught.velocity = {3.0f, 0.0f, 0.0f};
+        updateEntity(caught, 1.0f, world);
+        CHECK(std::abs(caught.position.x - 4.7f) < 1e-3f);
+    }
+
     // However it moves, a player never ends up inside a block.
     std::mt19937 random(3);
     std::uniform_real_distribution<float> speed(-30.0f, 30.0f);

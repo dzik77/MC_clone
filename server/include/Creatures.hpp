@@ -80,6 +80,7 @@ class Creatures {
 
         Creature* find(EntityId id) { auto it = all.find(id); return it == all.end() ? nullptr : &it->second; }
         const ankerl::unordered_dense::map<EntityId, Creature>& getAll() const { return all; }
+        bool isIn(DimensionId dimension, glm::ivec3 block) const; // any living creature
         bool isMonsterNear(DimensionId dimension, glm::vec3 position, float distance) const;
 
     private:

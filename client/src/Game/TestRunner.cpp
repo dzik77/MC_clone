@@ -582,6 +582,16 @@ void TestRunner::buildDoorScenario() {
     addHoldInput(PlayerInput::PLACE, 0.8); // held for long, but it opens only once
     addWaitFor("open", 3.0, [formAt] { return (formAt(0) & DoorForm::OPEN) && (formAt(1) & DoorForm::OPEN); });
     addScreenshot("open");
+    // The same door in a wall. The wall is only in this game, the server does not know it.
+    const auto setWall = [this, formAt](Block block) {
+        const glm::ivec3 along = formAt(0) & DoorForm::ALONG_Z ? glm::ivec3(0, 0, 1) : glm::ivec3(1, 0, 0);
+        for (int side : {-1, 1}) for (int height = 0; height < 2; height++) game.world.updateBlock(targetBlock + along * side + glm::ivec3(0, height, 0), block);
+    };
+    addAction("wall", [setWall] { setWall(Block::STONE); });
+    addWait(0.3);
+    addScreenshot("open_in_a_wall");
+    addAction("no wall", [setWall] { setWall(Block::AIR); });
+    addWait(0.3);
     addHoldInput(PlayerInput::FORWARD, 1.0);
     addAction("through", [this, walked] { if (walked() < 2.5f) fail("Cannot walk through an open door"); });
     addAction("look back", lookAtDoor);

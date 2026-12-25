@@ -28,8 +28,10 @@ void main() {
 
     // A flat panel, for doors: these bits say at which side of the block it lies.
     uint side = direction;
+    bool isPanel = false;
     if (direction >= 6u && (shape >> 16u & 255u) != 0u) {
         side = (shape >> 16u & 255u) - 1u;
+        isPanel = true;
         occlusion = uvec4(0u);
     }
 
@@ -41,6 +43,8 @@ void main() {
     if (!isWater && (shape >> 15u & 1u) == 1u) corner = 3u - corner; // seen from behind
 
     vec3 position = positions[gl_BaseInstance].xyz + block + FACE_CORNERS[side * 4u + corner];
+    // A little inside its block. Exactly at the side, the wall next to an open door would cover it.
+    if (isPanel) position -= 0.0625 * (side == 0u ? vec3(0, 0, 1) : side == 1u ? vec3(0, 0, -1) : side == 2u ? vec3(-1, 0, 0) : vec3(1, 0, 0));
     TexLayer = int(shape >> 24u) - 1;
     if (isWater) {
         // The surface lies a little below the edge of the block and moves slowly. The sides reach up to it,

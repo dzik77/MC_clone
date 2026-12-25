@@ -34,9 +34,9 @@ glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& wo
 bool checkOnGround(const Entity& entity, const IWorldAccessor& worldAccessor);
 
 struct RaycastResult {
-    bool hit;
-    glm::vec3 hitVoxel;
-    glm::vec3 placementVoxel;
+    bool hit = false;
+    glm::vec3 hitVoxel{0.0f};
+    glm::vec3 placementVoxel{0.0f};
 };
 // What stops a ray: SOLID for walls (camera, line of sight), TARGETABLE also for plants (hands).
 enum class RayStop { SOLID, TARGETABLE, STILL_WATER }; // the last one also stops at everything that can be aimed at

@@ -76,7 +76,8 @@ The owner asked for this before midnight: when the plan is finished, go on until
 - [x] 9.3 Slow lines: the one thing that was parked. Somebody with a slow connection could not join at all
 - [x] 9.4 Saplings: a felled tree never came back, and wood is the start of everything
 - [x] 9.5 Doors: houses only had holes, so a night in bed was not safe from monsters
-- [x] Review of 9.1 to 9.4, all six findings fixed (see "After the review" in the recaps). 9.5 was not reviewed by anybody else.
+- [x] Review of 9.1 to 9.4, all six findings fixed (see "After the review" in the recaps).
+- [x] Review of 9.5: an open door was invisible in a wall, and a closing door could freeze somebody. Fixed. The tag `night-phase-9` is from before these fixes.
 
 ## Parked
 

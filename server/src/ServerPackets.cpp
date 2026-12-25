@@ -347,7 +347,10 @@ void Server::useDoor(Player& player, glm::ivec3 position) {
     if (currentTick - player.lastDoorTick < 6) return; // everybody around is told each time
     player.lastDoorTick = currentTick;
     // A closed door is solid, so nobody may stand in it when it closes.
-    if (isOpen) for (int half = 0; half < 2; half++) if (isSomebodyIn(player.dimension, lower + glm::ivec3(0, half, 0))) return;
+    if (isOpen) for (int half = 0; half < 2; half++) {
+        const glm::ivec3 place = lower + glm::ivec3(0, half, 0);
+        if (isSomebodyIn(player.dimension, place) || creatures.isIn(player.dimension, place)) return;
+    }
     for (int half = 0; half < 2; half++) {
         const glm::ivec3 place = lower + glm::ivec3(0, half, 0);
         const Block now = world.getBlockAt(place);

@@ -3,6 +3,16 @@
 #include <algorithm>
 #include <iostream>
 
+namespace {
+    // Whether a body that is already partly inside a block moves out of it, seen along one axis. A closing door or a block
+    // that somebody places can reach a few centimetres into a body. If the block stopped every move, the body would be stuck.
+    bool leadsOut(float bodyMin, float bodyMax, float blockMin, float move) {
+        const bool isInside = bodyMin < blockMin + 1.0f && bodyMax > blockMin;
+        const float fromMiddle = (bodyMin + bodyMax) * 0.5f - (blockMin + 0.5f);
+        return isInside && (move > 0.0f ? fromMiddle >= 0.0f : fromMiddle <= 0.0f);
+    }
+}
+
 glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& worldAccessor) {
     glm::vec3 movementDelta(0.0f);
     if (deltaTime <= 0.0f) return movementDelta;
@@ -45,7 +55,7 @@ glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& wo
                         if (dy > 0.0f) {
                             if (entity.boundingBox.min.y < blockAABB.max.y && entity.boundingBox.max.y + dy > blockAABB.min.y) {
                                 float maxAllowedDy = blockAABB.min.y - entity.boundingBox.max.y;
-                                if (maxAllowedDy < dy) {
+                                if (maxAllowedDy < dy && !leadsOut(entity.boundingBox.min.y, entity.boundingBox.max.y, blockAABB.min.y, dy)) {
                                     dy = std::max(0.0f, maxAllowedDy);
                                     entity.velocity.y = 0.0f;
                                 }
@@ -53,7 +63,7 @@ glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& wo
                         } else if (dy < 0.0f) {
                             if (entity.boundingBox.max.y > blockAABB.min.y && entity.boundingBox.min.y + dy < blockAABB.max.y) {
                                 float minAllowedDy = blockAABB.max.y - entity.boundingBox.min.y;
-                                if (minAllowedDy > dy) {
+                                if (minAllowedDy > dy && !leadsOut(entity.boundingBox.min.y, entity.boundingBox.max.y, blockAABB.min.y, dy)) {
                                     dy = std::min(0.0f, minAllowedDy);
                                     entity.velocity.y = 0.0f;
                                 }
@@ -108,7 +118,7 @@ glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& wo
                         if (dx > 0.0f) {
                             if (entity.boundingBox.min.x < blockAABB.max.x && entity.boundingBox.max.x + dx > blockAABB.min.x) {
                                 float maxAllowedDx = blockAABB.min.x - entity.boundingBox.max.x;
-                                if (maxAllowedDx < dx) {
+                                if (maxAllowedDx < dx && !leadsOut(entity.boundingBox.min.x, entity.boundingBox.max.x, blockAABB.min.x, dx)) {
                                     dx = std::max(0.0f, maxAllowedDx);
                                     entity.velocity.x = 0.0f;
                                 }
@@ -116,7 +126,7 @@ glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& wo
                         } else if (dx < 0.0f) {
                             if (entity.boundingBox.max.x > blockAABB.min.x && entity.boundingBox.min.x + dx < blockAABB.max.x) {
                                 float minAllowedDx = blockAABB.max.x - entity.boundingBox.min.x;
-                                if (minAllowedDx > dx) {
+                                if (minAllowedDx > dx && !leadsOut(entity.boundingBox.min.x, entity.boundingBox.max.x, blockAABB.min.x, dx)) {
                                     dx = std::min(0.0f, minAllowedDx);
                                     entity.velocity.x = 0.0f;
                                 }
@@ -171,7 +181,7 @@ glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& wo
                         if (dz > 0.0f) {
                             if (entity.boundingBox.min.z < blockAABB.max.z && entity.boundingBox.max.z + dz > blockAABB.min.z) {
                                 float maxAllowedDz = blockAABB.min.z - entity.boundingBox.max.z;
-                                if (maxAllowedDz < dz) {
+                                if (maxAllowedDz < dz && !leadsOut(entity.boundingBox.min.z, entity.boundingBox.max.z, blockAABB.min.z, dz)) {
                                     dz = std::max(0.0f, maxAllowedDz);
                                     entity.velocity.z = 0.0f;
                                 }
@@ -179,7 +189,7 @@ glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& wo
                         } else if (dz < 0.0f) {
                             if (entity.boundingBox.max.z > blockAABB.min.z && entity.boundingBox.min.z + dz < blockAABB.max.z) {
                                 float minAllowedDz = blockAABB.max.z - entity.boundingBox.min.z;
-                                if (minAllowedDz > dz) {
+                                if (minAllowedDz > dz && !leadsOut(entity.boundingBox.min.z, entity.boundingBox.max.z, blockAABB.min.z, dz)) {
                                     dz = std::min(0.0f, minAllowedDz);
                                     entity.velocity.z = 0.0f;
                                 }

@@ -142,7 +142,7 @@ void Player::useHands(uint8_t input, PlayerState& state, const std::vector<Entit
         return;
     }
 
-    if (const Block aimed = worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel)); aim.hit && (aimed == Block::BED || isDoor(aimed))) {
+    if (const Block aimed = aim.hit ? worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel)) : Block::AIR; (aimed == Block::BED || isDoor(aimed))) {
         if (isNewClick) actions.push_back({HandAction::Kind::USE_BLOCK, glm::ivec3(aim.hitVoxel)});
         return;
     }
