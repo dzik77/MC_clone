@@ -2,28 +2,12 @@
 
 void FreeCamera::KeyboardInput(uint8_t input, float deltaTime) {
     float Velocity = MovementSpeed * deltaTime;
-    switch(input){
-        case 0b1: // W
-            Position += Front * Velocity;
-            break;
-        case 0b10: // S
-            Position -= Front * Velocity;
-            break;
-        case 0b100: // A
-            Position -= Right * Velocity;
-            break;
-        case 0b1000: // D
-            Position += Right * Velocity;
-            break;
-        case 0b10000: // SPACE
-            Position += WorldUp * Velocity;
-            break;
-        case 0b100000: // LEFT SHIFT
-            Position -= WorldUp * Velocity;
-            break;
-        default:
-            break;
-    }
+    if (input & PlayerInput::FORWARD) Position += Front * Velocity;
+    if (input & PlayerInput::BACK) Position -= Front * Velocity;
+    if (input & PlayerInput::LEFT) Position -= Right * Velocity;
+    if (input & PlayerInput::RIGHT) Position += Right * Velocity;
+    if (input & PlayerInput::JUMP) Position += WorldUp * Velocity;
+    if (input & PlayerInput::DOWN) Position -= WorldUp * Velocity;
 }
 
 void FreeCamera::MouseInput(float xoffset, float yoffset) {

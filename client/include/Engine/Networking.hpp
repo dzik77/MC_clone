@@ -12,6 +12,7 @@ class Player;
 class World;
 #include <IWorldAccesor.hpp>
 
+// One move that the server has not confirmed yet, with everything needed to repeat it.
 struct SavedClientState {
     uint32_t sequenceID;
     glm::vec3 predictedPosition;
@@ -21,6 +22,11 @@ struct SavedClientState {
     float dt;
 };
 
+// The connection to the server.
+//
+// Moves are shown at once and sent afterwards. Each one is remembered until the server answers.
+// If the server disagrees, the player goes back to the server's position and all newer moves are
+// played again on top, so a correction does not swallow the keys pressed in the meantime.
 class Networking {
 
     public:
@@ -36,19 +42,14 @@ class Networking {
         void pollEvents();
         void handleEvents(ENetEvent& event);
 
-        ENetPeer* getServerPeer() const { return serverPeer; }
-
     private:
 
-        // networking
         ENetHost* client;
         ENetAddress address;
         ENetPeer* serverPeer;
 
-        //chunks packet
         std::queue<ChunkPacket>* receivedChunks;
 
-        // client state
         Player* player;
         World* worldAccessor;
         int currentSequenceID = 1;

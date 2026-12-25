@@ -24,6 +24,8 @@ inline void setBoundingBoxForPlayer(Entity& entity) {
     entity.boundingBox.max = entity.position + glm::vec3(0.3f, 1.8f, 0.3f);
 }
 
+// Moves the entity by velocity * deltaTime and stops it at solid blocks. One axis after the other
+// (y, x, z), so it slides along walls instead of sticking to them. Returns the distance moved.
 glm::vec3 updateEntity(Entity& entity, float deltaTime, const IWorldAccessor& worldAccessor);
 bool checkOnGround(const Entity& entity, const IWorldAccessor& worldAccessor);
 
@@ -32,6 +34,8 @@ struct RaycastResult {
     glm::vec3 hitVoxel;
     glm::vec3 placementVoxel;
 };
+// Walks from block to block along the ray, without skipping any, until it meets a solid one.
+// hitVoxel is that block, placementVoxel the free one in front of it.
 RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, const IWorldAccessor& worldAccessor);
 
 constexpr float gravity = -32.0f; // m/s^2

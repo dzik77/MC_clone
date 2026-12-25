@@ -9,10 +9,6 @@
 #include <Engine/stb_image_write.h>
 
 namespace {
-    constexpr uint8_t INPUT_FORWARD = 0b1;
-    constexpr uint8_t INPUT_JUMP = 0b10000;
-    constexpr uint8_t INPUT_PLACE = 0b1000000;
-    constexpr uint8_t INPUT_BREAK = 0b10000000;
     constexpr double LOAD_TIMEOUT_SECONDS = 120.0;
 }
 
@@ -75,7 +71,7 @@ void TestRunner::buildSmokeScenario() {
         targetBlock = glm::ivec3(aim.hitVoxel);
     });
     // One frame of input each, so exactly one block is broken and one placed.
-    addHoldInput(INPUT_BREAK, 0.0);
+    addHoldInput(PlayerInput::BREAK, 0.0);
     addWait(0.4);
     addAction("check broken", [this] {
         const IWorldAccessor& world = game.world;
@@ -88,7 +84,7 @@ void TestRunner::buildSmokeScenario() {
         if (!aim.hit) return fail("Nothing to place a block against");
         targetBlock = glm::ivec3(aim.placementVoxel);
     });
-    addHoldInput(INPUT_PLACE, 0.0);
+    addHoldInput(PlayerInput::PLACE, 0.0);
     addWait(0.4);
     addAction("check placed", [this] {
         const IWorldAccessor& world = game.world;
@@ -100,7 +96,7 @@ void TestRunner::buildSmokeScenario() {
     });
     addScreenshot("placed");
     addAction("look ahead", [this] { game.player.setRotation(0.0f, -10.0f); });
-    addHoldInput(INPUT_FORWARD | INPUT_JUMP, 4.0);
+    addHoldInput(PlayerInput::FORWARD | PlayerInput::JUMP, 4.0);
     addAction("measure walk", [this] {
         metrics["walk_distance"] = glm::length(game.player.getPosition() - playerStart);
         if (metrics["walk_distance"] < 2.0) fail("The player did not walk");

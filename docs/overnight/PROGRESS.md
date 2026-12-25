@@ -24,13 +24,41 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 0.6 Baseline
 - [x] 1.1 Remove clutter
 - [x] 1.2 Split the big files
-- [ ] 1.3 The guide
-- [ ] 1.4 Comments
-- [ ] 1.5 README
+- [x] 1.3 The guide
+- [x] 1.4 Comments
+- [x] 1.5 README
+- [ ] 2.1 Compact chunk storage
+- [ ] 2.2 One worker pool
+- [ ] 2.3 Smaller geometry
+- [ ] 2.4 Culling, fences, diagonal neighbours
+- [ ] 2.5 Fixed 60 Hz client tick
+- [ ] 2.6 Greedy meshing (only if it helps)
+- [ ] 2.7 Before/after table, guide update
 
 ## Parked
 
 Nothing yet.
+
+## How to work on this
+
+- Gate for every step: `tools/check.sh --asan` (25 s). Add `--compare <folder>` with an earlier copy of
+  `test-output/smoke-nvidia` when the picture must not change.
+- Speed: `tools/benchmark.py "<step>"` (50 s, run it alone). `--skip-integrated` except once per phase.
+- Commit with `git add -A . ':!deps/FastNoise2'`: the edit in that submodule belongs to the owner.
+- `walked.png` changes a little between runs until step 2.5, because walking still uses real time.
+
+## Design for phase 2 (decided, not built yet)
+
+- **2.1** `core/include/Section.hpp`: immutable section, palette plus 0, 4 or 8 bits per block, held through
+  `std::shared_ptr<const Section>`. One shared section per block type for uniform ones. An edit builds a new
+  section and swaps the pointer, so mesh jobs keep reading the old one (B9). Client and server columns both
+  become an array of 16 such pointers.
+- **2.2** `core/include/WorkerPool.hpp`: priority queue ordered by distance to the player, threads from
+  `hardware_concurrency`. Jobs hold section pointers instead of columns. A column is meshed once, when its
+  8 neighbours are there.
+- **2.3** One 8-byte record per face in a storage buffer, `glMultiDrawArraysIndirect` with 6 vertices per face,
+  the shader picks the corner from `gl_VertexID`. Buffer grows by copying into one twice as large.
+- **2.4** Frustum test per column, then per section. Three frames in flight, each with its own fence.
 
 ## Notes
 

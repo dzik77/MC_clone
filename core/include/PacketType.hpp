@@ -16,6 +16,9 @@ enum class PacketType : uint8_t {
     UnloadChunkColumn = 9
 };
 
+// The structs below are sent byte for byte, so they are packed: no hidden gaps between members.
+// The first byte is always the type. Channel 0 carries what must arrive (chunks, edits,
+// corrections), channel 1 what may get lost because a newer one follows (moves).
 #pragma pack(push, 1)
 
 // In-memory, fully decompressed representation of one vertical chunk (used internally by the

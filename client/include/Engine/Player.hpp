@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <PlayerInput.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <PhysicsEngine.hpp>
 #include <Engine/Camera.hpp>
@@ -12,6 +13,7 @@ struct BlockUpdate{
     Block block;
 };
 
+// The player at this computer: movement, breaking and placing blocks, camera and body.
 class Player : Entity {
 
     public:
@@ -75,6 +77,7 @@ class Player : Entity {
             int32_t packed; // (partID << 3) | faceID)
         };
         enum class BodyPart : int32_t {
+            // Same order as the partTransforms array in the player shader
             Head = 0, Torso, RightArm, LeftArm, RightLeg, LeftLeg, Count
         };
         struct Mesh {

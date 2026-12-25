@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <Direction.hpp>
 
+// Ids below the threshold are solid: they stop players and hide the faces behind them.
+// Ids from the threshold on can be seen and walked through, and are drawn in a second pass.
 constexpr uint8_t TRANSPARENCY_THRESHOLD = 255;
 enum class Block: uint8_t {
     AIR = 0,
@@ -20,6 +22,7 @@ inline bool isTransparent(Block block){
     return (uint8_t)block >= TRANSPARENCY_THRESHOLD;
 }
 
+// Position of the texture in Game::texturePaths, counted from 1. 0 means no texture.
 inline int getTextureID(Block block, Direction direction){
     switch (block) {
         case Block::AIR:

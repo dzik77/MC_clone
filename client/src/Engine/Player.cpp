@@ -121,28 +121,28 @@ Player::Mesh Player::Mesh::buildHumanoid(bool withOverlay)
 void Player::handleInput(uint8_t input) {
 
     glm::vec3 movement(0.0f);
-    if (input & 0b1) { // W
+    if (input & PlayerInput::FORWARD) {
         movement += Front;
     }
-    if (input & 0b10) { // S
+    if (input & PlayerInput::BACK) {
         movement -= Front;
     }
-    if (input & 0b100) { // A
+    if (input & PlayerInput::LEFT) {
         movement -= Right;
     }
-    if (input & 0b1000) { // D
+    if (input & PlayerInput::RIGHT) {
         movement += Right;
     }
     if (glm::length(movement) > 0.0f) {
         movement = glm::normalize(movement) * MovementSpeed;
     }
-    if ((input & 0b10000) && onGround) { // SPACE
+    if ((input & PlayerInput::JUMP) && onGround) {
         velocity.y = JumpSpeed;
     }
     velocity = glm::vec3(movement.x, velocity.y, movement.z);
 
     // Block updates
-    if (input & 0b10000000) { // LEFT MOUSE BUTTON
+    if (input & PlayerInput::BREAK) {
         RaycastResult raycastResult = raycast(camera.getPosition(), camera.getFront(), 5.0f, *worldAccessor);
         if (raycastResult.hit) {
             worldAccessor->updateBlock(raycastResult.hitVoxel, Block::AIR);
@@ -153,7 +153,7 @@ void Player::handleInput(uint8_t input) {
             blockUpdate.isUpdate = false;
         }
     }
-    if (input & 0b1000000) { // RIGHT MOUSE BUTTON
+    if (input & PlayerInput::PLACE) {
         RaycastResult raycastResult = raycast(camera.getPosition(), camera.getFront(), 5.0f, *worldAccessor);
         AABB aabb;
         aabb.min = raycastResult.placementVoxel;

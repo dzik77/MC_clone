@@ -29,10 +29,16 @@ struct BufferAllocation {
     std::size_t indexCount;
 };
 
+// Every allocation gets room for this many extra blocks, so that placing a block usually fits
+// into the piece the section already has.
 constexpr std::size_t BLOCKS_FAT_ALLOCATION = 45;
 constexpr std::size_t VERTEX_FAT_ALLOCATION = BLOCKS_FAT_ALLOCATION * 6 * 4;
 constexpr std::size_t INDEX_FAT_ALLOCATION = BLOCKS_FAT_ALLOCATION * 6 * 4;
 
+// Hands out pieces of one large vertex buffer and one large index buffer.
+//
+// Free pieces are kept in two sorted sets: by size, to find the smallest one that fits, and by
+// offset, to find the neighbours to merge with when a piece is given back.
 class VramAllocator{
     public:
         VramAllocator() {}

@@ -16,6 +16,7 @@ struct ChunkPosition{
     glm::vec4 position;
 };
 
+// One 16x16x16 section: its mesh on the way to the GPU, and where that mesh ended up.
 class Chunk{
     public:
     Chunk();
@@ -72,6 +73,7 @@ inline int calculateVertexAO(bool side1, bool side2, bool corner) {
 
 
 
+// 16 sections on top of each other, with the blocks of all of them.
 class ChunkColumn{
     public:
     

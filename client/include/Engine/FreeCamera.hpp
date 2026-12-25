@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <PlayerInput.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <Direction.hpp> 
 

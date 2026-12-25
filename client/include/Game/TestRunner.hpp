@@ -27,7 +27,7 @@ class TestRunner {
         void endFrame();
 
         bool isFinished() const { return currentStep >= steps.size() || failed; }
-        // Same bit layout as Game::processInput builds from the keyboard.
+        // The scripted keys, see PlayerInput.
         uint8_t getInput() const { return input; }
 
         // Writes metrics.json and returns the exit code of the process.

@@ -5,6 +5,8 @@ struct SplinePoint {
     float noiseValue, heightValue;
 };
 
+// A curve through chosen points with straight lines between them. Turns a noise value into a height.
+// Add the points in ascending order of noiseValue.
 class TerrainSpline {
 
     private:

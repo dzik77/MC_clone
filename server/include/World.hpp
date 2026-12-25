@@ -25,6 +25,11 @@ struct ChunkSendBuffer {
     size_t length;
 };
 
+// All columns that at least one player can see.
+//
+// The main thread asks for a column with sentAndLoadChunkColumn. If it is missing, a generator thread
+// creates it and puts it into chunksToSend, from where the main thread stores and sends it. The map
+// itself is only ever touched by the main thread, so it needs no lock.
 class World : public IWorldAccessor {
     public:
 

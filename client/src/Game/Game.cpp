@@ -95,22 +95,18 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
     stbi_set_flip_vertically_on_load(true);
 
-    // networking
     networking.initialize(world.receivedChunks, player, world);
 
-    // shaders
     std::cout << "Loading shaders..." << std::endl;
     shaderWorld.initialize(vertexWorldShaderPath, fragmentWorldShaderPath);
     shaderPlayer.initialize(vertexPlayerShaderPath, fragmentPlayerShaderPath);
     std::cout << "Shaders loaded." << std::endl;
 
-    // textures
     loadTextures();
 
     world.initialize(textureArray.texture);
     
     
-    // player
     player.initialize(&world);
 
     if (options.isTest()) {
@@ -188,18 +184,13 @@ int Game::run() {
 
         if (testRunner) testRunner->beginFrame();
 
-        //input
         processInput(deltaTime);
-
-        // IMGUI
 
 #ifdef DEBUG
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 #endif
-
-        // render pipeline 
 
         glClearColor(0.2f,0.3f,0.3f,1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -231,12 +222,10 @@ int Game::run() {
         shaderWorld.use();
         world.renderTransparent(player.getPosition());
 
-        // physics
         if (physics && !freeCameraMode){
             player.updatePhysics(deltaTime);
         }
         
-        // networking
         networking.sendPlayerMovePacket(player.getCurrentState());
         BlockUpdate blockUpdate = player.getBlockUpdate();
         if (blockUpdate.isUpdate){
@@ -249,11 +238,8 @@ int Game::run() {
         }
         networking.pollEvents();
 
-        // loading chunks from server
-
         world.loadTerrain();
 
-        // IMGUI rendering
 #ifdef DEBUG
         world.renderDebugWindow(player.getPosition());
         ImGui::Render();
@@ -347,28 +333,28 @@ void Game::processInput(float deltaTime) {
 
     uint8_t input = 0;
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS){
-        input |= 0b1; // W
+        input |= PlayerInput::FORWARD;
     } 
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS){
-        input |= 0b10; // S
+        input |= PlayerInput::BACK;
     } 
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS){
-        input |= 0b100; // A
+        input |= PlayerInput::LEFT;
     } 
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS){
-        input |= 0b1000; // D
+        input |= PlayerInput::RIGHT;
     } 
     if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS){
-        input |= 0b10000; // SPACE
+        input |= PlayerInput::JUMP;
     }
     if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS){
-        input |= 0b100000; // LEFT SHIFT
+        input |= PlayerInput::DOWN;
     }
     if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS){
-        input |= 0b1000000; // RIGHT MOUSE BUTTON
+        input |= PlayerInput::PLACE;
     }
     if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS){
-        input |= 0b10000000; // LEFT MOUSE BUTTON
+        input |= PlayerInput::BREAK;
     }
 
     applyMovementInput(input, deltaTime);

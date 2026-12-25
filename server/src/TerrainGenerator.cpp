@@ -57,8 +57,6 @@ TerrainGenerator::TerrainGenerator(int seed) : seed(seed) {
 
 std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPosition) const {
 
-    // base terrain pass
-
     // Noise is sampled over a (CHUNK_SIZE + 2*borderMargin) square centered on the column so a
     // later decoration pass can read past the column's edge without needing neighboring columns.
     constexpr int paddedSize = WorldConfig::CHUNK_SIZE + 2 * borderMargin;
@@ -92,7 +90,8 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
         }
     }
 
-    // decoration pass 
+    // Trees. The world is divided into cells of treeMargin blocks with at most one tree each, placed by
+    // a hash of the cell. A neighbouring column finds the same tree and draws its own half of it.
 
     auto setBlockIfAir = [&](int x, int y, int z, Block block) {
         if (x < borderMargin || x >= paddedSize - borderMargin || z < borderMargin || z >= paddedSize - borderMargin || y < 0 || y >= WorldConfig::CHUNK_COLUMN_HEIGHT* WorldConfig::CHUNK_SIZE) return;

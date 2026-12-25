@@ -13,7 +13,7 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Generowanie terenu na 4 wątkach roboczych serwera
 
 **Sieć** (ENet, UDP, port `1234`)
-- Serwer autorytatywny, 60 ticków na sekundę, do 32 graczy
+- Serwer autorytatywny, około 60 ticków na sekundę, do 32 graczy
 - Predykcja ruchu po stronie klienta i rekoncyliacja ze stanem z serwera
 - Strumieniowanie chunków w promieniu widzenia (domyślnie 32 chunki) oraz ich wyładowywanie
 - Prosta kompresja chunków (warstwy i chunki jednolite wysyłane jako jeden bajt), patrz `core/include/ChunkCompression.hpp`
@@ -35,10 +35,15 @@ server/    Serwer: pętla ticków, generowanie świata, obsługa graczy
 client/    Klient: okno, renderowanie, sieć, sterowanie
   Shaders/   Shadery GLSL (świat, gracz)
   textures/  Tekstury bloków
+bot/       Gracze bez grafiki do testów obciążenia serwera
+tests/     Testy jednostkowe
+tools/     Skrypty: testy, porównywanie obrazów, pomiary wydajności
+docs/      Przewodnik po kodzie i dziennik zmian
 deps/      Submoduł FastNoise2
 ```
 
-> Katalog `src/` zawiera starszą, jednoprocesową wersję gry i nie jest budowany przez CMake.
+Jak to wszystko działa razem, pokazuje interaktywny przewodnik [`docs/guide/index.html`](docs/guide/index.html)
+(po angielsku, otwiera się w przeglądarce bez internetu). Historia zmian z opisami jest w [`docs/journal/`](docs/journal/).
 
 ## Wymagania
 
@@ -71,7 +76,14 @@ Powstają dwa pliki wykonywalne: `build/server_app` i `build/client_app`. Shader
 
 ## Uruchamianie
 
-Najpierw serwer, potem klient (w osobnych terminalach):
+Najprościej (Linux): jedno polecenie buduje grę, uruchamia serwer i klienta, a na laptopie lub komputerze z dwiema
+kartami wybiera kartę NVIDIA:
+
+```bash
+./play.sh
+```
+
+Ręcznie, w osobnych terminalach:
 
 ```bash
 cd build
@@ -79,9 +91,16 @@ cd build
 ./client_app
 ```
 
-Klient łączy się z `127.0.0.1:1234` i ponawia próbę, dopóki serwer nie odpowie. Klient trzeba uruchamiać z katalogu, w którym leży, bo shadery i tekstury są ładowane ze ścieżek względnych.
+Klienta trzeba uruchamiać z katalogu, w którym leży, bo shadery i tekstury są ładowane ze ścieżek względnych. Klient
+ponawia próbę połączenia, dopóki serwer nie odpowie.
 
-W konsoli serwera wpisz `exit`, żeby go zatrzymać.
+| Opcja | Program | Znaczenie |
+|---|---|---|
+| `--port 1234` | oba | Port serwera |
+| `--host 127.0.0.1` | klient | Adres serwera |
+| `--seed 67` | serwer | Ziarno świata |
+
+Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 
 ## Sterowanie
 
@@ -97,6 +116,15 @@ W konsoli serwera wpisz `exit`, żeby go zatrzymać.
 | `P` | Włączanie/wyłączanie fizyki |
 | `F1` | Zwolnienie kursora myszy |
 | `Esc` | Wyjście |
+
+## Testy
+
+```bash
+tools/check.sh
+```
+
+Buduje projekt, uruchamia testy jednostkowe i krótką grę w ukrytym oknie na obu kartach graficznych. Zrzuty ekranu trafiają
+do `test-output/`. `tools/benchmark.py --dry-run test` mierzy wydajność.
 
 ## Opcje deweloperskie
 

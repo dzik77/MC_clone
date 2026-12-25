@@ -26,6 +26,8 @@ struct ServerOptions {
     std::string metricsFile; // written on shutdown, empty means none
 };
 
+// Owns the true state of the game. Everything happens in ticks on the main thread; only terrain is
+// generated in the background.
 class Server{
     public:
 
