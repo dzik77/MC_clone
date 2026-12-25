@@ -64,7 +64,9 @@ void World::updateBlock(glm::ivec3 position, Block block) {
     if (it == columns.end()) return;
 
     const glm::ivec3 local = ChunkMath::localPosition(position);
-    if (it->second->blocks.get(local.x, local.y, local.z) == block) return;
+    const Block before = it->second->blocks.get(local.x, local.y, local.z);
+    if (before == block) return;
+    if (block == Block::AIR && brokenBlocks.size() < 50) brokenBlocks.push_back({position, before});
     it->second->blocks.set(local.x, local.y, local.z, block);
 
     const int flat = local.z * WorldConfig::CHUNK_SIZE + local.x;

@@ -114,6 +114,7 @@ class TestRunner {
         void buildAnimalsScenario();
         void buildLookScenario();
         void buildLightScenario();
+        void buildParticlesScenario();
         void buildSwimScenario();
         void buildTravelScenario();
         std::optional<glm::ivec3> findCave() const;
@@ -137,5 +138,6 @@ class TestRunner {
         void buildMovementScenario();
 
         std::vector<uint8_t> readPixels() const;
+        size_t particlesBefore = 0;
         void writeScreenshot(const std::string& name);
 };

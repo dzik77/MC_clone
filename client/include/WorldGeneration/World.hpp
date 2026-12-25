@@ -49,6 +49,9 @@ class World : public IWorldAccessor {
         Block getBlockAt(const glm::ivec3& position) const override;
         void updateBlock(glm::ivec3 position, Block block) override;
 
+        // Blocks that have disappeared since the last call, for the pieces that fly around
+        std::vector<std::pair<glm::ivec3, Block>> takeBrokenBlocks() { return std::exchange(brokenBlocks, {}); }
+
         // Climate where somebody stands, mild where nothing is known. For sky, fog and weather.
         struct LocalClimate { float temperature = 0.5f, humidity = 0.5f; Biome biome = Biome::PLAINS; };
         LocalClimate getClimateAt(glm::vec3 position) const;
@@ -98,6 +101,7 @@ class World : public IWorldAccessor {
         WorldRenderer renderer; // declared before the columns: they give their GPU memory back when destroyed
         FarTerrainRenderer far;
         std::vector<FarTerrain::Id> farRequests;
+        std::vector<std::pair<glm::ivec3, Block>> brokenBlocks;
         glm::ivec2 lastMapCenter{INT32_MAX};
         void updateColumnMap(glm::ivec2 center);
         glm::mat4 lastViewProjection{1.0f};

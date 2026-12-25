@@ -122,6 +122,7 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
     world.initialize(textureArray.texture);
     itemRenderer.initialize(textureArray.texture);
+    particles.initialize(textureArray.texture);
     icons.initialize(textureArray.texture);
     
     
@@ -159,6 +160,7 @@ Game::~Game(){
     sceneRenderer.clean();
     screenBuffer.clean();
     itemRenderer.clean();
+    particles.clean();
     icons.clean();
     world.clean();
     textureArray.clean();
@@ -284,6 +286,7 @@ void Game::tick() {
     if (!isTimeFrozen) playerState.worldTime += 1.0;
     // Clouds gather and leave within half a minute.
     if (playerState.shownRain >= 0.0f) playerState.shownRain += std::clamp(playerState.rain - playerState.shownRain, -0.0006f, 0.0006f);
+    if (!isTimeFrozen) tickParticles();
     if (!playerState.isAlive()) return player.standStill(); // the server ignores the dead
     const uint8_t input = readInput();
     // Without the ground below, the player would fall through the world while it loads.
@@ -302,6 +305,22 @@ void Game::tick() {
         }
     }
 
+}
+
+void Game::tickParticles() {
+    for (const auto& [position, block] : world.takeBrokenBlocks()) particles.addBrokenBlock(position, block, world);
+    const IWorldAccessor& blocks = world;
+    static int ticks = 0;
+    if (player.getDigProgress() > 0.0f && ticks++ % 4 == 0) {
+        const glm::ivec3 place = player.getDigPosition();
+        if (blocks.getBlockAt(place) != Block::AIR) particles.addDigging(place, blocks.getBlockAt(place), player.getEyePosition(), world);
+    }
+    const glm::vec3 feet = player.getPosition();
+    const bool isInWater = blocks.getBlockAt(glm::floor(feet + glm::vec3(0.0f, 0.2f, 0.0f))) == Block::WATER;
+    const float falling = -player.getVelocity().y;
+    if (isInWater && !wasInWater && !freeCameraMode && falling > 2.0f) particles.addSplash(glm::vec3(feet.x, std::floor(feet.y + 0.2f) + 0.9f, feet.z), falling, world);
+    wasInWater = isInWater;
+    particles.tick(freeCameraMode ? freeCamera.getPosition() : player.getEyePosition(), playerState.dimension, world);
 }
 
 // The free camera is for looking around, so it moves with every frame. The player is taken along.

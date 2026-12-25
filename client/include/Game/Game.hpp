@@ -9,6 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <Engine/Camera.hpp>
+#include <WorldGeneration/Particles.hpp>
 #include <WorldGeneration/World.hpp>
 #include <string>
 #include <Engine/stb_image.h>
@@ -72,6 +73,9 @@ class Game{
         // The other players
         RemoteEntities entities;
         EntityRenderer entityRenderer;
+        Particles particles;
+        bool wasInWater = false;
+        void tickParticles();
         WalkAnimation ownAnimation;
         bool showsEntities = true; // tests hide them to compare pictures
         EntityPose getOwnPose(float seconds);

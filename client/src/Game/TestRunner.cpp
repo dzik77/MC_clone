@@ -49,6 +49,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildLookScenario();
     } else if (options.testScenario == "light") {
         buildLightScenario();
+    } else if (options.testScenario == "particles") {
+        buildParticlesScenario();
     } else if (options.testScenario == "swim") {
         buildSwimScenario();
     } else if (options.testScenario == "travel") {
@@ -169,6 +171,49 @@ std::optional<glm::ivec3> TestRunner::findCave() const {
 }
 
 // A cave is dark, a torch lights it, and without the torch it is exactly as dark as before.
+// Pieces of blocks, torches and lava next to the start. The blocks are changed only on the client.
+void TestRunner::buildParticlesScenario() {
+    addWaitUntilLoaded();
+    const auto place = [this](int forward, int up, int side) {
+        return glm::ivec3(glm::floor(playerStart)) + glm::ivec3(forward, up, side);
+    };
+    const auto set = [this](glm::ivec3 position, Block block) { static_cast<IWorldAccessor&>(game.world).updateBlock(position, block); };
+    addAction("build", [this, place, set] {
+        game.showsHud = false;
+        for (int x = 1; x <= 6; x++) for (int z = -4; z <= 4; z++) for (int y = 0; y <= 4; y++) set(place(x, y, z), y == 0 ? Block::STONE : Block::AIR);
+        for (int z = -3; z <= 3; z++) set(place(5, 1, z), z == -3 ? Block::GRASS : z == 0 ? Block::OAK_LEAVES : z == 3 ? Block::LAVA : Block::STONE);
+        set(place(3, 1, -1), Block::TORCH);
+        set(place(3, 1, 2), Block::TORCH);
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(glm::vec3(place(0, 2, 0)) + glm::vec3(0.0f, 0.9f, 0.5f));
+        game.freeCamera.setRotation(0.0f, -18.0f);
+        game.particles.clear();
+    });
+    addWait(4.0);
+    addAction("torches", [this] {
+        metrics["particles_torches"] = static_cast<double>(game.particles.getCount());
+        if (game.particles.getCount() < 2) fail("The torches make no smoke");
+    });
+    addScreenshot("torches");
+    addAction("break", [this, place, set] {
+        particlesBefore = game.particles.getCount();
+        for (int z : {-3, 0, 1}) set(place(5, 1, z), Block::AIR);
+    });
+    addWait(0.15);
+    addAction("pieces", [this] {
+        metrics["particles_broken"] = static_cast<double>(game.particles.getCount());
+        if (game.particles.getCount() < particlesBefore + 60) fail("Broken blocks leave no pieces");
+    });
+    addScreenshot("broken");
+    // All of them must go away again. What stays comes from the torches and the lava.
+    addAction("clean up", [this, place, set] { for (glm::ivec3 position : {place(3, 1, -1), place(3, 1, 2), place(5, 1, 3)}) set(position, Block::AIR); });
+    addWait(3.0);
+    addAction("gone", [this] {
+        metrics["particles_left"] = static_cast<double>(game.particles.getCount());
+        if (game.particles.getCount() > 5) fail("The pieces do not go away");
+    });
+}
+
 void TestRunner::buildLightScenario() {
     addWaitUntilLoaded();
     auto cave = std::make_shared<glm::ivec3>(0);
@@ -444,7 +489,12 @@ void TestRunner::buildSwimScenario() {
         metrics["swim_distance"] = glm::length(glm::vec2(game.player.getPosition().x - targetBlock.x, game.player.getPosition().z - targetBlock.z));
         if (metrics["swim_distance"] < 3.0) fail("The player does not swim forward");
         expectNoCorrections();
+        game.particles.clear();
     });
+    addFall(8.0f);
+    addWaitFor("splash", 5.0, [this] { return game.particles.getCount() > 20; });
+    addWait(0.12);
+    addScreenshot("splash");
 }
 
 void TestRunner::buildBenchScenario() {
@@ -1215,6 +1265,7 @@ int TestRunner::finish() {
     metrics["opengl_errors"] = openGLErrors;
     metrics["rss_mib"] = ProcessStats::residentMiB();
     metrics["rss_peak_mib"] = ProcessStats::peakResidentMiB();
+    metrics["particles"] = static_cast<double>(game.particles.getCount());
     metrics["far_tiles_sent_twice"] = game.world.getFarTileRepeats();
     metrics["far_tiles"] = static_cast<double>(game.world.getFarTileCount());
     metrics["visibility_search_ms_max"] = game.world.getLongestSearch();

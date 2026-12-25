@@ -76,6 +76,7 @@ play "survival" survival survival --server-args "--mode survival"
 play "animals" animals animals --server-args "--mode survival --creatures 1"
 play "monsters" monsters monsters --server-args "--mode survival --creatures 1 --time 54000"
 play "light in a cave" light light
+play "particles" particles particles
 play "swimming" swim swim --server-args "--spawn-x -64 --spawn-z -64"
 play "snow at sunset" look weather --server-args "--spawn-x 320 --spawn-z 592 --weather 100 --time 35300"
 play "through a door in the forest" quiet quiet-door --server-args "--spawn-x 320 --spawn-z 150 --strangers 0"

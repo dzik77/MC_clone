@@ -15,6 +15,7 @@ void Game::connectAndWait() {
 void Game::enterWorld() {
     isInWorld = true;
     world.enter(playerState.dimension);
+    particles.clear();
     networking.sendCreepiness(static_cast<Creepiness>(settings.creepiness));
 }
 
@@ -49,7 +50,10 @@ void Game::updateSession() {
     if (!isInWorld) return;
 
     networking.pollEvents();
-    if (std::exchange(playerState.wasTeleported, false)) freeCameraMode = false; // it would carry the player back
+    if (std::exchange(playerState.wasTeleported, false)) {
+        freeCameraMode = false; // it would carry the player back
+        particles.clear();
+    }
     if (!networking.isConnected()) {
         if (testRunner) testRunner->fail(networking.getProblem());
         return leaveWorld(networking.getProblem());

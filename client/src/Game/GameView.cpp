@@ -130,6 +130,7 @@ void Game::drawWorld(float seconds) {
             itemRenderer.draw(pose.heldItem, glm::translate(model, glm::vec3(-0.5f, 0.0f, -0.5f)), pose.light);
         }
     }
+    if (showsEntities) particles.draw(testRunner && testRunner->isLockstep() ? 1.0f : timestep.getProgress());
     sceneRenderer.drawSky();
 
     shaderWorld.use();

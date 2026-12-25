@@ -67,7 +67,7 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] Benchmark of phase 7: 0.73 ms
 - [x] Findings of the review of phase 6 fixed
 - [ ] Review of phase 7
-- [ ] 8.1 Particles
+- [x] 8.1 Particles
 - [ ] 8.2 More mobs, 8.3 ruins and villages, 8.4 flowing water, 8.5 chat, 8.6 minimap
 
 ## Parked
