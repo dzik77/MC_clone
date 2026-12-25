@@ -37,6 +37,7 @@ void Game::updateSession() {
     if (!isInWorld) return;
 
     networking.pollEvents();
+    if (std::exchange(playerState.wasTeleported, false)) freeCameraMode = false; // it would carry the player back
     if (!networking.isConnected()) {
         if (testRunner) testRunner->fail(networking.getProblem());
         return leaveWorld(networking.getProblem());

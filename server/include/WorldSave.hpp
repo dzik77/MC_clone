@@ -26,6 +26,17 @@ struct PlayerRecord {
 };
 static_assert(sizeof(PlayerRecord) == 28 + 4 * Inventory::SLOTS);
 
+// Something lying on the ground.
+struct ItemRecord {
+    glm::vec3 position{0.0f};
+    DimensionId dimension = 0;
+    uint8_t unused = 0;
+    Item item = Item::NONE;
+    uint8_t count = 0;
+    uint8_t unused2 = 0;
+    int32_t age = 0;
+};
+
 // Everything that cannot be made again from the seed: edited sections and players.
 //
 // All edits stay in memory, which is cheap because only edited sections count. Files are grouped into
@@ -54,6 +65,10 @@ class WorldSave {
         void storePlayer(const std::string& name, const PlayerRecord& record);
         std::optional<PlayerRecord> findPlayer(const std::string& name) const;
 
+        // Things on the ground belong to no player and no section, so they are saved as a list.
+        void storeItems(std::vector<ItemRecord> records);
+        const std::vector<ItemRecord>& getItems() const { return items; }
+
         // Writes what has changed since the last call, in the background.
         void saveChanges();
         void waitUntilWritten();
@@ -77,6 +92,7 @@ class WorldSave {
         int seed;
         ankerl::unordered_dense::map<glm::ivec2, Region, IVec2Hash> regions;
         std::map<std::string, PlayerRecord> players;
+        std::vector<ItemRecord> items;
         bool havePlayersChanged = false;
         int lockFile = -1;
 

@@ -10,6 +10,7 @@ struct PlayerState {
     GameMode mode = GameMode::SURVIVAL;
     int health = 20;
     double worldTime = DayTime::DAY_LENGTH / 4.0; // runs on by itself between the messages
+    bool wasTeleported = false;                   // since the last frame
     bool hasInventory = false;                    // the first message also chooses the slot
 
     Item heldItem() const { return inventory.slots[selectedSlot].item; }

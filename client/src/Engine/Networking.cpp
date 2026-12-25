@@ -383,6 +383,7 @@ void Networking::handleTeleport(const TeleportPacket& teleport) {
     player->setPosition(teleport.position);
     player->setRotation(teleport.yaw, teleport.pitch);
     player->restoreMotion(glm::vec3(0.0f), false);
+    state->wasTeleported = true;
     // Whatever the server still says about older moves is about the old place.
     clientStateHistory.clear();
     lastAnsweredSequenceID = currentSequenceID - 1;

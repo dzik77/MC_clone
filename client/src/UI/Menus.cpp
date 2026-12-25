@@ -45,6 +45,7 @@ void Menus::applyStyle() {
     style.ScaleAllSizes(scale());
     style.FontScaleMain = scale();
     ImGui::GetStyle() = style;
+    appliedScale = scale();
 }
 
 void Menus::open(Screen next) {

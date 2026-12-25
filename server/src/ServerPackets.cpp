@@ -11,6 +11,7 @@ namespace {
     // Far more than a player can move in a tick. It limits how much work one packet can cause.
     constexpr float MAX_MOVE = 300.0f;
     constexpr int MAX_PACKETS_PER_TICK = 100;
+    constexpr uint32_t TICKS_BETWEEN_DROPS = 6; // or one player could cover the ground with items
     // The server hears of moves and clicks at slightly different times, so it is a little more generous.
     constexpr float REACH_TOLERANCE = 1.5f;
     constexpr float WORLD_LIMIT = 8'000'000.0f; // beyond this a float cannot tell half blocks apart
@@ -44,12 +45,23 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
         if (type == PacketType::Login) handleLogin(peer, data, length);
         return;
     }
+    // After a pause of the network many moves arrive at once. The ones left out do not matter, because each
+    // says where the player is, not how far it went. A lost click would matter, so moves are counted apart.
+    if (type == PacketType::PlayerMove) {
+        if (++it->second.movesThisTick > MAX_PACKETS_PER_TICK) return;
+        if (const auto packet = readPacket<PlayerMovePacket>(data, length)) handleMove(it->second, *packet);
+        return;
+    }
     if (++it->second.packetsThisTick > MAX_PACKETS_PER_TICK) return;
     switch (type) {
-        case PacketType::PlayerMove:
-            if (const auto packet = readPacket<PlayerMovePacket>(data, length)) handleMove(it->second, *packet);
-            break;
         case PacketType::SelectSlot:
+            // Also for the dead, or the client would hold something else than the server believes.
+            if (const auto packet = readPacket<SelectSlotPacket>(data, length); packet && packet->slot < Inventory::HOTBAR) {
+                const Item before = it->second.heldItem();
+                it->second.selectedSlot = packet->slot;
+                if (it->second.heldItem() != before) it->second.isDigging = false; // another tool starts again
+            }
+            break;
         case PacketType::MoveItems:
         case PacketType::Craft:
         case PacketType::TakeCreative:
@@ -223,6 +235,7 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
     if (!isReplaceable(current)) return "occupied";
     if (!isSolid(block)) return "";
     for (const auto& [id, other] : players) {
+        if (!other.isAlive()) continue; // nobody can see them
         Entity body;
         body.position = other.position;
         setBoundingBoxForPlayer(body);
@@ -242,7 +255,7 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
     packet.position = position;
     if (!checkEdit(author, position, block).empty()) {
         // The author has already changed the block on their own screen. Tell them what is really there.
-        if (!isEditable(position) || !world.isGenerated(ChunkMath::columnOf(position))) return;
+        if (!ChunkMath::isInsideHeight(position.y) || !world.isGenerated(ChunkMath::columnOf(position))) return;
         packet.block = world.getBlockAt(position);
         send(author.peer, packet);
         author.hasInventoryChanged = true;
@@ -277,8 +290,7 @@ void Server::breakBlock(glm::ivec3 position, Item tool, bool dropsItems) {
     changeBlock(position, Block::AIR);
     if (dropsItems) {
         Item item = dropOf(block, tool);
-        const bool isLeaves = block >= Block::OAK_LEAVES && block <= Block::ACACIA_LEAVES;
-        if (isLeaves && nextEntityId % 12 == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
+        if (isLeaves(block) && nextEntityId % 12 == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
         const glm::vec3 center = glm::vec3(position) + glm::vec3(0.5f, 0.3f, 0.5f);
         const EntityId id = nextEntityId++;
         if (item != Item::NONE) creatures.drop(id, 0, center, {0.0f, 2.5f, 0.0f}, {item, 1}, 20);
@@ -294,17 +306,11 @@ void Server::breakBlock(glm::ivec3 position, Item tool, bool dropsItems) {
 
 void Server::handleInventoryPacket(PlayerId id, Player& player, const uint8_t* data, size_t length) {
 
-    // Whatever comes out of this, the client gets the true state at the end of the tick. Only the choice
-    // of a slot is not answered: the client knows already, and an echo could overtake the next choice.
-    if (static_cast<PacketType>(data[0]) != PacketType::SelectSlot) player.hasInventoryChanged = true;
+    // Whatever comes out of this, the client gets the true state at the end of the tick. The choice of a slot
+    // is not among these packets: the client knows already, and an echo could overtake the next choice.
+    player.hasInventoryChanged = true;
     if (!player.isAlive()) return;
     switch (static_cast<PacketType>(data[0])) {
-        case PacketType::SelectSlot:
-            if (const auto packet = readPacket<SelectSlotPacket>(data, length); packet && packet->slot < Inventory::HOTBAR) {
-                player.selectedSlot = packet->slot;
-                player.isDigging = false;
-            }
-            break;
         case PacketType::MoveItems:
             if (const auto packet = readPacket<MoveItemsPacket>(data, length)) player.inventory.move(packet->from, packet->to, packet->count);
             break;
@@ -337,10 +343,11 @@ void Server::handleInventoryPacket(PlayerId id, Player& player, const uint8_t* d
             break;
         }
         case PacketType::DropItem:
-            if (const auto packet = readPacket<DropItemPacket>(data, length); packet && packet->slot < Inventory::SLOTS) {
+            if (const auto packet = readPacket<DropItemPacket>(data, length); packet && packet->slot < Inventory::SLOTS && currentTick - player.lastDropTick >= TICKS_BETWEEN_DROPS) {
                 ItemStack& slot = player.inventory.slots[packet->slot];
                 const uint8_t count = std::min(packet->count, slot.count);
                 if (count == 0) break;
+                player.lastDropTick = currentTick;
                 const float yaw = glm::radians(player.yaw);
                 const glm::vec3 forward(std::cos(yaw), 0.25f, std::sin(yaw));
                 const EntityId item = nextEntityId++;

@@ -16,7 +16,7 @@ struct Player {
     bool onGround = false;
     DimensionId dimension = 0;
     uint32_t lastProcessedInputSequenceID = 0;
-    int packetsThisTick = 0;
+    int packetsThisTick = 0, movesThisTick = 0;
     uint8_t teleportCount = 0; // moves with another count are from before the last teleport
 
     GameMode mode = GameMode::SURVIVAL;
@@ -27,7 +27,7 @@ struct Player {
     static constexpr float FULL_HEALTH = 20.0f;
     float health = FULL_HEALTH;
     bool isAlive() const { return health > 0.0f; }
-    uint32_t lastHurtTick = 0, lastAttackTick = 0;
+    uint32_t lastHurtTick = 0, lastAttackTick = 0, lastDropTick = 0;
     float highestFall = 0.0f;  // where the current fall began
     int ticksUnderWater = 0;
     bool isNew = true;

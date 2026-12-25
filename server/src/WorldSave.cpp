@@ -1,4 +1,6 @@
 #include <WorldSave.hpp>
+#include <algorithm>
+#include <cmath>
 #include <ByteStream.hpp>
 #include <ChunkCompression.hpp>
 #include <chrono>
@@ -18,7 +20,7 @@ namespace {
 
     constexpr uint32_t REGION_MAGIC = 0x5247434D; // "MCGR"
     constexpr uint32_t PLAYERS_MAGIC = 0x5047434D; // "MCGP"
-    constexpr uint16_t FORMAT_VERSION = 2;
+    constexpr uint16_t FORMAT_VERSION = 3;
 
     std::vector<uint8_t> readFile(const std::filesystem::path& file) {
         std::ifstream stream(file, std::ios::binary);
@@ -114,6 +116,12 @@ std::optional<PlayerRecord> WorldSave::findPlayer(const std::string& name) const
     return it == players.end() ? std::nullopt : std::optional(it->second);
 }
 
+void WorldSave::storeItems(std::vector<ItemRecord> records) {
+    if (records.empty() && items.empty()) return;
+    items = std::move(records);
+    havePlayersChanged = true;
+}
+
 // ---------------------------------------------------------------------------------------------
 // On disk
 // ---------------------------------------------------------------------------------------------
@@ -143,7 +151,7 @@ void WorldSave::saveChanges() {
     if (havePlayersChanged) {
         havePlayersChanged = false;
         writer.submit({0, 0}, [file = folder / "world.txt", bytes = packSettings()] { writeFile(file, bytes); }); // the time
-        writer.submit({0, 0}, [this, file = folder / "players.dat", copy = players] {
+        writer.submit({0, 0}, [this, file = folder / "players.dat", copy = players, items = items] {
             ByteWriter out;
             out.write(PLAYERS_MAGIC);
             out.write(FORMAT_VERSION);
@@ -152,6 +160,8 @@ void WorldSave::saveChanges() {
                 out.writeString(name);
                 out.write(record);
             }
+            out.write(static_cast<uint32_t>(items.size()));
+            for (const ItemRecord& item : items) out.write(item);
             if (writeFile(file, out.bytes)) return;
             std::lock_guard<std::mutex> lock(failedMutex);
             havePlayersFailed = true;
@@ -234,6 +244,21 @@ void WorldSave::loadRegion(const std::filesystem::path& file) {
     }
 }
 
+namespace {
+    // A file can be damaged or edited by hand. The rest of the server relies on these rules.
+    bool repair(ItemStack& stack) {
+        if (stack.count == 0 || !isKnownItem(stack.item)) stack = {};
+        stack.count = std::min(stack.count, infoOf(stack.item).maxCount);
+        return stack.count > 0;
+    }
+    void repair(PlayerRecord& record) {
+        for (ItemStack& stack : record.inventory.slots) repair(stack);
+        record.health = std::isfinite(record.health) ? std::clamp(record.health, 0.0f, 20.0f) : 20.0f;
+        if (!std::isfinite(record.yaw) || !std::isfinite(record.pitch)) record.yaw = record.pitch = 0.0f;
+        if (record.mode > GameMode::CREATIVE) record.mode = GameMode::SURVIVAL;
+    }
+}
+
 void WorldSave::loadPlayers() {
     const std::filesystem::path file = folder / "players.dat";
     if (!std::filesystem::exists(file)) return;
@@ -245,6 +270,16 @@ void WorldSave::loadPlayers() {
     for (uint32_t i = 0; i < count && isValid && !in.hasFailed(); i++) {
         const std::string name = in.readString();
         loaded[name] = in.read<PlayerRecord>();
+        repair(loaded[name]);
+    }
+    const uint32_t itemCount = isValid && !in.hasFailed() ? in.read<uint32_t>() : 0;
+    for (uint32_t i = 0; i < itemCount && !in.hasFailed(); i++) {
+        ItemRecord record = in.read<ItemRecord>();
+        ItemStack stack{record.item, record.count};
+        const bool isPlace = std::isfinite(record.position.x) && std::isfinite(record.position.y) && std::isfinite(record.position.z);
+        if (!repair(stack) || !isPlace) continue;
+        record.count = stack.count;
+        items.push_back(record);
     }
     if (!isValid || !in.isComplete()) return setAside(file);
     players = std::move(loaded);

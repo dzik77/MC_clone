@@ -1,6 +1,7 @@
 // A saved world comes back the same, and a damaged file neither crashes the server nor gets lost.
 #include "check.hpp"
 #include <WorldSave.hpp>
+#include <cmath>
 #include <fstream>
 
 int main() {
@@ -21,6 +22,15 @@ int main() {
         ann.position = {1.5f, 70.0f, -8.25f};
         ann.inventory.add(Item::DIAMOND, 70);
         save.storePlayer("Ann", ann);
+        // Values that no honest server writes are put right when they are read.
+        PlayerRecord broken = ann;
+        broken.health = std::nanf("");
+        broken.mode = static_cast<GameMode>(9);
+        broken.inventory.slots[3] = {Item::DIAMOND, 0};
+        broken.inventory.slots[4] = {static_cast<Item>(60000), 5};
+        broken.inventory.slots[5] = {Item::DIAMOND, 255};
+        save.storePlayer("Broken", broken);
+        save.storeItems({{glm::vec3(1.0f, 80.0f, 2.0f), 0, 0, Item::DIAMOND, 7, 0, 100}});
         save.worldTime = 777;
         save.saveChanges();
         // Edits after the save was started belong to the next one.
@@ -39,6 +49,10 @@ int main() {
         CHECK(save.findPlayer("Ann") && save.findPlayer("Ann")->position == glm::vec3(1.5f, 70.0f, -8.25f));
         CHECK(save.findPlayer("Ann")->inventory.countOf(Item::DIAMOND) == 70 && save.worldTime == 777);
         CHECK(!save.findPlayer("Bob"));
+        const PlayerRecord repaired = *save.findPlayer("Broken");
+        CHECK(repaired.health == 20.0f && repaired.mode == GameMode::SURVIVAL);
+        CHECK(repaired.inventory.slots[3].isEmpty() && repaired.inventory.slots[4].isEmpty() && repaired.inventory.slots[5].count == 64);
+        CHECK(save.getItems().size() == 1 && save.getItems()[0].count == 7 && save.getItems()[0].age == 100);
     }
     const fs::path file = folder / "regions" / "-1.-2.region";
     {

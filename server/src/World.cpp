@@ -127,17 +127,48 @@ bool World::isGenerated(glm::ivec2 position) const {
 }
 
 glm::vec3 World::getSpawn() {
-    if (spawn) return *spawn;
     constexpr int MIDDLE = WorldConfig::CHUNK_SIZE / 2;
-    for (const glm::ivec2& position : ChunkMath::columnsInRadius(12)) {
-        const auto column = generator.generate(position);
+    // Only the place is remembered. How high it is can change, because players build and dig there.
+    const auto findTop = [](const ColumnBlocks& blocks) {
         int y = WorldConfig::MAX_HEIGHT - 1;
-        while (y > 0 && column->blocks.get(MIDDLE, y, MIDDLE) == Block::AIR) y--;
-        const Block ground = column->blocks.get(MIDDLE, y, MIDDLE);
-        spawn = glm::vec3(position.x * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f, y + 1, position.y * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f);
-        if (isSolid(ground) && ground != Block::OAK_LEAVES) break;
+        while (y > 0 && blocks.get(MIDDLE, y, MIDDLE) == Block::AIR) y--;
+        return y;
+    };
+    if (!spawnColumn) {
+        for (const glm::ivec2& position : ChunkMath::columnsInRadius(12)) {
+            const ColumnBlocks blocks = copyColumn(position);
+            const Block ground = blocks.get(MIDDLE, findTop(blocks), MIDDLE);
+            spawnColumn = position;
+            if (isSolid(ground) && !isLeaves(ground)) break; // otherwise nothing but water around: on the surface
+        }
     }
-    return *spawn; // nothing but water around: on the surface
+    const int top = findTop(copyColumn(*spawnColumn));
+    return {spawnColumn->x * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f, top + 1, spawnColumn->y * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f};
+}
+
+// The blocks of any column, loaded or not, with everything players have changed.
+ColumnBlocks World::copyColumn(glm::ivec2 position) const {
+    auto it = columns.find(position);
+    if (it != columns.end() && it->second.isGenerated) return it->second.blocks;
+    ColumnBlocks blocks = std::move(generator.generate(position)->blocks);
+    for (const auto& [height, section] : save.getEdits(position)) blocks.sections[height] = section;
+    return blocks;
+}
+
+bool World::isUnderSky(glm::ivec3 position, bool ignoresLeaves) const {
+    auto it = columns.find(ChunkMath::columnOf(position));
+    if (it == columns.end()) return true;
+    const glm::ivec3 local = ChunkMath::localPosition(position);
+    for (int y = std::max(0, position.y + 1); y < WorldConfig::MAX_HEIGHT; y++) {
+        const SectionPtr& section = it->second.blocks.sections[y / WorldConfig::CHUNK_SIZE];
+        if (section->isUniform() && !isOpaque(section->get(0, 0, 0))) {
+            y |= WorldConfig::CHUNK_SIZE - 1; // nothing in the rest of this section
+            continue;
+        }
+        const Block block = section->get(local.x, y % WorldConfig::CHUNK_SIZE, local.z);
+        if (isOpaque(block) && !(ignoresLeaves && isLeaves(block))) return false;
+    }
+    return true;
 }
 
 Block World::getBlockAt(const glm::ivec3& position) const {

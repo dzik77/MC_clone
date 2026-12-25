@@ -1,6 +1,7 @@
 #include <Creatures.hpp>
 #include <ChunkMath.hpp>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -13,11 +14,6 @@ namespace {
         const glm::vec2 size = sizeOf(creature.type);
         creature.body.boundingBox.min = creature.body.position - glm::vec3(size.x / 2, 0.0f, size.x / 2);
         creature.body.boundingBox.max = creature.body.position + glm::vec3(size.x / 2, size.y, size.x / 2);
-    }
-
-    bool isUnderSky(const World& world, glm::ivec3 position) {
-        for (int y = position.y + 1; y < WorldConfig::MAX_HEIGHT; y++) if (isOpaque(world.getBlockAt({position.x, y, position.z}))) return false;
-        return true;
     }
 
 }
@@ -35,7 +31,21 @@ EntityId Creatures::add(EntityId id, EntityType type, DimensionId dimension, glm
 }
 
 EntityId Creatures::drop(EntityId id, DimensionId dimension, glm::vec3 position, glm::vec3 velocity, ItemStack stack, int ticksUntilPickup) {
-    if (stack.isEmpty() || all.size() > MOST_ITEMS) return 0;
+    if (stack.isEmpty()) return 0;
+    // Equal things close together become one, and when there are too many, the oldest makes room.
+    size_t items = 0;
+    std::pair<int, EntityId> oldest{INT_MIN, 0};
+    for (auto& [otherId, other] : all) {
+        if (other.type != EntityType::ITEM || other.isRemoved) continue;
+        items++;
+        oldest = std::max(oldest, {other.age, otherId});
+        const bool isTogether = other.dimension == dimension && other.stack.item == stack.item && glm::distance(other.body.position, position) < 0.8f;
+        if (!isTogether || other.stack.count + stack.count > infoOf(stack.item).maxCount) continue;
+        other.stack.count = static_cast<uint8_t>(other.stack.count + stack.count);
+        other.age = std::min(other.age, -ticksUntilPickup);
+        return otherId;
+    }
+    if (items >= MOST_ITEMS) all.erase(oldest.second);
     add(id, EntityType::ITEM, dimension, position);
     Creature& item = all[id];
     item.stack = stack;
@@ -44,7 +54,7 @@ EntityId Creatures::drop(EntityId id, DimensionId dimension, glm::vec3 position,
     return id;
 }
 
-void Creatures::hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId) {
+void Creatures::hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId, bool leavesLoot) {
     Creature* creature = find(id);
     if (!creature || creature->type == EntityType::ITEM || creature->isRemoved) return;
     creature->health -= damage;
@@ -59,6 +69,7 @@ void Creatures::hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId
     if (creature->health > 0.0f) return;
 
     creature->isRemoved = true;
+    if (!leavesLoot) return;
     const bool isMonster = creature->type == EntityType::GHOUL;
     const ItemStack loot{isMonster ? Item::BONE : Item::RAW_MEAT, static_cast<uint8_t>(random() % 3 + (isMonster ? 0 : 1))};
     const glm::vec3 position = creature->body.position + glm::vec3(0.0f, 0.5f, 0.0f);
@@ -92,13 +103,13 @@ CreatureEvents Creatures::update(const std::vector<PlayerSight>& players, World&
         if (creature.type != EntityType::ITEM) think(creature, players, world, events);
         move(creature, world);
         // Monsters do not survive the morning, unless they are below a roof.
-        if (creature.type == EntityType::GHOUL && !isNight && creature.age % 60 == 0 && isUnderSky(world, glm::floor(creature.body.position))) burnt.push_back(id);
+        if (creature.type == EntityType::GHOUL && !isNight && creature.age % 60 == 0 && world.isUnderSky(glm::floor(creature.body.position), true)) burnt.push_back(id);
         if (creature.age % 30 == 0 && world.getBlockAt(glm::floor(creature.body.position)) == Block::LAVA) burnt.push_back(id);
     }
     for (EntityId id : gone) all.erase(id);
     for (EntityId id : burnt) {
         if (Creature* creature = find(id); creature && creature->type == EntityType::ITEM) creature->isRemoved = true;
-        else hurt(id, 5.0f, creature ? creature->body.position : glm::vec3(0.0f), nextId);
+        else hurt(id, 5.0f, creature ? creature->body.position : glm::vec3(0.0f), nextId, false);
     }
     return events;
 }
@@ -207,8 +218,9 @@ void Creatures::spawnNear(const std::vector<PlayerSight>& players, World& world,
             if (steps > 50 || place.y <= 1) continue;
             const Block ground = world.getBlockAt(place - glm::ivec3(0, 1, 0));
             const glm::vec3 position = glm::vec3(place) + glm::vec3(0.5f, 0.01f, 0.5f);
-            const bool hasSky = isUnderSky(world, place);
-            if ((isNight || !hasSky) && ghouls < MOST_GHOULS && ground != Block::OAK_LEAVES) {
+            const bool hasSky = world.isUnderSky(place, true);
+            if (isLeaves(ground)) continue;
+            if ((isNight || !hasSky) && ghouls < MOST_GHOULS) {
                 add(nextId++, EntityType::GHOUL, player.dimension, position);
                 ghouls++;
             } else if (hasSky && (ground == Block::GRASS || ground == Block::SNOWY_GRASS) && grazers < MOST_GRAZERS) {

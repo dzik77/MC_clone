@@ -22,6 +22,7 @@ int main(int argc, char** argv){
         options.canChangeMode = commandLine.getInt("--change-mode", 1) != 0;
         options.hasCreatures = commandLine.getInt("--creatures", 1) != 0;
         options.fixedTime = commandLine.getInt("--time", -1);
+        options.bindAddress = commandLine.getString("--bind", "");
         options.metricsFile = commandLine.getString("--metrics", "");
 
         Server server(options);

@@ -21,7 +21,7 @@ namespace {
         const int descriptor = socket(AF_INET, SOCK_DGRAM, 0);
         sockaddr_in address{};
         address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_ANY);
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         socklen_t length = sizeof(address);
         uint16_t port = 0;
         if (bind(descriptor, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0
@@ -46,7 +46,7 @@ std::string LocalServer::start(const std::filesystem::path& world, const std::st
         if (used == seed.size()) number = value;
     } catch (const std::exception&) {}
 
-    std::vector<std::string> arguments = {"./server_app", "--port", std::to_string(port), "--world", world.string(), "--seed", std::to_string(number),
+    std::vector<std::string> arguments = {"./server_app", "--port", std::to_string(port), "--bind", "127.0.0.1", "--world", world.string(), "--seed", std::to_string(number),
                                           "--mode", isCreative ? "creative" : "survival"};
     std::vector<char*> pointers;
     for (std::string& argument : arguments) pointers.push_back(argument.data());

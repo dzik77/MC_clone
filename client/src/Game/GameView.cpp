@@ -10,7 +10,6 @@ void Game::framebuffer_size_callback(GLFWwindow* window, int width, int height) 
     Game* game = static_cast<Game*>(glfwGetWindowUserPointer(window));
     if (!game || height <= 0) return;
     game->updateProjection();
-    game->menus.applyStyle();
 }
 
 void Game::updateProjection() {

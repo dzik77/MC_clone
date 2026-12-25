@@ -401,6 +401,9 @@ void testSurvival() {
                 StartDiggingPacket dig;
                 dig.position = ground;
                 ann.send(dig);
+                SelectSlotPacket slot; // from one empty hand to another, which must not disturb the digging
+                slot.slot = 1;
+                ann.send(slot);
             }
             talkFor({&ann}, std::chrono::milliseconds(static_cast<int>(seconds * 1000)));
             const int before = ann.updatesReceived;
@@ -414,6 +417,12 @@ void testSurvival() {
         start.y -= 1.0f; // into the hole, where the item lies
         ann.moveTo(start, sequence++);
         CHECK(waitFor({&ann}, [&] { return ann.items.inventory.countOf(drop) == 1; }));
+        // Whoever comes now starts in the hole, not where the ground used to be.
+        {
+            TestClient bob("Bob");
+            CHECK(waitFor({&ann, &bob}, [&] { return bob.isLoggedIn; }));
+            CHECK(static_cast<int>(std::floor(bob.login.position.y)) == ground.y);
+        }
 
         // Only what is in the hand can be placed, and it is gone afterwards.
         ann.place(ground, Block::DIAMOND_BLOCK);

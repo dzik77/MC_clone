@@ -15,7 +15,8 @@ class Menus {
 
         explicit Menus(Game& game) : game(game) {}
 
-        void applyStyle(); // colours and sizes, again whenever the scale changes
+        void applyStyle(); // colours and sizes
+        void followWindowSize() { if (scale() != appliedScale) applyStyle(); }
         void draw();       // the open screen
         void drawHud();    // crosshair, hotbar, hearts
         void drawDebugInfo(double fps); // F3
@@ -32,6 +33,7 @@ class Menus {
         struct WorldEntry { std::string name; };
 
         float scale() const; // of everything, follows the height of the window
+        float appliedScale = 0.0f; // the one the style was made for
         bool beginPanel(const char* title, float width);
         void endPanel();
         bool button(const char* text);

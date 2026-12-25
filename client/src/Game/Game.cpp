@@ -210,6 +210,7 @@ int Game::run() {
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+        menus.followWindowSize(); // the size is known from here on
         ImGui::NewFrame();
 
         // Nothing of the world may be touched after this: a button can leave it.
@@ -339,7 +340,9 @@ void Game::handleKeys() {
 }
 
 void Game::selectSlot(int slot) {
-    playerState.selectedSlot = (slot + Inventory::HOTBAR) % Inventory::HOTBAR;
+    slot = (slot + Inventory::HOTBAR) % Inventory::HOTBAR;
+    if (slot == playerState.selectedSlot) return;
+    playerState.selectedSlot = slot;
     networking.sendSelectSlot(playerState.selectedSlot);
 }
 

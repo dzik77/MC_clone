@@ -12,7 +12,10 @@ Server::Server(const ServerOptions& options) : options(options), save(options.wo
         throw std::runtime_error("Failed to initialize ENet");
     }
 
-    address.host = ENET_HOST_ANY; // Bind to all available interfaces
+    address.host = ENET_HOST_ANY; // everybody who can reach this computer
+    if (!options.bindAddress.empty() && enet_address_set_host_ip(&address, options.bindAddress.c_str()) < 0) {
+        throw std::runtime_error("Not an address: " + options.bindAddress);
+    }
     address.port = options.port;
 
     server = enet_host_create(&address, 32, 2, 0, 0);
@@ -34,6 +37,12 @@ Server::~Server() {
 
 void Server::run() {
 
+    for (const ItemRecord& record : save.getItems()) {
+        const EntityId id = nextEntityId++;
+        creatures.add(id, EntityType::ITEM, record.dimension, record.position);
+        creatures.find(id)->stack = {record.item, record.count};
+        creatures.find(id)->age = record.age;
+    }
     if (options.readsConsole) consoleThread = std::thread(&Server::consoleInput, this);
 
     using Clock = std::chrono::steady_clock;
@@ -44,7 +53,7 @@ void Server::run() {
         const Clock::time_point tickStart = Clock::now();
 
         for (auto& [id, player] : players) {
-            player.packetsThisTick = 0;
+            player.packetsThisTick = player.movesThisTick = 0;
             // ENet keeps everything that has not been confirmed yet, without a limit of its own. A slow
             // connection gets new columns only when most of the old ones have arrived, and one that never
             // confirms anything is cut off.
@@ -291,6 +300,11 @@ void Server::dropSilentConnections() {
 
 void Server::savePlayersAndWorld() {
     for (const auto& [id, player] : players) save.storePlayer(player.name, recordOf(player));
+    std::vector<ItemRecord> items;
+    for (const auto& [id, creature] : creatures.getAll()) {
+        if (creature.type == EntityType::ITEM && !creature.isRemoved) items.push_back({creature.body.position, creature.dimension, 0, creature.stack.item, creature.stack.count, 0, creature.age});
+    }
+    save.storeItems(std::move(items));
     save.saveChanges();
 }
 

@@ -51,7 +51,7 @@ class Creatures {
         EntityId add(EntityId id, EntityType type, DimensionId dimension, glm::vec3 position);
         EntityId drop(EntityId id, DimensionId dimension, glm::vec3 position, glm::vec3 velocity, ItemStack stack, int ticksUntilPickup);
         // Takes health away and pushes the creature. What it leaves behind is dropped when it dies.
-        void hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId);
+        void hurt(EntityId id, float damage, glm::vec3 from, EntityId& nextId, bool leavesLoot = true);
         void remove(EntityId id) { all.erase(id); }
 
         Creature* find(EntityId id) { auto it = all.find(id); return it == all.end() ? nullptr : &it->second; }

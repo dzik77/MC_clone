@@ -42,8 +42,10 @@ class World : public IWorldAccessor {
         void deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& send);
 
         bool isGenerated(glm::ivec2 position) const;
-        // Where new players start: dry land near the middle of the world.
+        // Where new players start: dry land near the middle of the world, on top of whatever is there now.
         glm::vec3 getSpawn();
+        // No opaque block above. Trees keep the light of the sky away, but they are no roof.
+        bool isUnderSky(glm::ivec3 position, bool ignoresLeaves) const;
 
         // IWorldAccessor
         Block getBlockAt(const glm::ivec3& position) const override;
@@ -69,12 +71,13 @@ class World : public IWorldAccessor {
         };
 
         void startJob(glm::ivec2 position, LoadedColumn& column);
+        ColumnBlocks copyColumn(glm::ivec2 position) const;
         static ENetPacket* createPacket(glm::ivec2 position, const ColumnBlocks& blocks);
         static void releasePacket(ENetPacket*& packet);
 
         WorldSave& save;
         const TerrainGenerator generator;
-        std::optional<glm::vec3> spawn;
+        std::optional<glm::ivec2> spawnColumn;
         ankerl::unordered_dense::map<glm::ivec2, LoadedColumn, IVec2Hash> columns;
         std::vector<glm::ivec2> readyToSend; // columns with a packet and players waiting for it
         bool hasUnloaded = false;
