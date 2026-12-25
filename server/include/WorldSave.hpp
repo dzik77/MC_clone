@@ -32,7 +32,7 @@ static_assert(sizeof(PlayerRecord) == 40 + 4 * Inventory::SLOTS);
 // Where somebody has slept last. They wake up there again after dying.
 struct BedRecord {
     glm::ivec3 position{0};
-    glm::vec3 feet{0.0f}; // where they stood when they lay down, so there is certainly room
+    glm::vec3 feet{0.0f}; // where they stood when they lay down. See World::findWakeUpPlace
 };
 
 // Something lying on the ground.

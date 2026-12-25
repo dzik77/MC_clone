@@ -123,7 +123,11 @@ class Server{
         void useBucket(Player& player, glm::ivec3 position, Item meant);
         // Alive, near enough, and the player has been sent this place
         bool canTouch(const Player& player, glm::ivec3 position) const;
+        void useBlock(Player& player, glm::ivec3 position);
         void useBed(Player& player, glm::ivec3 position);
+        void useDoor(Player& player, glm::ivec3 position);
+        // Alive players whose body reaches into this block
+        bool isSomebodyIn(DimensionId dimension, glm::ivec3 position) const;
         void updateSleep(); // morning comes when everybody is in bed
         void moveTimeTo(float partOfDay);
         std::array<WaterFlow, Dimension::COUNT> waterFlows;

@@ -101,6 +101,7 @@ void testGrowingTrees() {
         Meadow cellar;
         cellar.updateBlock(place + glm::ivec3(0, 4, 0), Block::STONE);
         CHECK(TerrainGenerator::growTree(sapling, place, 1, cellar).empty());
+        CHECK(TerrainGenerator::growTree(sapling, {3, WorldConfig::MAX_HEIGHT - 3, -5}, 1, Meadow()).empty()); // no room below the sky
         CHECK(carries(Block::GRASS, sapling) && carries(Block::SNOWY_GRASS, sapling) && !carries(Block::STONE, sapling));
     }
 }

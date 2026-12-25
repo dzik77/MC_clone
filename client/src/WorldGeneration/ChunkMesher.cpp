@@ -168,13 +168,21 @@ namespace {
     }
 
     // Plants: two crossed pictures. Each can be seen from both sides, but the graphics card leaves out
-    // faces seen from behind, so there are two faces for each picture.
+    // faces seen from behind, so there are two faces for each picture. Doors are one picture that lies flat at a side.
     void addPlants(const PaddedBlocks& blocks, const SectionLight& light, std::vector<Face>& faces) {
         for (int direction : {FIRST_CROSS_DIRECTION, FIRST_CROSS_DIRECTION + 1}) {
             for (int y = 0; y < Section::SIZE; y++) for (int z = 0; z < Section::SIZE; z++) for (int x = 0; x < Section::SIZE; x++) {
                 const BlockInfo& info = infoOf(blocks[PaddedBlocks::index(x, y, z)]);
-                if (info.shape != BlockShape::CROSS) continue;
-                Face face = packFace(x, y, z, static_cast<Direction>(direction), 0, static_cast<uint32_t>(info.side), (light[PaddedBlocks::index(x, y, z)] | info.light) * 0x01010101u);
+                const bool isPanel = info.shape == BlockShape::PANEL;
+                if (info.shape != BlockShape::CROSS && !(isPanel && direction == FIRST_CROSS_DIRECTION)) continue;
+                uint32_t panel = 0;
+                if (isPanel) {
+                    // An open door has turned by a quarter to the other side of its hinge.
+                    const int form = doorForm(blocks[PaddedBlocks::index(x, y, z)]);
+                    const bool isAlongZ = ((form & DoorForm::ALONG_Z) != 0) != ((form & DoorForm::OPEN) != 0);
+                    panel = panelAt(isAlongZ ? Direction::LEFT : Direction::BACKWARD);
+                }
+                Face face = packFace(x, y, z, static_cast<Direction>(direction), panel, static_cast<uint32_t>(info.side), (light[PaddedBlocks::index(x, y, z)] | info.light) * 0x01010101u);
                 faces.push_back(face);
                 face.shape |= FACE_FROM_BEHIND;
                 faces.push_back(face);
@@ -205,7 +213,7 @@ SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
                     // there is nothing to see, though.
                     const Block inFront = blocks[index + steps.normal];
                     if (isOpaque(inFront) || ((inFront == block || (isWater(inFront) && isWater(block))) && !isOpaque(block))) continue;
-                    if (infoOf(block).shape == BlockShape::CROSS) continue; // added at the end
+                    if (infoOf(block).shape == BlockShape::CROSS || infoOf(block).shape == BlockShape::PANEL) continue; // added at the end
 
                     uint32_t occlusion = 0, corners = 0;
                     for (int corner = 0; corner < 4; corner++) {

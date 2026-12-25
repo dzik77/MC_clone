@@ -270,6 +270,7 @@ const CHANGES = [
   ["Add an item or a recipe", "`core/include/Item.hpp` and `core/src/Item.cpp`; recipes are the list in `core/src/Inventory.cpp`"],
   ["Change what creatures do", "`Creatures::think` in `server/src/Creatures.cpp`"],
   ["Change how water flows", "`WaterFlow::decide`; how often is `TICKS_BETWEEN_WATER_STEPS` in `server/include/Server.hpp`"],
+  ["Make another block react to a right click", "`Player::useHands` in the client, `Server::useBlock` in `server/src/ServerPackets.cpp`"],
   ["Change the rules for sleeping", "`server/src/ServerSleep.cpp`"],
   ["Change how fast wheat and saplings grow", "`Server::growPlants` in `server/src/Server.cpp`"],
   ["Add a chat command", "`Server::runPlayerCommand` in `server/src/ServerChat.cpp`"],

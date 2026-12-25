@@ -11,7 +11,6 @@ namespace {
 }
 
 void Server::useBed(Player& player, glm::ivec3 position) {
-    if (!canTouch(player, position) || worldOf(player).getBlockAt(position) != Block::BED) return;
     // One click may be answered twice a second. Otherwise a changed game could fill the chat of the others.
     if (player.lastBedTick != 0 && currentTick - player.lastBedTick < TARGET_TPS / 2) return;
     player.lastBedTick = currentTick;
@@ -21,6 +20,7 @@ void Server::useBed(Player& player, glm::ivec3 position) {
     const std::optional<BedRecord> before = save.findBed(player.name);
     save.storeBed(player.name, {position, player.position});
     if (!before || before->position != position) answer("From now on you wake up here.");
+    if (options.fixedTime >= 0) return; // the sun stands still here, and nobody can sleep it away
     if (!DayTime::isNight(getTime())) {
         if (before && before->position == position) answer("You can only sleep at night.");
         return;
@@ -33,7 +33,9 @@ void Server::useBed(Player& player, glm::ivec3 position) {
     // Whoever is still up should know that the others are waiting.
     const auto isAwake = [](const auto& entry) { return entry.second.isAlive() && entry.second.dimension == Dimension::NORMAL && !entry.second.liesAt; };
     const auto awake = std::count_if(players.begin(), players.end(), isAwake);
-    if (awake > 0) announce("", player.name + " is in bed. Still awake: " + std::to_string(awake));
+    if (awake == 0 || currentTick < player.nextBedLineTick) return;
+    player.nextBedLineTick = currentTick + 10 * TARGET_TPS;
+    announce("", player.name + " is in bed. Still awake: " + std::to_string(awake));
 }
 
 void Server::updateSleep() {

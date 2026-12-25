@@ -33,6 +33,7 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Mapa okolicy w rogu ekranu, wiadra na wodę
 - Uprawa pszenicy: nasiona z wysokiej trawy, szybszy wzrost przy wodzie, chleb
 - Sadzonki z liści, z których wyrastają nowe drzewa pięciu gatunków
+- Otwierane drzwi
 - Łóżka: przespanie nocy (gdy śpią wszyscy gracze) i własne miejsce odrodzenia
 - Kopanie trwa zależnie od bloku i narzędzia, bloki wypadają jako przedmioty; o wszystkim decyduje serwer
 

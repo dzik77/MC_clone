@@ -369,7 +369,11 @@ void Server::growSapling(DimensionId dimension, glm::ivec3 place, Block sapling)
             if (glm::all(glm::lessThan(low, corner + 1.0f)) && glm::all(glm::lessThan(corner, high))) return;
         }
     }
-    for (const auto& [position, block] : changes) changeBlock(dimension, position, block);
+    for (const auto& [position, block] : changes) {
+        // A torch or another plant in the way of the trunk falls down, and is not lost.
+        if (position != place && needsGround(world.getBlockAt(position))) breakBlock(dimension, position, Item::NONE, true);
+        changeBlock(dimension, position, block);
+    }
 }
 
 // Looks at a few random places around each player in every tick. If something is planted there, it grows, or it does not. So

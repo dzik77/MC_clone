@@ -25,6 +25,9 @@ constexpr uint32_t FACE_FROM_BEHIND = 1u << 15; // the corners go round the othe
 // Water throws no shadow and is never seen from behind, so it uses these bits for its shape: how many quarters of a
 // block its surface lies lower at each corner, and whether it reaches the top because there is more water above.
 constexpr uint32_t FULL_WATER = 1u << 15;
+// Plants throw no shadow either. If these bits are not zero, the picture is not diagonal but lies flat at the side with this
+// number minus one, for doors.
+constexpr uint32_t panelAt(Direction side) { return static_cast<uint32_t>(side) + 1; }
 constexpr int FACE_DIRECTIONS = 8;
 
 constexpr uint32_t FULL_SKY_LIGHT = 0xF0F0F0F0;

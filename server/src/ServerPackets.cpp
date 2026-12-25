@@ -83,8 +83,8 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
         case PacketType::UseBucket:
             if (const auto packet = readPacket<UseBucketPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) useBucket(it->second, packet->position, packet->item);
             break;
-        case PacketType::UseBed:
-            if (const auto packet = readPacket<UseBedPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) useBed(it->second, packet->position);
+        case PacketType::UseBlock:
+            if (const auto packet = readPacket<UseBlockPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) useBlock(it->second, packet->position);
             break;
         case PacketType::FarTileRequest:
             if (const auto packet = readPacket<FarTileRequestPacket>(data, length); packet && packet->level < FarTerrain::LEVELS) {
@@ -105,8 +105,11 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
             if (!it->second.isAlive()) {
                 it->second.health = Player::FULL_HEALTH;
                 it->second.hasStatusChanged = true;
+                World& home = *worlds[Dimension::NORMAL];
                 const std::optional<BedRecord> bed = save.findBed(it->second.name);
-                teleport(it->first, it->second, Dimension::NORMAL, bed ? bed->feet : worlds[Dimension::NORMAL]->getSpawn(), 0.0f, 0.0f);
+                const std::optional<glm::vec3> place = bed ? home.findWakeUpPlace(bed->position, bed->feet) : std::nullopt;
+                if (bed && !place) sendChat(it->second.peer, "", "Your bed is gone, or there is no room next to it.");
+                teleport(it->first, it->second, Dimension::NORMAL, place.value_or(home.getSpawn()), 0.0f, 0.0f);
             }
             break;
         case PacketType::PlaceBlock:
@@ -254,10 +257,24 @@ namespace {
     }
 }
 
+bool Server::isSomebodyIn(DimensionId dimension, glm::ivec3 position) const {
+    const glm::vec3 lowest(position), highest = lowest + 1.0f;
+    return std::any_of(players.begin(), players.end(), [&](const auto& entry) {
+        const Player& other = entry.second;
+        if (!other.isAlive() || other.dimension != dimension) return false; // nobody can see them
+        Entity body;
+        body.position = other.position;
+        setBoundingBoxForPlayer(body);
+        // Standing right next to the block is fine.
+        constexpr float MARGIN = 0.05f;
+        return glm::all(glm::lessThan(body.boundingBox.min + MARGIN, highest)) && glm::all(glm::greaterThan(body.boundingBox.max - MARGIN, lowest));
+    });
+}
+
 std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block block) const {
     if (!isEditable(position)) return "outside the world";
     if (!player.isAlive()) return "dead";
-    if (block != Block::AIR && !isKnownItem(itemOf(block))) return "not a block that can be placed";
+    if (block != Block::AIR && !isKnownItem(itemOf(carriedForm(block)))) return "not a block that can be placed";
     const World& world = worldOf(player);
     const glm::vec3 lowest(position), highest = lowest + 1.0f;
     if (options.checksReach) {
@@ -279,22 +296,12 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
         const float elapsed = (currentTick - player.digStartTick) / static_cast<float>(TARGET_TPS);
         return player.isDigging && player.digPosition == position && elapsed >= seconds * 0.8f - 0.1f ? "" : "too fast";
     }
-    if (isSurvival && blockOf(player.heldItem()) != block) return "not in the hand";
+    if (isSurvival && blockOf(player.heldItem()) != carriedForm(block)) return "not in the hand";
+    if (isDoor(block) && (!isEditable(position + glm::ivec3(0, 1, 0)) || !isReplaceable(world.getBlockAt(position + glm::ivec3(0, 1, 0))) || !isOpaque(world.getBlockAt(position - glm::ivec3(0, 1, 0))))) return "no room for a door";
     if (needsGround(block) && !carries(world.getBlockAt(position - glm::ivec3(0, 1, 0)), block)) return "needs ground";
     if (!isReplaceable(current)) return "occupied";
     if (!isSolid(block)) return "";
-    for (const auto& [id, other] : players) {
-        if (!other.isAlive() || other.dimension != player.dimension) continue; // nobody can see them
-        Entity body;
-        body.position = other.position;
-        setBoundingBoxForPlayer(body);
-        // Standing right next to the block is fine.
-        constexpr float MARGIN = 0.05f;
-        if (glm::all(glm::lessThan(body.boundingBox.min + MARGIN, highest)) && glm::all(glm::greaterThan(body.boundingBox.max - MARGIN, lowest))) {
-            return "a player is in the way";
-        }
-    }
-    return "";
+    return isSomebodyIn(player.dimension, position) ? "a player is in the way" : "";
 }
 
 void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block, uint8_t teleportCount) {
@@ -317,12 +324,35 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block, uint
         return breakBlock(author.dimension, position, author.heldItem(), isSurvival);
     }
     changeBlock(author.dimension, position, block);
+    if (isDoor(block)) changeBlock(author.dimension, position + glm::ivec3(0, 1, 0), doorOf(doorForm(block) | DoorForm::UPPER));
     if (isSurvival) {
         ItemStack& held = author.inventory.slots[author.selectedSlot];
         if (--held.count == 0) held = {};
         author.hasInventoryChanged = true;
     }
 
+}
+
+void Server::useBlock(Player& player, glm::ivec3 position) {
+    if (!canTouch(player, position)) return;
+    const Block block = worldOf(player).getBlockAt(position);
+    if (block == Block::BED) useBed(player, position);
+    if (isDoor(block)) useDoor(player, position);
+}
+
+void Server::useDoor(Player& player, glm::ivec3 position) {
+    const World& world = worldOf(player);
+    const glm::ivec3 lower = position - glm::ivec3(0, doorForm(world.getBlockAt(position)) & DoorForm::UPPER ? 1 : 0, 0);
+    const bool isOpen = doorForm(world.getBlockAt(position)) & DoorForm::OPEN;
+    if (currentTick - player.lastDoorTick < 6) return; // everybody around is told each time
+    player.lastDoorTick = currentTick;
+    // A closed door is solid, so nobody may stand in it when it closes.
+    if (isOpen) for (int half = 0; half < 2; half++) if (isSomebodyIn(player.dimension, lower + glm::ivec3(0, half, 0))) return;
+    for (int half = 0; half < 2; half++) {
+        const glm::ivec3 place = lower + glm::ivec3(0, half, 0);
+        const Block now = world.getBlockAt(place);
+        if (isDoor(now)) changeBlock(player.dimension, place, doorOf(doorForm(now) ^ DoorForm::OPEN));
+    }
 }
 
 bool Server::canTouch(const Player& player, glm::ivec3 position) const {
@@ -365,19 +395,24 @@ void Server::breakBlock(DimensionId dimension, glm::ivec3 position, Item tool, b
     const World& world = worldOf(dimension);
     const Block block = world.getBlockAt(position);
     changeBlock(dimension, position, Block::AIR);
+    if (isDoor(block)) { // the other half
+        const glm::ivec3 other = position + glm::ivec3(0, doorForm(block) & DoorForm::UPPER ? -1 : 1, 0);
+        if (isDoor(world.getBlockAt(other))) changeBlock(dimension, other, Block::AIR);
+    }
     if (dropsItems) {
         Item item = dropOf(block, tool);
-        if (isLeaves(block) && nextEntityId % 12 == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
-        if (isLeaves(block) && nextEntityId % 12 == 6) item = itemOf(saplingOf(block));
-        if ((block == Block::TALL_GRASS || block == Block::FERN) && nextEntityId % 6 == 0) item = itemOf(Block::WHEAT_1);
+        const int luck = static_cast<int>((random() >> 7) % 12);
+        if (isLeaves(block) && luck == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
+        if (isLeaves(block) && luck == 1) item = itemOf(saplingOf(block));
+        if ((block == Block::TALL_GRASS || block == Block::FERN) && luck < 2) item = itemOf(Block::WHEAT_1);
         const glm::vec3 center = glm::vec3(position) + glm::vec3(0.5f, 0.3f, 0.5f);
-        if (block == Block::WHEAT_4) creatures.drop(nextEntityId++, dimension, center, {0.6f, 2.5f, 0.0f}, {itemOf(Block::WHEAT_1), static_cast<uint8_t>(1 + nextEntityId % 2)}, 20);
+        if (block == Block::WHEAT_4) creatures.drop(nextEntityId++, dimension, center, {0.6f, 2.5f, 0.0f}, {itemOf(Block::WHEAT_1), static_cast<uint8_t>(1 + luck % 2)}, 20);
         const EntityId id = nextEntityId++;
         if (item != Item::NONE) creatures.drop(id, dimension, center, {0.0f, 2.5f, 0.0f}, {item, 1}, 20);
     }
     // What stood on the block falls as well.
     const glm::ivec3 above = position + glm::ivec3(0, 1, 0);
-    if (ChunkMath::isInsideHeight(above.y) && needsGround(world.getBlockAt(above))) breakBlock(dimension, above, Item::NONE, dropsItems);
+    if (ChunkMath::isInsideHeight(above.y) && (needsGround(world.getBlockAt(above)) || isDoor(world.getBlockAt(above)))) breakBlock(dimension, above, Item::NONE, dropsItems);
 }
 
 // ---------------------------------------------------------------------------------------------

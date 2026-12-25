@@ -375,6 +375,28 @@ def bed_top(rng):
     return image
 
 
+def door(isUpper):
+    """A frame, with a window in the upper half and a handle on the edge between both."""
+    def draw(rng):
+        image = planks(rng, WOODS["oak"][1])
+        image[:, (0, 1, 14, 15), :3] = hexcolor("6e5230")
+        image[(0 if isUpper else 15), :, :3] = hexcolor("6e5230")
+        for column in (5, 10):
+            image[2:14, column, :3] = hexcolor("8a6a40")
+        if isUpper:
+            image[3:9, 4:12, :3] = hexcolor("5a4226")
+            image[4:8, 5:11] = 0  # see-through
+            image[4:8, 7:9] = [*hexcolor("5a4226"), 255]
+        else:
+            image[1:3, 12:14, :3] = hexcolor("c0c2c6")
+        return image
+    return draw
+
+
+add("door_lower", door(False))
+add("door_upper", door(True))
+
+
 @tile
 def bed_side(rng):
     image = planks(rng, WOODS["oak"][1])

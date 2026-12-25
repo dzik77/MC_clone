@@ -71,7 +71,7 @@ const ItemInfo& infoOf(Item item) {
 }
 
 bool isKnownItem(Item item) {
-    if (isBlockItem(item)) return isKnownBlock(blockOf(item)) && isTargetable(blockOf(item)) && !isPortal(blockOf(item)) && (!isWheat(blockOf(item)) || blockOf(item) == Block::WHEAT_1);
+    if (isBlockItem(item)) return isKnownBlock(blockOf(item)) && isTargetable(blockOf(item)) && !isPortal(blockOf(item)) && (!isWheat(blockOf(item)) || blockOf(item) == Block::WHEAT_1) && (!isDoor(blockOf(item)) || blockOf(item) == Block::DOOR);
     return item >= Item::STICK && item < Item::END;
 }
 
@@ -88,6 +88,7 @@ float secondsToBreak(Block block, Item tool) {
 }
 
 Item dropOf(Block block, Item tool) {
+    if (isDoor(block)) return itemOf(Block::DOOR);
     const BlockInfo& info = infoOf(block);
     const ItemInfo& held = infoOf(tool);
     if (info.toolLevel > 0 && (held.tool != info.tool || held.toolLevel < info.toolLevel)) return Item::NONE;

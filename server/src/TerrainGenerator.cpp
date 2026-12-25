@@ -597,6 +597,7 @@ namespace {
 
 std::vector<std::pair<glm::ivec3, Block>> TerrainGenerator::growTree(Block sapling, glm::ivec3 place, uint32_t seed, const IWorldAccessor& world) {
     constexpr int SPACE = 6; // free blocks above the sapling, or it stays small
+    if (!ChunkMath::isInsideHeight(place.y + SPACE)) return {};
     for (int y = 1; y <= SPACE; y++) {
         const Block above = world.getBlockAt(place + glm::ivec3(0, y, 0));
         if (above != Block::AIR && !isLeaves(above)) return {};

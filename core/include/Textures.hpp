@@ -29,7 +29,7 @@
     X(office_wall) X(office_wall_base) X(carpet) X(stained_carpet) X(ceiling_tile) X(light_panel) X(dead_panel) \
     X(pool_tile) X(pool_trim) X(pool_light) X(asphalt) X(pavement) X(siding) X(roof_tiles) X(lit_window) \
     X(bucket) X(water_bucket) X(wheat_1) X(wheat_2) X(wheat_3) X(wheat_4) X(wheat) X(bread) X(seeds) X(bed_side) X(bed_top) \
-    X(oak_sapling) X(birch_sapling) X(spruce_sapling) X(dark_oak_sapling) X(acacia_sapling)
+    X(oak_sapling) X(birch_sapling) X(spruce_sapling) X(dark_oak_sapling) X(acacia_sapling) X(door_lower) X(door_upper)
 
 #define ALL_TEXTURES(X) GRASS_TINTED_TEXTURES(X) FOLIAGE_TINTED_TEXTURES(X) WATER_TINTED_TEXTURES(X) PLAIN_TEXTURES(X)
 

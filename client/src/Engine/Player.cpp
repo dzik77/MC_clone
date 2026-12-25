@@ -142,8 +142,8 @@ void Player::useHands(uint8_t input, PlayerState& state, const std::vector<Entit
         return;
     }
 
-    if (aim.hit && worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel)) == Block::BED) {
-        if (isNewClick) actions.push_back({HandAction::Kind::USE_BED, glm::ivec3(aim.hitVoxel)});
+    if (const Block aimed = worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel)); aim.hit && (aimed == Block::BED || isDoor(aimed))) {
+        if (isNewClick) actions.push_back({HandAction::Kind::USE_BLOCK, glm::ivec3(aim.hitVoxel)});
         return;
     }
     // A bucket works once for each click, or holding the button would fill and empty it in turn.
@@ -177,12 +177,14 @@ void Player::breakBlock(glm::ivec3 position, PlayerState&) {
 }
 
 void Player::placeBlock(const RaycastResult& aim, PlayerState& state) {
-    const Block block = blockOf(state.heldItem());
+    Block block = blockOf(state.heldItem());
+    if (block == Block::DOOR && std::abs(camera.getFront().x) > std::abs(camera.getFront().z)) block = doorOf(DoorForm::ALONG_Z); // turned to the player
     // Grass gives way to the new block, everything else gets it on the side the player looks at.
     const glm::vec3 place = isReplaceable(worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel))) ? aim.hitVoxel : aim.placementVoxel;
     const glm::ivec3 position(place);
     if (isSolid(block) && AABB{place, place + glm::vec3(1.0f)}.intersects(boundingBox)) return;
     if (!isReplaceable(worldAccessor->getBlockAt(position))) return;
+    if (isDoor(block) && (!isReplaceable(worldAccessor->getBlockAt(position + glm::ivec3(0, 1, 0))) || !isOpaque(worldAccessor->getBlockAt(position - glm::ivec3(0, 1, 0))))) return;
     if (needsGround(block) && !carries(worldAccessor->getBlockAt(position - glm::ivec3(0, 1, 0)), block)) return;
     swing = 1.0f;
     actions.push_back({HandAction::Kind::PLACE, position, block});

@@ -13,7 +13,7 @@ int main() {
         const BlockInfo& info = infoOf(block);
         if (info.name == std::string("unknown")) std::cout << "block " << i << " is not in the table" << std::endl;
         CHECK(info.name != std::string("unknown"));
-        CHECK(names.insert(info.name).second || waterLevel(block) > 1); // the levels of flowing water share theirs, nobody can carry them
+        CHECK(names.insert(info.name).second || waterLevel(block) > 1 || (isDoor(block) && block != Block::DOOR)); // the levels of flowing water and the forms of a door share theirs
         if (block == Block::AIR) continue;
         CHECK(info.shape != BlockShape::NONE);
         CHECK(info.side != Texture::none && info.top != Texture::none && info.bottom != Texture::none);
@@ -21,7 +21,7 @@ int main() {
         // Every drop is something that can be carried.
         const Item drop = dropOf(block, Item::DIAMOND_PICKAXE);
         CHECK(drop == Item::NONE || isKnownItem(drop));
-        CHECK(isKnownItem(itemOf(block)) == (!isLiquid(block) && !isPortal(block) && (!isWheat(block) || block == Block::WHEAT_1)));
+        CHECK(isKnownItem(itemOf(block)) == (!isLiquid(block) && !isPortal(block) && (!isWheat(block) || block == Block::WHEAT_1) && (!isDoor(block) || block == Block::DOOR)));
     }
     CHECK(!isKnownBlock(Block::COUNT) && !isKnownItem(Item::NONE) && !isKnownItem(Item::END) && !isKnownItem(static_cast<Item>(200)));
     for (int i = static_cast<int>(Item::STICK); i < static_cast<int>(Item::END); i++) {

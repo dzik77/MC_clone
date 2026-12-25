@@ -37,7 +37,8 @@ struct Player {
     uint32_t chatUsedUntil = 0; // each line uses up a second
     // In bed until they move, are hurt or it gets light
     std::optional<glm::vec3> liesAt;
-    uint32_t liesSinceTick = 0, lastBedTick = 0;
+    uint32_t liesSinceTick = 0, lastBedTick = 0, lastDoorTick = 0;
+    uint32_t nextBedLineTick = 0; // the others are not told more often than this
     float highestFall = 0.0f;  // where the current fall began
     int ticksUnderWater = 0;
     bool isNew = true;

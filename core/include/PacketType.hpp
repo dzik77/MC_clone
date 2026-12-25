@@ -12,7 +12,7 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 14;
+constexpr uint16_t PROTOCOL_VERSION = 15;
 constexpr size_t MAX_CHAT_LENGTH = 200; // bytes
 
 // When ENet gives up on a connection. While the world loads over a slow line, single packets get lost again and
@@ -52,7 +52,7 @@ enum class PacketType : uint8_t {
     SetCreepiness = 27,
     UseBucket = 28, // fill or empty the one in the hand
     Chat = 29, // string text, a command if it begins with /
-    UseBed = 30,
+    UseBlock = 30, // sleep in a bed, open a door
     // From the server
     InventoryState = 32,
     PlayerStatus = 33,
@@ -171,8 +171,8 @@ struct UseBucketPacket {
     Item item = Item::NONE; // the bucket the player had in the hand, full or empty
     glm::ivec3 position;    // of the water, or of the place for it
 };
-struct UseBedPacket {
-    const PacketType type = PacketType::UseBed;
+struct UseBlockPacket {
+    const PacketType type = PacketType::UseBlock;
     uint8_t teleportCount = 0;
     uint8_t unused[2] = {};
     glm::ivec3 position;

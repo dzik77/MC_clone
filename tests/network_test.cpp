@@ -385,10 +385,11 @@ void testBeds() {
             talkFor({&ann, &bob}, std::chrono::milliseconds(50));
         }
         CHECK(isHome(ann) && isHome(bob));
-        UseBedPacket use;
+        UseBlockPacket use;
         use.position = glm::ivec3(glm::floor(home)) + glm::ivec3(2, 0, 0);
         const auto countOf = [](const TestClient& client, const std::string& line) { return std::count(client.chat.begin(), client.chat.end(), line); };
 
+        ann.place(glm::ivec3(glm::floor(home + glm::vec3(0.0f, 0.1f, 0.0f))) - glm::ivec3(0, 1, 0), Block::STONE); // something to stand on
         ann.send(use); // there is no bed yet
         ann.place(use.position, Block::BED);
         CHECK(wait([&] { return bob.get(use.position) == Block::BED; }));
@@ -413,8 +414,35 @@ void testBeds() {
         ann.send(use);
         CHECK(wait([&] { return countOf(ann, ">You can only sleep at night.") == 2; })); // it really is day again
 
+        // A door: both halves come, open, close and go together. The upper half cannot be placed alone.
+        const glm::ivec3 door = use.position + glm::ivec3(-2, 0, 2), top = door + glm::ivec3(0, 1, 0);
+        const auto isForm = [&](int form) { return bob.get(door) == doorOf(form) && bob.get(top) == doorOf(form | DoorForm::UPPER); };
+        ann.place(door, doorOf(DoorForm::UPPER));
+        ann.place(door, doorOf(DoorForm::OPEN));
+        ann.place(door, Block::DOOR); // nothing to stand on
+        ann.place(door - glm::ivec3(0, 1, 0), Block::STONE);
+        CHECK(wait([&] { return bob.get(door - glm::ivec3(0, 1, 0)) == Block::STONE; }));
+        CHECK(bob.get(door) == Block::AIR);
+        ann.place(door, doorOf(DoorForm::ALONG_Z));
+        CHECK(wait([&] { return isForm(DoorForm::ALONG_Z); }));
+        UseBlockPacket knock;
+        knock.position = top;
+        ann.send(knock);
+        CHECK(wait([&] { return isForm(DoorForm::ALONG_Z | DoorForm::OPEN); }));
+        bob.moveTo(glm::vec3(door) + glm::vec3(0.5f, 0.0f, 0.5f), sequence++); // somebody stands in it
+        talkFor({&ann, &bob}, std::chrono::milliseconds(300));
+        ann.send(knock);
+        talkFor({&ann, &bob}, std::chrono::milliseconds(300));
+        CHECK(isForm(DoorForm::ALONG_Z | DoorForm::OPEN));
+        bob.moveTo(home, sequence++);
+        talkFor({&ann, &bob}, std::chrono::milliseconds(300));
+        ann.send(knock);
+        CHECK(wait([&] { return isForm(DoorForm::ALONG_Z); }));
+        ann.destroy(top);
+        CHECK(wait([&] { return bob.get(door) == Block::AIR && bob.get(top) == Block::AIR; }));
+
         // Dying: once with the bed, once after Bob has broken it
-        const auto die = [&] {
+        const auto die = [&](auto meanwhile) {
             SetGameModePacket mode;
             mode.mode = GameMode::SURVIVAL;
             ann.send(mode);
@@ -422,15 +450,31 @@ void testBeds() {
             for (float y = 24.0f; y <= 90.0f; y += 6.0f) ann.moveTo(start + glm::vec3(0.0f, y, 0.0f), sequence++);
             for (float y = 90.0f; y > -8.0f; y -= 6.0f) ann.moveTo(start + glm::vec3(0.0f, y, 0.0f), sequence++);
             CHECK(wait([&] { return ann.status.mode == GameMode::SURVIVAL && ann.status.health == 0; }));
+            meanwhile();
             const int before = ann.teleports;
             ann.send(RespawnPacket{});
             CHECK(wait([&] { return ann.teleports == before + 1 && ann.status.health == 20; }));
         };
-        die();
+        die([] {});
         CHECK(glm::distance(ann.teleport.position, home) < 0.01f);
-        bob.destroy(use.position);
-        CHECK(wait([&] { return ann.get(use.position) == Block::AIR; }));
-        die();
+        const glm::ivec3 spot = glm::floor(home + glm::vec3(0.0f, 0.1f, 0.0f));
+        die([&] { // somebody builds where she wants to wake up
+            bob.moveTo(home + glm::vec3(-2.0f, 0.0f, 0.0f), sequence++);
+            talkFor({&ann, &bob}, std::chrono::milliseconds(300));
+            bob.place(spot, Block::STONE);
+            CHECK(wait([&] { return ann.get(spot) == Block::STONE; })); // Bob sees his own block before the server has agreed
+        });
+        CHECK(glm::distance(ann.teleport.position, home) > 0.5f && glm::distance(ann.teleport.position, home) < 4.0f);
+        CHECK(glm::ivec3(glm::floor(ann.teleport.position)) != spot);
+        die([&] { // and takes away everything one could stand on: better far away than falling to death again and again
+            for (glm::ivec3 gone : {spot, spot - glm::ivec3(0, 1, 0), door - glm::ivec3(0, 1, 0)}) bob.destroy(gone);
+            CHECK(wait([&] { return ann.get(spot) == Block::AIR && ann.get(spot - glm::ivec3(0, 1, 0)) == Block::AIR && ann.get(door - glm::ivec3(0, 1, 0)) == Block::AIR; }));
+        });
+        CHECK(glm::distance(ann.teleport.position, home) < 4.0f && ann.teleport.position.y > home.y + 0.5f); // on the bed itself
+        die([&] {
+            bob.destroy(use.position);
+            CHECK(wait([&] { return ann.get(use.position) == Block::AIR; }));
+        });
         CHECK(glm::distance(ann.teleport.position, start) < 3.0f);
     }
     server.stop();

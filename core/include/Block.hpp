@@ -26,6 +26,8 @@ enum class Block : uint8_t {
     WHEAT_1, WHEAT_2, WHEAT_3, WHEAT_4, // from seeds to ripe
     BED, // of straw
     OAK_SAPLING, BIRCH_SAPLING, SPRUCE_SAPLING, DARK_OAK_SAPLING, ACACIA_SAPLING, // in the same order as the logs and leaves
+    // A door is two blocks high. The number after DOOR has three bits: 1 open, 2 in a wall along z, 4 the upper half.
+    DOOR, DOOR_LAST = DOOR + 7,
     COUNT
 };
 
@@ -33,6 +35,7 @@ enum class BlockShape : uint8_t {
     NONE,   // nothing to draw
     CUBE,
     CROSS,  // two crossed pictures, for plants and torches
+    PANEL,  // one flat picture at a side of the block, for doors
     LIQUID,
 };
 
@@ -145,6 +148,10 @@ namespace BlockTable {
         set(SPRUCE_SAPLING, plant("Spruce sapling", T::spruce_sapling));
         set(DARK_OAK_SAPLING, plant("Dark oak sapling", T::dark_oak_sapling));
         set(ACACIA_SAPLING, plant("Acacia sapling", T::acacia_sapling));
+        for (int form = 0; form < 8; form++) {
+            const T picture = form & 4 ? T::door_upper : T::door_lower;
+            set(static_cast<Block>(static_cast<int>(DOOR) + form), {"Door", BlockShape::PANEL, (form & 1) == 0, false, false, 0, 1.5f, AXE, 0, picture, picture, picture});
+        }
         set(DEAD_BUSH, plant("Dead bush", T::dead_bush, true));
         set(POPPY, plant("Poppy", T::poppy));
         set(BUTTERCUP, plant("Buttercup", T::buttercup));
@@ -214,6 +221,14 @@ constexpr bool isWheat(Block block) { return block >= Block::WHEAT_1 && block <=
 constexpr bool isSapling(Block block) { return block >= Block::OAK_SAPLING && block <= Block::ACACIA_SAPLING; }
 constexpr Block saplingOf(Block leaves) { return static_cast<Block>(static_cast<int>(Block::OAK_SAPLING) + static_cast<int>(leaves) - static_cast<int>(Block::OAK_LEAVES)); }
 constexpr Block logOf(Block sapling) { return static_cast<Block>(static_cast<int>(Block::OAK_LOG) + static_cast<int>(sapling) - static_cast<int>(Block::OAK_SAPLING)); }
+constexpr bool isDoor(Block block) { return block >= Block::DOOR && block <= Block::DOOR_LAST; }
+namespace DoorForm {
+    constexpr int OPEN = 1, ALONG_Z = 2, UPPER = 4;
+}
+constexpr int doorForm(Block door) { return static_cast<int>(door) - static_cast<int>(Block::DOOR); }
+constexpr Block doorOf(int form) { return static_cast<Block>(static_cast<int>(Block::DOOR) + form); }
+// What a player carries to place this block. A door turns to the player, the item does not.
+constexpr Block carriedForm(Block block) { return isDoor(block) && (doorForm(block) & ~DoorForm::ALONG_Z) == 0 ? Block::DOOR : block; }
 // Whether a plant or a torch can stand on this block. What grows is more particular than the others.
 constexpr bool carries(Block ground, Block plant) {
     if (!isWheat(plant) && !isSapling(plant)) return isOpaque(ground);

@@ -84,12 +84,14 @@ play "fish" creature fish --server-args "--creatures 1 --only-creature 10 --spaw
 play "a settler in a village" creature settler --server-args "--creatures 1 --only-creature 11 --spawn-x 345 --spawn-z 64" --client-args "--creature 11"
 play "a bucket of water" water water --server-args "--mode survival"
 play "chat" chat chat --bots 2
-play "a night in bed" bed bed --server-args "--mode survival --creatures 0 --spawn-x 365 --spawn-z 80"
-play "a tree from a sapling" sapling sapling --server-args "--mode survival --growth 300 --spawn-x 365 --spawn-z 80"
+play "a night in bed" bed bed --server-args "--time -1 --mode survival --creatures 0 --spawn-x 365 --spawn-z 80"
+play "a door" door door --server-args "--mode survival --spawn-x 365 --spawn-z 80"
+play "a tree from a sapling" sapling sapling --server-args "--mode survival --growth 40 --spawn-x 365 --spawn-z 80"
 play "sowing and reaping" farm farm --server-args "--mode survival --growth 300 --spawn-x 365 --spawn-z 80"
 play "the map" map map --bots 3 --server-args "$FLAT"
 play "light in a cave" light light
 play "particles" particles particles
+finish # in two groups: with more than thirty games at once, players no longer get far enough in the time they have
 play "swimming" swim swim --server-args "--spawn-x -64 --spawn-z -64"
 play "snow at sunset" look weather --server-args "--spawn-x 320 --spawn-z 592 --weather 100 --time 35300"
 play "through a door in the forest" quiet quiet-door --server-args "--spawn-x 320 --spawn-z 150 --strangers 0"

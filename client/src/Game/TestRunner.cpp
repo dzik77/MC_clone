@@ -61,6 +61,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildBedScenario();
     } else if (options.testScenario == "sapling") {
         buildSaplingScenario();
+    } else if (options.testScenario == "door") {
+        buildDoorScenario();
     } else if (options.testScenario == "farm") {
         buildFarmScenario();
     } else if (options.testScenario == "swim") {
@@ -547,16 +549,62 @@ void TestRunner::buildBedScenario() {
     addScreenshot("morning");
 }
 
+// Puts up a door, runs against it, opens it, walks through and breaks it.
+void TestRunner::buildDoorScenario() {
+    const auto formAt = [this](int above) {
+        const Block block = static_cast<const IWorldAccessor&>(game.world).getBlockAt(targetBlock + glm::ivec3(0, above, 0));
+        return isDoor(block) ? doorForm(block) : -1;
+    };
+    const auto lookAtDoor = [this] { lookAt(glm::vec3(targetBlock) + glm::vec3(0.5f, 1.0f, 0.5f)); };
+    auto start = std::make_shared<glm::vec3>();
+    const auto walked = [this, start] { return glm::distance(glm::vec2(game.player.getPosition().x, game.player.getPosition().z), glm::vec2(start->x, start->z)); };
+    addWaitUntilLoaded();
+    addGive({itemOf(Block::DOOR)});
+    addAction("look down", [this, start] {
+        *start = game.player.getPosition();
+        game.player.setRotation(findFreeDirection(), -45.0f);
+    });
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWait(0.3);
+    addAction("where", [this] {
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), PLAYER_REACH, game.world, RayStop::TARGETABLE);
+        targetBlock = glm::ivec3(aim.hitVoxel);
+        const Block hit = static_cast<const IWorldAccessor&>(game.world).getBlockAt(targetBlock);
+        if (isDoor(hit) && (doorForm(hit) & DoorForm::UPPER)) targetBlock.y--;
+    });
+    addWaitFor("both halves", 3.0, [formAt] { return formAt(0) >= 0 && formAt(1) == (formAt(0) | DoorForm::UPPER) && !(formAt(0) & DoorForm::OPEN); });
+    addAction("look at it", lookAtDoor);
+    addWait(0.3);
+    addScreenshot("closed");
+    addHoldInput(PlayerInput::FORWARD, 1.0);
+    addAction("stopped", [this, walked] { if (walked() > 1.6f) fail("Walked through a closed door"); });
+    addAction("look at it", lookAtDoor);
+    addHoldInput(PlayerInput::PLACE, 0.8); // held for long, but it opens only once
+    addWaitFor("open", 3.0, [formAt] { return (formAt(0) & DoorForm::OPEN) && (formAt(1) & DoorForm::OPEN); });
+    addScreenshot("open");
+    addHoldInput(PlayerInput::FORWARD, 1.0);
+    addAction("through", [this, walked] { if (walked() < 2.5f) fail("Cannot walk through an open door"); });
+    addAction("look back", lookAtDoor);
+    addWait(0.3);
+    addScreenshot("behind");
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWaitFor("closed again", 3.0, [formAt] { return formAt(0) >= 0 && !(formAt(0) & DoorForm::OPEN); });
+    addHoldInput(PlayerInput::BREAK, 2.5);
+    addWaitFor("gone", 3.0, [formAt] { return formAt(0) < 0 && formAt(1) < 0; });
+}
+
 // Needs a server with --growth. Plants a sapling, steps back and waits for the tree.
 void TestRunner::buildSaplingScenario() {
     addWaitUntilLoaded();
     addGive({itemOf(Block::BIRCH_SAPLING)});
     addAction("look down", [this] { game.player.setRotation(findFreeDirection(), -50.0f); });
     addHoldInput(PlayerInput::PLACE, 0.1);
+    addWait(0.3);
     addAction("planted", [this] {
         const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), PLAYER_REACH, game.world, RayStop::TARGETABLE);
         targetBlock = glm::ivec3(aim.hitVoxel);
-        if (static_cast<const IWorldAccessor&>(game.world).getBlockAt(targetBlock) != Block::BIRCH_SAPLING) fail("There is no sapling");
+        const Block planted = static_cast<const IWorldAccessor&>(game.world).getBlockAt(targetBlock);
+        if (planted != Block::BIRCH_SAPLING && planted != Block::BIRCH_LOG) fail("There is no sapling"); // it can be quick
     });
     addScreenshot("sapling");
     addHoldInput(PlayerInput::BACK, 1.5);

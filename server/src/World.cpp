@@ -300,6 +300,19 @@ std::optional<glm::vec3> World::findStandingPlace(glm::vec3 near) const {
     return best;
 }
 
+std::optional<glm::vec3> World::findWakeUpPlace(glm::ivec3 bed, glm::vec3 feet) const {
+    const auto get = [&](glm::ivec3 place) {
+        if (!ChunkMath::isInsideHeight(place.y)) return Block::AIR;
+        const glm::ivec3 local = ChunkMath::localPosition(place);
+        return copyColumn(ChunkMath::columnOf(place)).get(local.x, local.y, local.z);
+    };
+    if (get(bed) != Block::BED) return std::nullopt;
+    constexpr int DEEPEST_STEP = 3; // a fall of three blocks does not hurt
+    bool hasGround = false;
+    for (int depth = 1; depth <= DEEPEST_STEP; depth++) hasGround = hasGround || isSolid(get(glm::ivec3(glm::floor(feet + glm::vec3(0.0f, 0.1f, 0.0f))) - glm::ivec3(0, depth, 0)));
+    return hasGround && isFree(feet) ? std::optional(feet) : findStandingPlace(feet);
+}
+
 // The blocks of any column, loaded or not, with everything players have changed.
 ColumnBlocks World::copyColumn(glm::ivec2 position) const {
     auto it = columns.find(position);

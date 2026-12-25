@@ -54,6 +54,9 @@ class World : public IWorldAccessor {
         glm::vec3 findArrival(glm::vec2 near) const;
         // Whether a player fits in there. These two also work where nothing is loaded.
         bool isFree(glm::vec3 feet) const;
+        // For somebody who slept in this bed: the spot next to it, or a place nearby if there is no longer room or no ground.
+        // Nothing if the bed is gone. Works where nothing is loaded, too.
+        std::optional<glm::vec3> findWakeUpPlace(glm::ivec3 bed, glm::vec3 feet) const;
         // The nearest ground within a few blocks where a player can stand, not next to a door
         std::optional<glm::vec3> findStandingPlace(glm::vec3 near) const;
         // No opaque block above. Trees keep the light of the sky away, but they are no roof.

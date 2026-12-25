@@ -26,6 +26,13 @@ void main() {
     uint direction = (shape >> 12u) & 7u;
     uvec4 occlusion = (uvec4(shape) >> uvec4(16u, 18u, 20u, 22u)) & 3u;
 
+    // A flat panel, for doors: these bits say at which side of the block it lies.
+    uint side = direction;
+    if (direction >= 6u && (shape >> 16u & 255u) != 0u) {
+        side = (shape >> 16u & 255u) - 1u;
+        occlusion = uvec4(0u);
+    }
+
     // Every face is cut into two triangles from corner 0 to corner 2. When the shadow lies on the other
     // diagonal, the corners move on by one, which cuts the face the other way.
     uint corner = uint(gl_VertexID) & 3u;
@@ -33,7 +40,7 @@ void main() {
     if (occlusion.x + occlusion.z < occlusion.y + occlusion.w) corner = (corner + 1u) & 3u;
     if (!isWater && (shape >> 15u & 1u) == 1u) corner = 3u - corner; // seen from behind
 
-    vec3 position = positions[gl_BaseInstance].xyz + block + FACE_CORNERS[direction * 4u + corner];
+    vec3 position = positions[gl_BaseInstance].xyz + block + FACE_CORNERS[side * 4u + corner];
     TexLayer = int(shape >> 24u) - 1;
     if (isWater) {
         // The surface lies a little below the edge of the block and moves slowly. The sides reach up to it,
@@ -50,6 +57,6 @@ void main() {
     TexCoords = CORNER_UV[corner];
 
     uint light = faces[gl_VertexID >> 2].y >> (corner * 8u);
-    Light = lightColor(float(light >> 4u & 15u) / 15.0, float(light & 15u) / 15.0 * lampsAt(position)) * SHADES[direction] * (isWater ? 1.0 : 1.0 - 0.17 * float(occlusion[corner]));
+    Light = lightColor(float(light >> 4u & 15u) / 15.0, float(light & 15u) / 15.0 * lampsAt(position)) * SHADES[side] * (isWater ? 1.0 : 1.0 - 0.17 * float(occlusion[corner]));
 
 }
