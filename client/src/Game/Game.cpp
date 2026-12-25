@@ -108,8 +108,8 @@ Game::Game(const LaunchOptions& options) : options(options) {
     entityRenderer.initialize();
     shaderWorld.use();
     shaderWorld.setInt("textureArray", 0);
-    shaderWorld.setVec3("waterTint", DEFAULT_WATER_TINT);
-    setTints(shaderWorld);
+    shaderWorld.setInt("tintMap", 1);
+    setTintLayers(shaderWorld);
     std::cout << "Shaders loaded." << std::endl;
 
     loadTextures();

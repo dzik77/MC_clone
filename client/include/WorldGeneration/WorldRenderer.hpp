@@ -28,6 +28,8 @@ class WorldRenderer {
         // A column needs a slot in the position buffer for each section before it can be drawn.
         void addColumn(ChunkColumn& column);
         void removeColumn(ChunkColumn& column);
+        // Colours for grass, leaves and water in this column
+        void setClimate(glm::ivec2 column, const ColumnClimate& climate);
 
         // Copies a finished mesh to the GPU.
         void uploadMesh(Chunk& section, const SectionMesh& mesh);
@@ -57,6 +59,11 @@ class WorldRenderer {
         void draw(size_t first, size_t count);
 
         GLuint textureArray = 0;
+        // Three layers with the colours of grass, leaves and water, one pixel for each 8x8 blocks. The map
+        // repeats: a place far away uses the pixels of one that is out of sight by then. Reading between
+        // the pixels lets the colours of two biomes flow into each other.
+        static constexpr int TINT_MAP_SIZE = 512; // as in fragmentWorld.glsl
+        GLuint tintMap = 0;
         GLuint vertexArray = 0; // has only the index buffer, no vertices
 
         GLuint faceBuffer = 0;

@@ -43,6 +43,7 @@ void Server::run() {
         creatures.find(id)->stack = {record.item, record.count};
         creatures.find(id)->age = record.age;
     }
+    world.getSpawn(); // finding it takes a moment, better now than when the first player waits
     if (options.readsConsole) consoleThread = std::thread(&Server::consoleInput, this);
 
     using Clock = std::chrono::steady_clock;

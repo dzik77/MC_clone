@@ -27,7 +27,7 @@ class World : public IWorldAccessor {
     public:
 
         // Edited sections come from the save and go back to it.
-        explicit World(WorldSave& save) : save(save), generator(save.getSeed()) {}
+        World(WorldSave& save, std::optional<glm::ivec2> spawn) : save(save), generator(save.getSeed()), spawnPlace(spawn) {}
         ~World();
 
         void subscribe(glm::ivec2 position, PlayerId player);
@@ -55,6 +55,7 @@ class World : public IWorldAccessor {
 
         struct LoadedColumn {
             ColumnBlocks blocks;
+            ColumnClimate climate;
             bool isGenerated = false;
             // Number of the newest job for this column. A result with another number is out of date,
             // because the column was edited or unloaded in the meantime. 0 means no job is running.
@@ -67,17 +68,18 @@ class World : public IWorldAccessor {
             glm::ivec2 position;
             uint64_t jobId;
             ColumnBlocks blocks;
+            ColumnClimate climate;
             ENetPacket* packet;
         };
 
         void startJob(glm::ivec2 position, LoadedColumn& column);
         ColumnBlocks copyColumn(glm::ivec2 position) const;
-        static ENetPacket* createPacket(glm::ivec2 position, const ColumnBlocks& blocks);
+        static ENetPacket* createPacket(glm::ivec2 position, const ColumnBlocks& blocks, const ColumnClimate& climate);
         static void releasePacket(ENetPacket*& packet);
 
         WorldSave& save;
         const TerrainGenerator generator;
-        std::optional<glm::ivec2> spawnColumn;
+        std::optional<glm::ivec2> spawnPlace; // x and z of a block
         ankerl::unordered_dense::map<glm::ivec2, LoadedColumn, IVec2Hash> columns;
         std::vector<glm::ivec2> readyToSend; // columns with a packet and players waiting for it
         bool hasUnloaded = false;

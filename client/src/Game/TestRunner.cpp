@@ -43,6 +43,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildMenusScenario();
     } else if (options.testScenario == "survival") {
         buildSurvivalScenario();
+    } else if (options.testScenario == "look") {
+        buildLookScenario();
     } else if (options.testScenario == "animals") {
         buildAnimalsScenario();
     } else if (options.testScenario == "monsters") {
@@ -70,16 +72,17 @@ void TestRunner::buildSmokeScenario() {
     addWaitUntilLoaded();
     addScreenshot("spawn");
     // From high up, to catch missing columns, holes and wrong heights at a glance.
-    addCamera(glm::vec3(0.0f, 200.0f, 0.0f), -45.0f, -35.0f);
+    addCamera(glm::vec3(0.0f, 90.0f, 0.0f), -45.0f, -35.0f);
     addScreenshot("above");
-    addCamera(glm::vec3(8.0f, 110.0f, 8.0f), 60.0f, -20.0f);
+    addCamera(glm::vec3(8.0f, 25.0f, 8.0f), 60.0f, -20.0f);
     addScreenshot("hillside");
-    addCullingCheck(glm::vec3(8.0f, 110.0f, 8.0f));
-    addCullingCheck(glm::vec3(-70.3f, 75.5f, 40.7f)); // low, between the hills
+    addCullingCheck(glm::vec3(8.0f, 25.0f, 8.0f));
+    addCullingCheck(glm::vec3(-70.3f, 3.5f, 40.7f)); // low, between the hills
+    addCullingCheck(glm::vec3(20.3f, -40.5f, 40.7f)); // in the ground
     addGive({Item::STONE_PICKAXE, itemOf(Block::STONE)});
     addReturnToStart(0.0f, -35.0f);
     addAction("aim", [this] {
-        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world, RayStop::TARGETABLE);
         if (!aim.hit) return fail("Nothing to break in front of the player");
         targetBlock = glm::ivec3(aim.hitVoxel);
     });
@@ -94,7 +97,7 @@ void TestRunner::buildSmokeScenario() {
     addAction("take the stone", [this] { game.selectSlot(1); });
     addAction("aim again", [this] {
         // On a slope the ray can leave the hole, so ask where the new block belongs.
-        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world, RayStop::TARGETABLE);
         if (!aim.hit) return fail("Nothing to place a block against");
         targetBlock = glm::ivec3(aim.placementVoxel);
     });
@@ -120,19 +123,30 @@ void TestRunner::buildSmokeScenario() {
     addScreenshot("walked");
 }
 
+// Four pictures around the start and one from above. Together with the server's --spawn-x and --spawn-z
+// this shows any place in the world.
+void TestRunner::buildLookScenario() {
+    addWaitUntilLoaded();
+    const float height = static_cast<float>(options.testHeight);
+    for (int i = 0; i < 4; i++) {
+        addCamera(glm::vec3(0.0f, height, 0.0f), 45.0f + i * 90.0f, -8.0f);
+        addScreenshot("look" + std::to_string(i));
+    }
+}
+
 void TestRunner::buildBenchScenario() {
     addWaitUntilLoaded();
-    addCamera(glm::vec3(0.0f, 100.0f, 0.0f), 0.0f, -5.0f);
+    addCamera(glm::vec3(0.0f, 30.0f, 0.0f), 0.0f, -5.0f);
     addWait(1.0);
     addBenchmark("horizon", 3.0);
     addAction("count faces", [this] { metrics["horizon_faces"] = static_cast<double>(game.world.getFacesDrawn()); });
     addScreenshot("horizon");
     addBenchmark("turning", 4.0, 90.0f);
-    addCamera(glm::vec3(0.0f, 220.0f, 0.0f), 45.0f, -40.0f);
+    addCamera(glm::vec3(0.0f, 130.0f, 0.0f), 45.0f, -40.0f);
     addWait(0.5);
     addBenchmark("above", 3.0);
     addScreenshot("above");
-    addCamera(glm::vec3(0.0f, 100.0f, 0.0f), 0.0f, -89.0f);
+    addCamera(glm::vec3(0.0f, 30.0f, 0.0f), 0.0f, -89.0f);
     addWait(0.5);
     addBenchmark("ground", 2.0);
 }
@@ -310,10 +324,16 @@ void TestRunner::buildSurvivalScenario() {
     addScreenshot("hud");
     auto drop = std::make_shared<Item>();
     addAction("aim", [this, drop] {
-        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
+        const IWorldAccessor& blocks = game.world;
+        // Something that takes time to dig, not a tuft of grass
+        RaycastResult aim;
+        for (int turn = 0; turn < 24; turn++) {
+            game.player.setRotation(game.player.getYaw() + 15.0f, -50.0f);
+            aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world, RayStop::TARGETABLE);
+            if (aim.hit && isSolid(blocks.getBlockAt(glm::ivec3(aim.hitVoxel)))) break;
+        }
         if (!aim.hit) return fail("Nothing to dig");
         targetBlock = glm::ivec3(aim.hitVoxel);
-        const IWorldAccessor& blocks = game.world;
         *drop = dropOf(blocks.getBlockAt(targetBlock), Item::NONE);
     });
     steps.push_back({"dig", [this] {
@@ -499,9 +519,9 @@ void TestRunner::addGoTo(EntityType type, float distance) {
     const std::shared_ptr<GameMode> before = addStartFlying();
     for (int leg = 0; leg < 3; leg++) {
         addAction("go to a creature", [this, type, distance, target, leg] {
-            const float HIGH = 160.0f; // creatures further away than 128 blocks from everybody disappear
             const EntityPose* creature = findCreature(type);
             if (!creature) return fail("The creature is gone");
+            const float HIGH = creature->position.y + 45.0f; // creatures further away than 128 blocks from everybody disappear
             glm::vec3 position = game.player.getPosition();
             if (leg == 1) {
                 const IWorldAccessor& blocks = game.world;
@@ -593,10 +613,21 @@ void TestRunner::addWaitUntilLoaded() {
     }});
 }
 
+// The scenarios should not depend on how the land happens to look, so places are given relative to
+// where the player starts, and the height from the ground there.
+glm::vec3 TestRunner::aboveGround(glm::vec3 offset) const {
+    glm::vec3 position = playerStart + glm::vec3(offset.x, 0.0f, offset.z);
+    position.y = WorldConfig::MAX_HEIGHT - 1.0f;
+    const IWorldAccessor& blocks = game.world;
+    while (position.y > 0.0f && blocks.getBlockAt(glm::floor(position)) == Block::AIR) position.y -= 1.0f;
+    position.y = std::floor(position.y) + 1.0f + offset.y;
+    return position;
+}
+
 void TestRunner::addCamera(glm::vec3 position, float yaw, float pitch) {
     steps.push_back({"camera", [this, position, yaw, pitch] {
         game.freeCameraMode = true;
-        game.freeCamera.setPosition(position);
+        game.freeCamera.setPosition(aboveGround(position));
         game.freeCamera.setRotation(yaw, pitch);
         return true;
     }});
@@ -608,7 +639,7 @@ void TestRunner::addReturnToStart(float yaw, float pitch) {
     const std::shared_ptr<GameMode> before = addStartFlying();
     for (int leg = 0; leg < 3; leg++) {
         addAction("return to start", [this, leg] {
-            constexpr float HIGH = 250.0f;
+            constexpr float HIGH = 420.0f; // over all but the highest mountains
             const glm::vec3 position = game.player.getPosition();
             game.freeCameraMode = true;
             game.freeCamera.setPosition((leg == 0   ? glm::vec3(position.x, HIGH, position.z)
@@ -683,7 +714,7 @@ void TestRunner::addCullingCheck(glm::vec3 position) {
             return true;
         }
         game.freeCameraMode = true;
-        game.freeCamera.setPosition(position);
+        game.freeCamera.setPosition(aboveGround(position));
         game.freeCamera.setRotation(state->view * 47.0f, static_cast<float>(state->view * 29 % 178 - 89));
         state->isReference = !state->isReference;
         game.world.setCullingEnabled(!state->isReference);

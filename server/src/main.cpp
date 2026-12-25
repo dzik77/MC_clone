@@ -2,6 +2,7 @@
 #include <CommandLine.hpp>
 #include <csignal>
 #include <cstdlib>
+#include <limits>
 
 namespace {
     Server* runningServer = nullptr;
@@ -23,6 +24,9 @@ int main(int argc, char** argv){
         options.hasCreatures = commandLine.getInt("--creatures", 1) != 0;
         options.fixedTime = commandLine.getInt("--time", -1);
         options.bindAddress = commandLine.getString("--bind", "");
+        const int nowhere = std::numeric_limits<int>::min();
+        const glm::ivec2 spawn(commandLine.getInt("--spawn-x", nowhere), commandLine.getInt("--spawn-z", nowhere));
+        if (spawn.x != nowhere && spawn.y != nowhere) options.spawn = spawn;
         options.metricsFile = commandLine.getString("--metrics", "");
 
         Server server(options);

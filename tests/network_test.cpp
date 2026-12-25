@@ -308,7 +308,7 @@ void testStreamingAndEdits() {
         CHECK(static_cast<int>(first.columns.size()) == columnsInReach);
 
         // An edit reaches the other player, and comes back to its author as a confirmation.
-        const glm::ivec3 position(2, 200, 0);
+        const glm::ivec3 position = glm::ivec3(glm::floor(first.login.position)) + glm::ivec3(2, 150, 0);
         first.place(position, Block::STONE);
         CHECK(waitFor({&first, &second}, [&] { return first.updatesReceived == 1 && second.updatesReceived == 1; }));
         CHECK(second.get(position) == Block::STONE);
@@ -345,7 +345,7 @@ void testStreamingAndEdits() {
         std::vector<glm::ivec3> edits;
         const glm::ivec2 middle = ChunkMath::columnOf(first.login.position) * WorldConfig::CHUNK_SIZE;
         for (int i = 0; i < 1000; i++) {
-            const glm::ivec3 edit(middle.x + (i * 37) % 900 - 450, 180 + i % 60, middle.y + (i * 91) % 500 - 250);
+            const glm::ivec3 edit(middle.x + (i * 37) % 900 - 450, static_cast<int>(first.login.position.y) + 60 + i % 60, middle.y + (i * 91) % 500 - 250);
             if (first.get(edit) != Block::AIR) continue; // inside a mountain
             edits.push_back(edit);
             first.place(edit, Block::OAK_LOG);

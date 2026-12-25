@@ -48,7 +48,17 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 4.4 HUD
 - [x] 4.5 Inventory
 - [x] 4.6 Tools, digging time, drops, recipes
-- [x] 4.7 First creatures
+- [x] 4.7 First creatures (phase 4 reviewed, tag `night-phase-4`)
+- [x] 5.1 Height 512
+- [x] 5.2 Biomes
+- [x] 5.3 Mountains
+- [x] 5.5 Caves
+- [x] 5.6 Ores
+- [x] 5.9 Plants
+- [x] 5.10 Maps and slices (`world_map`)
+- [ ] 5.7 Light
+- [ ] 5.4 Water: animated, under water, swimming (rivers, lakes and oceans are done)
+- [ ] 5.8 Day, night, fog, weather
 
 ## Parked
 

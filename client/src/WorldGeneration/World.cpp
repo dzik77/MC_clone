@@ -29,6 +29,17 @@ Block World::getBlockAt(const glm::ivec3& position) const {
     return it->second->blocks.get(local.x, local.y, local.z);
 }
 
+World::LocalClimate World::getClimateAt(glm::vec3 position) const {
+    const glm::ivec3 block = glm::floor(position);
+    auto it = columns.find(ChunkMath::columnOf(block));
+    if (it == columns.end()) return {};
+    constexpr int SPACING = WorldConfig::CHUNK_SIZE / ColumnClimate::POINTS;
+    const glm::ivec3 local = ChunkMath::localPosition(block);
+    const int point = local.z / SPACING * ColumnClimate::POINTS + local.x / SPACING;
+    const ColumnClimate& climate = it->second->climate;
+    return {climate.temperature[point] / 255.0f, climate.humidity[point] / 255.0f, climate.biome[point]};
+}
+
 void World::updateBlock(glm::ivec3 position, Block block) {
 
     if (!ChunkMath::isInsideHeight(position.y)) return;
@@ -68,6 +79,8 @@ void World::loadColumn(ReceivedColumn received) {
         renderer.addColumn(*column);
     }
     column->blocks = std::move(received.blocks);
+    column->climate = received.climate;
+    renderer.setClimate(received.position, received.climate);
     // It may have been the last missing neighbour of any of the columns around it.
     for (int dx = -1; dx <= 1; dx++) {
         for (int dz = -1; dz <= 1; dz++) meshColumnIfReady(received.position + glm::ivec2(dx, dz));

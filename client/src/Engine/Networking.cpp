@@ -273,6 +273,8 @@ std::optional<Networking::Message> Networking::unpack(const ENetPacket& packet) 
     }
     std::memcpy(static_cast<void*>(&header), packet.data, sizeof(header));
     column.position = {header.x, header.z};
+    column.climate = header.climate;
+    for (Biome& biome : column.climate.biome) if (biome >= Biome::COUNT) biome = Biome::PLAINS;
     message.column = std::move(column);
     return message;
 }

@@ -50,14 +50,16 @@ void World::startJob(glm::ivec2 position, LoadedColumn& column) {
     // The edits are looked up here, because the save belongs to the main thread.
     WorldSave::EditedSections edits;
     if (!column.isGenerated) edits = save.getEdits(position);
-    workers.submit(position, [this, position, jobId = column.jobId, isGenerated = column.isGenerated, blocks = column.blocks, edits = std::move(edits)]() mutable {
+    workers.submit(position, [this, position, jobId = column.jobId, isGenerated = column.isGenerated, blocks = column.blocks, climate = column.climate, edits = std::move(edits)]() mutable {
         if (!isGenerated) {
-            blocks = std::move(generator.generate(position)->blocks);
+            const auto fresh = generator.generate(position);
+            blocks = std::move(fresh->blocks);
+            climate = fresh->climate;
             for (const auto& [height, section] : edits) blocks.sections[height] = section;
         }
-        ENetPacket* packet = createPacket(position, blocks);
+        ENetPacket* packet = createPacket(position, blocks, climate);
         std::lock_guard<std::mutex> lock(finishedMutex);
-        finished.push_back({position, jobId, std::move(blocks), packet});
+        finished.push_back({position, jobId, std::move(blocks), climate, packet});
     });
 }
 
@@ -83,6 +85,7 @@ void World::deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& se
         column.jobId = 0;
         if (!column.isGenerated) {
             column.blocks = std::move(result.blocks);
+            column.climate = result.climate;
             column.isGenerated = true;
         }
         column.packet = result.packet;
@@ -99,10 +102,11 @@ void World::deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& se
 
 }
 
-ENetPacket* World::createPacket(glm::ivec2 position, const ColumnBlocks& blocks) {
+ENetPacket* World::createPacket(glm::ivec2 position, const ColumnBlocks& blocks, const ColumnClimate& climate) {
     ChunkPacketHeader header;
     header.x = position.x;
     header.z = position.y;
+    header.climate = climate;
     const uint8_t* headerBytes = reinterpret_cast<const uint8_t*>(&header);
     std::vector<uint8_t> bytes(headerBytes, headerBytes + sizeof(header));
     ChunkCompression::encodeColumn(blocks, bytes);
@@ -128,22 +132,37 @@ bool World::isGenerated(glm::ivec2 position) const {
 
 glm::vec3 World::getSpawn() {
     constexpr int MIDDLE = WorldConfig::CHUNK_SIZE / 2;
-    // Only the place is remembered. How high it is can change, because players build and dig there.
-    const auto findTop = [](const ColumnBlocks& blocks) {
+    const auto findTop = [](const ColumnBlocks& blocks, int x, int z) {
         int y = WorldConfig::MAX_HEIGHT - 1;
-        while (y > 0 && blocks.get(MIDDLE, y, MIDDLE) == Block::AIR) y--;
+        while (y > 0 && !isSolid(blocks.get(x, y, z)) && !isLiquid(blocks.get(x, y, z))) y--;
         return y;
     };
-    if (!spawnColumn) {
-        for (const glm::ivec2& position : ChunkMath::columnsInRadius(12)) {
-            const ColumnBlocks blocks = copyColumn(position);
-            const Block ground = blocks.get(MIDDLE, findTop(blocks), MIDDLE);
-            spawnColumn = position;
-            if (isSolid(ground) && !isLeaves(ground)) break; // otherwise nothing but water around: on the surface
+    // Only the place is remembered. How high it is can change, because players build and dig there.
+    if (!spawnPlace) {
+        spawnPlace = glm::ivec2(0);
+        // Friendly, flat land close to the middle, found with the cheap first step of the generator.
+        for (const glm::ivec2& column : ChunkMath::columnsInRadius(80)) {
+            const glm::ivec2 corner = column * WorldConfig::CHUNK_SIZE;
+            const auto land = generator.sampleLand(corner.x + MIDDLE, corner.y + MIDDLE, 1, 1)[0];
+            const bool isFriendly = land.biome == Biome::PLAINS || land.biome == Biome::FOREST || land.biome == Biome::BIRCH_FOREST || land.biome == Biome::SAVANNA;
+            if (!isFriendly || land.mountain > 0.05f || land.height > WorldConfig::SEA_LEVEL + 25) continue;
+            // On grass, not in a tree, and with hardly a slope around
+            const ColumnBlocks blocks = copyColumn(column);
+            int lowest = WorldConfig::MAX_HEIGHT, highest = 0;
+            for (int x = MIDDLE - 4; x <= MIDDLE + 4; x += 2) for (int z = MIDDLE - 4; z <= MIDDLE + 4; z += 2) {
+                const int top = findTop(blocks, x, z);
+                lowest = std::min(lowest, blocks.get(x, top, z) == Block::GRASS ? top : 0);
+                highest = std::max(highest, top);
+            }
+            if (highest - lowest > 1) continue;
+            spawnPlace = corner + MIDDLE;
+            break;
         }
     }
-    const int top = findTop(copyColumn(*spawnColumn));
-    return {spawnColumn->x * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f, top + 1, spawnColumn->y * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f};
+    const glm::ivec3 block(spawnPlace->x, 0, spawnPlace->y);
+    const glm::ivec3 local = ChunkMath::localPosition(block);
+    const int top = findTop(copyColumn(ChunkMath::columnOf(block)), local.x, local.z);
+    return {block.x + 0.5f, top + 1, block.z + 0.5f};
 }
 
 // The blocks of any column, loaded or not, with everything players have changed.

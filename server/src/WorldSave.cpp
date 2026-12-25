@@ -20,7 +20,7 @@ namespace {
 
     constexpr uint32_t REGION_MAGIC = 0x5247434D; // "MCGR"
     constexpr uint32_t PLAYERS_MAGIC = 0x5047434D; // "MCGP"
-    constexpr uint16_t FORMAT_VERSION = 3;
+    constexpr uint16_t FORMAT_VERSION = 4;
 
     std::vector<uint8_t> readFile(const std::filesystem::path& file) {
         std::ifstream stream(file, std::ios::binary);

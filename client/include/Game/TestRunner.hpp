@@ -90,6 +90,8 @@ class TestRunner {
 
         // Building blocks for scenarios
         void addWaitUntilLoaded();
+        // Places are relative to where the player starts and to the ground there.
+        glm::vec3 aboveGround(glm::vec3 offset) const;
         void addCamera(glm::vec3 position, float yaw, float pitch);
         void addReturnToStart(float yaw, float pitch);
         void addScreenshot(const std::string& name);
@@ -100,6 +102,7 @@ class TestRunner {
         void buildMenusScenario();
         void buildSurvivalScenario();
         void buildAnimalsScenario();
+        void buildLookScenario();
         void buildMonstersScenario();
         void addWaitFor(const std::string& name, double seconds, std::function<bool()> condition);
         void addGive(std::vector<Item> items);

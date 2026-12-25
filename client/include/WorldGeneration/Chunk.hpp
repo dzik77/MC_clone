@@ -1,4 +1,5 @@
 #pragma once
+#include <Biome.hpp>
 #include <ColumnBlocks.hpp>
 #include <Engine/RangeAllocator.hpp>
 #include <ankerl/unordered_dense.h>
@@ -37,14 +38,15 @@ struct Chunk {
     FaceRange opaque, transparent;
 };
 
-// One loaded column: its blocks and the meshes of its 16 sections.
+// One loaded column: its blocks and the meshes of its sections.
 struct ChunkColumn {
     explicit ChunkColumn(glm::ivec2 position) : position(position) {}
 
     const glm::ivec2 position;
     ColumnBlocks blocks;
+    ColumnClimate climate;
     Chunk chunks[WorldConfig::CHUNK_COLUMN_HEIGHT];
-    bool isMeshRequested = false; // a worker has or had the job for all 16 sections
+    bool isMeshRequested = false; // a worker has or had the job for all of its sections
 };
 
 // All loaded columns by their (x, z) position.

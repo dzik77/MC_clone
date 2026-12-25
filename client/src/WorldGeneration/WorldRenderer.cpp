@@ -33,9 +33,17 @@ void WorldRenderer::initialize(GLuint textureArray) {
 
     for (int i = MAX_SECTIONS - 1; i >= 0; i--) freePositionSlots.push_back(i);
 
+    glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &tintMap);
+    glTextureStorage3D(tintMap, 1, GL_RGBA8, TINT_MAP_SIZE, TINT_MAP_SIZE, 3);
+    glTextureParameteri(tintMap, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTextureParameteri(tintMap, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(tintMap, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTextureParameteri(tintMap, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
 }
 
 void WorldRenderer::clean() {
+    glDeleteTextures(1, &tintMap);
     glDeleteBuffers(1, &faceBuffer);
     glDeleteBuffers(1, &indexBuffer);
     glDeleteBuffers(1, &positionBuffer);
@@ -62,6 +70,22 @@ void WorldRenderer::addColumn(ChunkColumn& column) {
         mappedPositions[section.positionSlot] = glm::vec4(
             column.position.x * WorldConfig::CHUNK_SIZE, i * WorldConfig::CHUNK_SIZE, column.position.y * WorldConfig::CHUNK_SIZE, 0.0f);
     }
+}
+
+void WorldRenderer::setClimate(glm::ivec2 column, const ColumnClimate& climate) {
+    constexpr int POINTS = ColumnClimate::POINTS;
+    std::array<std::array<uint8_t, 4>, 3 * POINTS * POINTS> pixels;
+    for (int i = 0; i < POINTS * POINTS; i++) {
+        const float temperature = climate.temperature[i] / 255.0f, humidity = climate.humidity[i] / 255.0f;
+        const glm::vec3 colors[3] = {BiomeColor::grass(temperature, humidity, climate.biome[i]), BiomeColor::foliage(temperature, humidity, climate.biome[i]),
+                                     BiomeColor::water(temperature, humidity, climate.biome[i])};
+        for (int layer = 0; layer < 3; layer++) {
+            const glm::vec3 color = colors[layer] * 255.0f;
+            pixels[layer * POINTS * POINTS + i] = {static_cast<uint8_t>(color.r), static_cast<uint8_t>(color.g), static_cast<uint8_t>(color.b), 255};
+        }
+    }
+    const glm::ivec2 corner = (column * POINTS) & (TINT_MAP_SIZE - 1);
+    glTextureSubImage3D(tintMap, 0, corner.x, corner.y, 0, POINTS, POINTS, 3, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 }
 
 void WorldRenderer::removeColumn(ChunkColumn& column) {
@@ -229,6 +253,7 @@ void WorldRenderer::beginFrame(const ColumnMap& columns, const std::vector<glm::
 void WorldRenderer::draw(size_t first, size_t count) {
     if (count == 0) return;
     glBindTextureUnit(0, textureArray);
+    glBindTextureUnit(1, tintMap);
     glBindVertexArray(vertexArray);
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, frames[currentFrame].commandBuffer);
     glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(first * sizeof(DrawElementsIndirectCommand)),

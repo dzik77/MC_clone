@@ -1,4 +1,5 @@
 #pragma once
+#include <Biome.hpp>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -10,7 +11,7 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 3;
+constexpr uint16_t PROTOCOL_VERSION = 4;
 
 enum class PacketType : uint8_t {
     Chunk = 1,
@@ -61,6 +62,7 @@ struct ChunkPacketHeader {
     const PacketType type = PacketType::Chunk;
     uint8_t unused[3] = {};
     int32_t x,z;
+    ColumnClimate climate;
 };
 struct PlayerMovePacket {
     const PacketType type = PacketType::PlayerMove;
@@ -183,7 +185,7 @@ static_assert(sizeof(SelectSlotPacket) == 2 && sizeof(MoveItemsPacket) == 4 && s
               && sizeof(SetGameModePacket) == 2 && sizeof(StartDiggingPacket) == 16 && sizeof(AttackPacket) == 8 && sizeof(UseItemPacket) == 1
               && sizeof(DropItemPacket) == 3 && sizeof(RespawnPacket) == 1 && sizeof(InventoryStatePacket) == 148
               && sizeof(PlayerStatusPacket) == 4 && sizeof(TeleportPacket) == 24 && sizeof(WorldTimePacket) == 8, "A packet has a hidden gap");
-static_assert(sizeof(ChunkPacketHeader) == 12 && sizeof(PlayerMovePacket) == 28 && sizeof(ServerAuthoritativeStatePacket) == 20
+static_assert(sizeof(ChunkPacketHeader) == 24 && sizeof(PlayerMovePacket) == 28 && sizeof(ServerAuthoritativeStatePacket) == 20
               && sizeof(PlaceBlockPacket) == 16 && sizeof(DestroyBlockPacket) == 16 && sizeof(BlockUpdatePacket) == 16
               && sizeof(LoginAcceptedPacket) == 28 && sizeof(EntityDespawnPacket) == 8 && sizeof(UnloadChunkColumnPacket) == 12,
               "A packet has a hidden gap");

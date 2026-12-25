@@ -2,6 +2,10 @@
 #include <algorithm>
 #include <cstring>
 
+namespace {
+    constexpr size_t MAX_RUNS = ChunkCompression::BLOCKS_PER_LAYER / 2 - 1;
+}
+
 size_t ChunkCompression::encodeSection(const Section& section, uint8_t* out) {
 
     if (section.isUniform()) {
@@ -16,11 +20,24 @@ size_t ChunkCompression::encodeSection(const Section& section, uint8_t* out) {
     out[offset++] = 0;
     for (int y = 0; y < Section::SIZE; y++) {
         const Block* layer = &blocks[Section::index(0, y, 0)];
-        const bool isLayerUniform = std::all_of(layer, layer + BLOCKS_PER_LAYER, [layer](Block block) { return block == layer[0]; });
-        out[offset++] = isLayerUniform;
-        const size_t count = isLayerUniform ? 1 : BLOCKS_PER_LAYER;
-        std::memcpy(out + offset, layer, count);
-        offset += count;
+        // Written as runs until they would need more space than the blocks themselves
+        const size_t start = offset++;
+        size_t runs = 0;
+        int i = 0;
+        while (i < BLOCKS_PER_LAYER && runs < MAX_RUNS) {
+            const int first = i;
+            while (i < BLOCKS_PER_LAYER && layer[i] == layer[first]) i++;
+            out[offset++] = static_cast<uint8_t>(layer[first]);
+            out[offset++] = static_cast<uint8_t>(i - first - 1);
+            runs++;
+        }
+        if (i < BLOCKS_PER_LAYER) {
+            runs = 0;
+            offset = start + 1;
+            std::memcpy(out + offset, layer, BLOCKS_PER_LAYER);
+            offset += BLOCKS_PER_LAYER;
+        }
+        out[start] = static_cast<uint8_t>(runs);
     }
     return offset;
 
@@ -35,13 +52,20 @@ SectionPtr ChunkCompression::decodeSection(const uint8_t* in, size_t length) {
     size_t offset = 1;
     for (int y = 0; y < Section::SIZE; y++) {
         if (offset >= length) return nullptr;
-        const bool isLayerUniform = in[offset++];
-        const size_t count = isLayerUniform ? 1 : BLOCKS_PER_LAYER;
-        if (length - offset < count) return nullptr;
+        const size_t runs = in[offset++];
         Block* layer = &blocks[Section::index(0, y, 0)];
-        if (isLayerUniform) std::fill(layer, layer + BLOCKS_PER_LAYER, static_cast<Block>(in[offset]));
-        else std::memcpy(layer, in + offset, count);
-        offset += count;
+        const size_t size = runs == 0 ? BLOCKS_PER_LAYER : runs * 2;
+        if (length - offset < size) return nullptr;
+        if (runs == 0) std::memcpy(layer, in + offset, size);
+        size_t filled = 0;
+        for (size_t run = 0; run < runs; run++) {
+            const size_t count = in[offset + run * 2 + 1] + 1u;
+            if (filled + count > BLOCKS_PER_LAYER) return nullptr;
+            std::fill_n(layer + filled, count, static_cast<Block>(in[offset + run * 2]));
+            filled += count;
+        }
+        if (runs != 0 && filled != BLOCKS_PER_LAYER) return nullptr;
+        offset += size;
     }
     return offset == length ? Section::fromBlocks(blocks) : nullptr;
 

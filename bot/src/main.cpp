@@ -34,7 +34,7 @@ namespace {
         ENetHost* host = nullptr;
         ENetPeer* peer = nullptr;
         std::mt19937 random;
-        glm::vec3 position{0.0f, 80.0f, 0.0f};
+        glm::vec3 position{0.0f, 200.0f, 0.0f};
         glm::vec3 lastPosition = position;
         float heading = 0.0f;
         uint32_t sequence = 1;

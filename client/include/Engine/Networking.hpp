@@ -20,6 +20,7 @@ class RemoteEntities;
 struct ReceivedColumn {
     glm::ivec2 position;
     ColumnBlocks blocks;
+    ColumnClimate climate;
 };
 
 // One move that the server has not confirmed yet, with everything needed to repeat it.

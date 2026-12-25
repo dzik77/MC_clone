@@ -182,6 +182,11 @@ add_executable(terrain_test tests/terrain_test.cpp server/src/TerrainGenerator.c
 target_include_directories(terrain_test PRIVATE server/include)
 target_link_libraries(terrain_test PRIVATE core_lib Threads::Threads)
 
+# Draws maps and slices of the world into files, see tools/world_map.py
+add_executable(world_map tools/world_map.cpp server/src/TerrainGenerator.cpp server/src/TerrainSpline.cpp)
+target_include_directories(world_map PRIVATE server/include)
+target_link_libraries(world_map PRIVATE core_lib Threads::Threads)
+
 add_executable(worker_pool_test tests/worker_pool_test.cpp)
 target_link_libraries(worker_pool_test PRIVATE core_lib Threads::Threads)
 

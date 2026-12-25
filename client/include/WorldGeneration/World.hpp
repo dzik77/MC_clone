@@ -42,6 +42,10 @@ class World : public IWorldAccessor {
         Block getBlockAt(const glm::ivec3& position) const override;
         void updateBlock(glm::ivec3 position, Block block) override;
 
+        // Climate where somebody stands, mild where nothing is known. For sky, fog and weather.
+        struct LocalClimate { float temperature = 0.5f, humidity = 0.5f; Biome biome = Biome::PLAINS; };
+        LocalClimate getClimateAt(glm::vec3 position) const;
+
         bool hasColumn(glm::ivec2 position) const { return columns.contains(position); }
         // True when every column in view has arrived, is meshed and is on the GPU.
         bool isFullyLoaded(glm::vec3 playerPosition);

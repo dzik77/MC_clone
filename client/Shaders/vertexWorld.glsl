@@ -6,6 +6,7 @@
 out vec2 TexCoords;
 flat out int TexLayer;
 out float AmbientOcclusion;
+out vec3 WorldPosition;
 
 layout(std430, binding = 0) readonly buffer SectionPositions {
     vec4 positions[];
@@ -45,6 +46,7 @@ void main() {
     if ((shape >> 15u & 1u) == 1u) corner = 3u - corner; // seen from behind
 
     vec3 position = positions[gl_BaseInstance].xyz + block + FACE_CORNERS[direction * 4u + corner];
+    WorldPosition = position;
     gl_Position = projection * view * vec4(position, 1.0);
 
     TexCoords = CORNER_UV[corner];

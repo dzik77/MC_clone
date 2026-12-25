@@ -30,6 +30,7 @@ struct ServerOptions {
     bool canChangeMode = true;      // players may switch between survival and creative
     bool hasCreatures = false;
     int64_t fixedTime = -1;         // stops the sun, in ticks; negative lets it move
+    std::optional<glm::ivec2> spawn; // x and z where new players start, empty means a friendly place
     std::string metricsFile; // written on shutdown, empty means none
 };
 
@@ -113,7 +114,7 @@ class Server{
         static constexpr int MAX_COLUMNS_REQUESTED_PER_TICK = 50; // per player
         const std::vector<glm::ivec2> streamOffsets = ChunkMath::columnsInRadius(WorldConfig::STREAM_RADIUS);
         WorldSave save;
-        World world{save}; // after save: stops before it
+        World world{save, options.spawn}; // after save: stops before it
 
         Creatures creatures;
 
