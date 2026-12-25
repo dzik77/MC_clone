@@ -49,6 +49,14 @@ void WorkerPool::submit(glm::ivec2 column, std::function<void()> work) {
     workAvailable.notify_one();
 }
 
+void WorkerPool::submitKept(glm::ivec2 column, std::function<void()> work) {
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        push({distanceToFocus(column), 0, column, std::move(work), true});
+    }
+    workAvailable.notify_one();
+}
+
 void WorkerPool::submitUrgent(glm::ivec2 column, std::function<void()> work) {
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -69,7 +77,7 @@ void WorkerPool::setFocus(std::vector<glm::ivec2> columns) {
 
 void WorkerPool::removeWhere(const std::function<bool(glm::ivec2)>& isUnwanted) {
     std::lock_guard<std::mutex> lock(mutex);
-    std::erase_if(heap, [&](const Entry& entry) { return isUnwanted(entry.column); });
+    std::erase_if(heap, [&](const Entry& entry) { return !entry.isKept && isUnwanted(entry.column); });
     std::make_heap(heap.begin(), heap.end(), comesLater);
 }
 

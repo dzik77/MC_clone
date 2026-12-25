@@ -1,6 +1,8 @@
 // Terrain must depend only on the seed and the position. Then the same column can be generated
 // on any thread, at any time, and still fit its neighbours.
 #include "check.hpp"
+#include <FarTerrain.hpp>
+#include <ChunkMath.hpp>
 #include <TerrainGenerator.hpp>
 #include <cstdlib>
 #include <map>
@@ -20,6 +22,51 @@ namespace {
         auto it = columns.find({x >> 4, z >> 4});
         return it == columns.end() ? nullptr : &it->second->blocks;
     }
+}
+
+// The coarse land far away has to look like the real one, or it would jump when one becomes the other.
+void testFarTerrain() {
+    const TerrainGenerator generator(67);
+    double difference = 0.0;
+    int cells = 0, large = 0;
+    for (const glm::ivec2 position : {glm::ivec2(0, 0), glm::ivec2(-7, 3), glm::ivec2(5, 2), glm::ivec2(20, -5)}) {
+        for (int level = 0; level < FarTerrain::LEVELS; level++) {
+            const FarTerrain::Id id{level, glm::ivec2(ChunkMath::floorDiv(position.x, 1 << level), ChunkMath::floorDiv(position.y, 1 << level))};
+            const auto tile = generator.generateFar(id);
+            // There and back again over the network
+            const std::vector<uint8_t> bytes = FarTerrain::encode(*tile);
+            const auto copy = FarTerrain::decode(bytes.data(), bytes.size());
+            CHECK(copy && copy->id == id && copy->climate.size() == (level == FarTerrain::CLIMATE_LEVEL ? 1024u : 0u));
+            for (size_t i = 0; copy && i < tile->cells.size(); i++) CHECK(copy->cells[i].height == tile->cells[i].height && copy->cells[i].block == tile->cells[i].block);
+            for (size_t length : {size_t(0), size_t(5), size_t(12), bytes.size() - 1}) CHECK(!FarTerrain::decode(bytes.data(), length));
+            std::vector<uint8_t> damaged = bytes;
+            damaged[13] = 0xFF; // much too high
+            CHECK(!FarTerrain::decode(damaged.data(), damaged.size()));
+            damaged = bytes;
+            damaged[14] = 0xFF; // no such block
+            CHECK(!FarTerrain::decode(damaged.data(), damaged.size()));
+            // Neighbours agree about the cells they both know
+            const auto next = generator.generateFar({level, id.position + glm::ivec2(1, 0)});
+            for (int z = 0; z < FarTerrain::CELLS; z++) CHECK(next->at(-1, z).height == tile->at(FarTerrain::CELLS - 1, z).height || isLeaves(next->at(-1, z).block) || isLeaves(tile->at(FarTerrain::CELLS - 1, z).block));
+            if (level > 0) continue;
+            for (int cz = 0; cz < 4; cz++) for (int cx = 0; cx < 4; cx++) {
+                const auto column = generator.generate(id.position * 4 + glm::ivec2(cx, cz));
+                for (int z = 0; z < 8; z++) for (int x = 0; x < 8; x++) {
+                    const FarTerrain::Cell& cell = tile->at(cx * 8 + x, cz * 8 + z);
+                    if (isLeaves(cell.block)) continue;
+                    int y = WorldConfig::MAX_HEIGHT - 1;
+                    const auto isGround = [&](Block block) { return (isSolid(block) || isLiquid(block)) && !isLeaves(block) && !(block >= Block::OAK_LOG && block <= Block::ACACIA_LOG) && block != Block::CACTUS; };
+                    while (y > 0 && !isGround(column->blocks.get(x * 2 + 1, y, z * 2 + 1))) y--;
+                    difference += std::abs(y - cell.height);
+                    large += std::abs(y - cell.height) > 8;
+                    cells++;
+                }
+            }
+        }
+    }
+    std::cout << "land far away: off by " << difference / cells << " blocks on average, by more than 8 in " << 100.0 * large / cells << "% of the places" << std::endl;
+    CHECK(difference / cells < 1.5);
+    CHECK(large < cells / 20);
 }
 
 int main() {
@@ -87,5 +134,6 @@ int main() {
     CHECK(share(Block::COAL_ORE, 3) > share(Block::COAL_ORE, 1) && ores[Block::COAL_ORE][0] == 0);
     CHECK(share(Block::IRON_ORE, 2) > 0.001 && ores[Block::REDSTONE_ORE][3] == 0);
     CHECK(share(Block::IRON_ORE, 2) > share(Block::DIAMOND_ORE, 0));
+    testFarTerrain();
     return testResult();
 }

@@ -14,11 +14,14 @@ class LocalServer {
         std::string start(const std::filesystem::path& world, const std::string& seed, bool isCreative);
         // Asks the server to save and waits until it has ended.
         void stop();
+        // Why it ended on its own, for example because the world is from another version. Empty while it runs.
+        std::string findProblem();
         bool isRunning() const { return process > 0; }
         uint16_t getPort() const { return port; }
 
     private:
 
         long process = 0;
+        std::filesystem::path log;
         uint16_t port = 0;
 };

@@ -5,6 +5,7 @@
 #include <WorkerPool.hpp>
 #include <WorldGeneration/Chunk.hpp>
 #include <WorldGeneration/ChunkMesher.hpp>
+#include <WorldGeneration/FarTerrainRenderer.hpp>
 #include <WorldGeneration/WorldRenderer.hpp>
 #include <glm/glm.hpp>
 #include <chrono>
@@ -26,12 +27,16 @@ class World : public IWorldAccessor {
         // Streaming, called when the server sends something
         void loadColumn(ReceivedColumn received);
         void unloadChunkColumn(glm::ivec2 position);
+        void addFarTile(const FarTerrain::Tile& tile);
+        // Tiles of the land far away that the server should be asked for now
+        std::vector<FarTerrain::Id> takeFarRequests() { return std::exchange(farRequests, {}); }
 
         // Once per frame: sorts the waiting work by distance and uploads finished meshes.
         void update(glm::vec3 playerPosition);
         // Once per frame, in this order. The camera is not always where the player is.
         void beginFrame(glm::vec3 playerPosition, const glm::mat4& projection, const glm::mat4& view);
         void renderOpaque() { renderer.renderOpaque(); }
+        void renderFar() { far.draw(lastViewProjection, lastCamera, renderer.isCullingEnabled); }
         void renderTransparent() { renderer.renderTransparent(); }
         void endFrame() { renderer.endFrame(); }
 #ifdef DEBUG
@@ -54,11 +59,13 @@ class World : public IWorldAccessor {
         bool hasColumn(glm::ivec2 position) const { return columns.contains(position); }
         // True when every column in view has arrived, is meshed and is on the GPU.
         bool isFullyLoaded(glm::vec3 playerPosition);
-        size_t getGpuBufferBytes() const { return renderer.getGpuBufferBytes(); }
+        size_t getGpuBufferBytes() const { return renderer.getGpuBufferBytes() + far.getGpuBufferBytes(); }
+        uint64_t getFarFacesDrawn() const { return far.getFacesDrawn(); }
+        size_t getFarTileCount() const { return far.getTileCount(); }
         size_t getColumnCount() const { return columns.size(); }
         // Forgets everything, before entering another world.
         void clear();
-        uint64_t getFacesDrawn() const { return renderer.getFacesDrawn(); }
+        uint64_t getFacesDrawn() const { return renderer.getFacesDrawn() + far.getFacesDrawn(); }
         double getLongestSearch() const { return renderer.getLongestSearch(); }
         void setCullingEnabled(bool isEnabled) { renderer.isCullingEnabled = isEnabled; }
 
@@ -82,11 +89,23 @@ class World : public IWorldAccessor {
         const std::vector<glm::ivec2> viewOffsets = ChunkMath::columnsInRadius(WorldConfig::VIEW_RADIUS);
 
         WorldRenderer renderer; // declared before the columns: they give their GPU memory back when destroyed
+        FarTerrainRenderer far;
+        std::vector<FarTerrain::Id> farRequests;
+        glm::ivec2 lastMapCenter{INT32_MAX};
+        void updateColumnMap(glm::ivec2 center);
+        glm::mat4 lastViewProjection{1.0f};
+        glm::vec3 lastCamera{0.0f};
         ColumnMap columns;
         int nextTimestamp = 1; // grows with every mesh job, so that old results can be told from new ones
         void forgetLight(glm::ivec2 column); // after a change there
         bool hasUnloaded = false;
-        std::vector<std::pair<glm::ivec3, std::unique_ptr<SectionLight>>> lightCache; // the sections asked for last
+        struct CachedLight {
+            glm::ivec3 section;
+            std::unique_ptr<SectionLight> light;
+            uint64_t lastUsed; // frame
+        };
+        std::vector<CachedLight> lightCache; // the sections asked for in the last frames
+        uint64_t frame = 0;
 
         std::mutex finishedMutex; // protects finished
         std::deque<MeshResult> finished;

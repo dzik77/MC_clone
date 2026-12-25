@@ -49,6 +49,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildLightScenario();
     } else if (options.testScenario == "swim") {
         buildSwimScenario();
+    } else if (options.testScenario == "travel") {
+        buildTravelScenario();
     } else if (options.testScenario == "animals") {
         buildAnimalsScenario();
     } else if (options.testScenario == "monsters") {
@@ -209,6 +211,39 @@ void TestRunner::buildLightScenario() {
     addAction("time goes on", [this] { game.isTimeFrozen = false; });
 }
 
+// Flies 2400 blocks in a straight line, faster than anybody can walk. The land has to keep up without
+// long frames, without a hole down to the sky, and without collecting tiles for ever.
+void TestRunner::buildTravelScenario() {
+    addWaitUntilLoaded();
+    auto longest = std::make_shared<double>(0.0);
+    auto last = std::make_shared<Clock::time_point>();
+    auto frames = std::make_shared<std::vector<double>>();
+    steps.push_back({"fly", [this, longest, last, frames] {
+        constexpr float SPEED = 80.0f; // blocks per second
+        const Clock::time_point now = Clock::now();
+        if (!isFirstFrameOfStep) frames->push_back(std::chrono::duration<double, std::milli>(now - *last).count());
+        *last = now;
+        const float seconds = static_cast<float>(secondsInStep());
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(glm::vec3(playerStart.x + seconds * SPEED, 330.0f, playerStart.z));
+        game.freeCamera.setRotation(0.0f, -15.0f);
+        if (seconds > 15.0f && pendingScreenshot.empty() && !metrics.count("flight")) {
+            pendingScreenshot = "flight"; // while everything is moving
+            metrics["flight"] = 1.0;
+        }
+        return seconds >= 30.0f;
+    }});
+    addAction("measure", [this, frames] {
+        metrics["flight_frame_ms_median"] = ProcessStats::percentile(*frames, 0.5);
+        metrics["flight_frame_ms_p99"] = ProcessStats::percentile(*frames, 0.99);
+        metrics["flight_frame_ms_max"] = ProcessStats::percentile(*frames, 1.0);
+        if (metrics["flight_frame_ms_p99"] > 16.0) fail("The game stutters while flying");
+    });
+    addWaitUntilLoaded();
+    addScreenshot("arrived");
+    addAction("count", [this] { if (game.world.getFarTileCount() > 2100) fail("Tiles of the land far away are never thrown away"); });
+}
+
 // Needs a start in the water. Sinks slowly, comes up again, stays on top and swims without corrections.
 void TestRunner::buildSwimScenario() {
     addWaitUntilLoaded();
@@ -246,7 +281,7 @@ void TestRunner::buildBenchScenario() {
     addCamera(glm::vec3(0.0f, 30.0f, 0.0f), 0.0f, -5.0f);
     addWait(1.0);
     addBenchmark("horizon", 3.0);
-    addAction("count faces", [this] { metrics["horizon_faces"] = static_cast<double>(game.world.getFacesDrawn()); });
+    addAction("count faces", [this] { metrics["horizon_faces"] = static_cast<double>(game.world.getFacesDrawn()); metrics["horizon_far_faces"] = static_cast<double>(game.world.getFarFacesDrawn()); });
     addScreenshot("horizon");
     addBenchmark("turning", 4.0, 90.0f);
     addCamera(glm::vec3(0.0f, 130.0f, 0.0f), 45.0f, -40.0f);
@@ -326,7 +361,7 @@ void TestRunner::buildPlayersScenario() {
     struct Watch {
         EntityId id = 0;
         glm::vec3 last{0.0f};
-        Clock::time_point lastTime;
+        double lastTime = 0.0;
         int frames = 0, movingFrames = 0;
         double topSpeed = 0.0;
         std::vector<uint8_t> empty;
@@ -341,10 +376,11 @@ void TestRunner::buildPlayersScenario() {
             return true;
         }
         if (pose->name.empty()) fail("The other player has no name");
-        const Clock::time_point now = Clock::now();
+        // The time the positions belong to, not the time now: the work of this frame lies between the two.
+        const double now = game.entities.getPoseTime();
         if (watch->frames++ > 0) {
             const glm::vec3 step = pose->position - watch->last;
-            const double seconds = std::chrono::duration<double>(now - watch->lastTime).count();
+            const double seconds = now - watch->lastTime;
             if (glm::length(step) > 0.0001f) watch->movingFrames++;
             if (seconds > 0.004) watch->topSpeed = std::max(watch->topSpeed, glm::length(glm::vec2(step.x, step.z)) / seconds);
         }
@@ -354,7 +390,8 @@ void TestRunner::buildPlayersScenario() {
         if (secondsInStep() < 5.0) return false;
         metrics["other_player_moving_frames"] = static_cast<double>(watch->movingFrames) / watch->frames;
         metrics["other_player_top_speed"] = watch->topSpeed;
-        // Bots walk at 4.3 blocks per second. Jerks would show as single frames that are much faster.
+        // Bots walk at 4.3 blocks per second, 3 moves between two states of the server. On a busy computer 5 or
+        // 6 of their moves can reach it in that time, which gives 7.2 or 8.6. Jerks are faster than that.
         if (watch->topSpeed < 2.0) fail("The other player does not walk");
         if (watch->topSpeed > 12.0) fail("The other player jerks");
         return true;
@@ -400,6 +437,16 @@ void TestRunner::buildMenusScenario() {
     addWaitFor("back at the title", 8.0, [this] { return game.menus.screen == Screen::TITLE; });
     addAction("check message", [this] { if (game.menus.message.empty()) fail("Nobody says why the connection failed"); });
     addScreenshot("no_server");
+
+    // A world of an older version: the reason has to reach the title screen, and at once.
+    addAction("old world", [this] {
+        const std::filesystem::path folder = options.outputDirectory / "worlds" / "Old world";
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "world.txt") << "version 3\nseed 1\ntime 0\n";
+        game.playWorld("Old world", "", true);
+    });
+    addWaitFor("told about it", 3.0, [this] { return game.menus.screen == Screen::TITLE; });
+    addAction("check reason", [this] { if (game.menus.message.find("another version") == std::string::npos) fail("The message does not say what is wrong with the old world: " + game.menus.message); });
 
     auto position = std::make_shared<glm::vec3>();
     for (int visit = 0; visit < 2; visit++) {
@@ -978,6 +1025,7 @@ int TestRunner::finish() {
     metrics["opengl_errors"] = openGLErrors;
     metrics["rss_mib"] = ProcessStats::residentMiB();
     metrics["rss_peak_mib"] = ProcessStats::peakResidentMiB();
+    metrics["far_tiles"] = static_cast<double>(game.world.getFarTileCount());
     metrics["visibility_search_ms_max"] = game.world.getLongestSearch();
     metrics["gpu_buffers_mib"] = game.world.getGpuBufferBytes() / 1048576.0;
 

@@ -2,6 +2,7 @@
 #include <Game/PlayerState.hpp>
 #include <ColumnBlocks.hpp>
 #include <PacketType.hpp>
+#include <FarTerrain.hpp>
 #include <enet/enet.h>
 #include <glm/glm.hpp>
 #include <atomic>
@@ -62,7 +63,9 @@ class Networking {
         void sendAttack(EntityId target);
         void sendUseItem();
         void sendDropItem(int slot, int count);
+        void stopConnecting() { isStopping = true; } // from another thread than connectToServer
         void sendRespawn();
+        void sendFarTileRequest(FarTerrain::Id id);
         enum class LoginResult { ACCEPTED, REFUSED, NO_ANSWER };
         // Connects and logs in. Waits a few seconds for the server at most.
         LoginResult connectToServer(const std::string& host, uint16_t port, const std::string& name);
@@ -77,9 +80,11 @@ class Networking {
 
     private:
 
+        std::atomic<bool> isStopping = false;
         struct Message {
             std::vector<uint8_t> bytes;
             std::optional<ReceivedColumn> column; // instead of the bytes
+            std::shared_ptr<FarTerrain::Tile> farTile;
         };
 
         template <typename Packet>

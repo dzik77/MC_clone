@@ -107,6 +107,7 @@ class TestRunner {
         void buildLookScenario();
         void buildLightScenario();
         void buildSwimScenario();
+        void buildTravelScenario();
         std::optional<glm::ivec3> findCave() const;
         void buildMonstersScenario();
         void addWaitFor(const std::string& name, double seconds, std::function<bool()> condition);

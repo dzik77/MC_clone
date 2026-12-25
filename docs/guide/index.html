@@ -112,7 +112,7 @@ instant. Both are built from the same shared code. This page describes the code 
 // Content. Change the text here; the code below only draws it.
 // `code` inside text becomes code. "links" are the ids of parts it talks to.
 // ---------------------------------------------------------------------------------------------
-const STATE = "phase 4 (menus, inventory, tools, first creatures)";
+const STATE = "phase 6 (new world, light, weather, land up to the horizon)";
 
 const SIDES = {
   client: "Runs on each player's computer",
@@ -148,6 +148,12 @@ const PARTS = [
   {id: "renderer", side: "client", name: "World renderer", links: ["world", "gpu"],
    files: ["client/src/WorldGeneration/WorldRenderer.cpp", "client/Shaders/vertexWorld.glsl", "client/Shaders/fragmentWorld.glsl"],
    text: "Keeps all faces in one big buffer and draws every visible section with a single call. Skips what lies outside the view and faces that point away. Opaque blocks first, then water from far to near."},
+  {id: "far", side: "client", name: "Land far away", links: ["world", "renderer", "terrain", "net"],
+   files: ["client/src/WorldGeneration/FarTerrainRenderer.cpp", "client/Shaders/vertexFar.glsl", "core/include/FarTerrain.hpp"],
+   text: "Draws a coarse copy of the land from the edge of the real blocks up to 1536 blocks away. Asks the server for tiles, large ones first, and swaps each for four finer ones when it comes near."},
+  {id: "scene", side: "client", name: "Sky, weather and light", links: ["game", "meshing"],
+   files: ["client/src/Engine/SceneRenderer.cpp", "client/src/WorldGeneration/SectionLight.cpp", "client/Shaders/scene.glsl", "core/include/Weather.hpp"],
+   text: "Sun, stars, clouds, fog and rain follow from the time alone. The light of lamps and sky is worked out together with each mesh and never saved."},
   {id: "gpu", side: "client", name: "GPU helpers", links: ["renderer"],
    files: ["client/src/Engine/RangeAllocator.cpp", "client/include/Engine/Frustum.hpp", "client/src/Engine/TextureManager.cpp", "client/src/Engine/Shaders.cpp"],
    text: "Keeps track of which parts of the big GPU buffer are free, and works out what the camera can see. Loads textures and shaders."},
@@ -188,15 +194,15 @@ const PARTS = [
    text: "Writes changed sections and the players' positions to disk every ten seconds. Everything else can be made again from the seed. Files are replaced in one go, so a crash cannot leave half a file."},
   {id: "terrain", side: "server", name: "Terrain generator", links: ["blocks", "serverWorld"],
    files: ["server/src/TerrainGenerator.cpp", "server/src/TerrainSpline.cpp"],
-   text: "Makes a column from the seed and its position only. Three noise maps give the height: how far inland, how eroded, and how mountainous. Trees come last."},
+   text: "Makes a column from the seed and its position only. Smooth random maps give height, rivers, temperature and humidity; those choose the biome. Then come overhangs, soil, caves, ores, trees and plants. Can also make the coarse tiles for the land far away."},
 ];
 
 const WALKS = {
   block: [
     {side: "server", title: "Someone comes close", where: "Server::updateStreaming", text: "When a player enters a new column, the server walks through the columns around them from near to far and signs the player up for each one they do not have, up to 50 per tick."},
     {side: "server", title: "Noise becomes height", where: "TerrainGenerator::generate", text: "A worker thread samples smooth random maps. Curves (splines) turn those numbers into a height, so that coasts, plains and mountains look different."},
-    {side: "server", title: "Height becomes blocks", where: "TerrainGenerator::getBlockFromHeight", text: "Stone at the bottom, dirt above it, grass on top, and water up to height 62. Then trees are placed. The noise reaches 8 blocks past the edge, so half a tree in this column fits the other half next door."},
-    {side: "core", title: "Blocks are compressed", where: "ChunkCompression::encodeColumn", text: "The same worker packs the column. 65,536 blocks shrink to about 4,000 bytes, because most layers contain only one kind of block. The packet is kept, so the next player gets it without any work."},
+    {side: "server", title: "Height becomes blocks", where: "TerrainGenerator::fillGround", text: "Stone at the bottom, soil above it, and the block of the biome on top: grass, sand, snow. Water up to height 128. Then caves are cut out, and ores and trees are placed. The noise reaches 8 blocks past the edge, so half a tree in this column fits the other half next door."},
+    {side: "core", title: "Blocks are compressed", where: "ChunkCompression::encodeColumn", text: "The same worker packs the column. 131,072 blocks shrink to about 5,400 bytes, because most layers contain only one kind of block. The packet is kept, so the next player gets it without any work."},
     {side: "client", title: "The column arrives", where: "Networking::receiveInBackground, World::loadColumn", text: "The network thread unpacks the column and the main thread puts it into the world. When all eight columns around one are there, that one is ready for its mesh."},
     {side: "client", title: "Blocks become faces", where: "meshSection", text: "A worker looks at the six neighbours of every block. A side that touches air or water becomes one face. Position, direction, texture and the shadow in each corner are packed into 8 bytes."},
     {side: "client", title: "The mesh moves to the GPU", where: "WorldRenderer::uploadMesh", text: "The main thread copies the faces into a free piece of the big face buffer. It stops after two milliseconds per frame, so the game does not stutter."},
@@ -237,9 +243,11 @@ const CHANGES = [
   ["Add an item or a recipe", "`core/include/Item.hpp` and `core/src/Item.cpp`; recipes are the list in `core/src/Inventory.cpp`"],
   ["Change what creatures do", "`Creatures::think` in `server/src/Creatures.cpp`"],
   ["Change a menu", "`client/src/UI/Menus.cpp`, one function per screen"],
-  ["Change hills, coasts or sea level", "The splines in `server/src/TerrainGenerator.cpp`, `waterLevel` in its header"],
+  ["Change hills, coasts or sea level", "The splines in `server/src/TerrainGenerator.cpp`, `SEA_LEVEL` in `core/include/WorldConfig.hpp`"],
   ["Use another world", "`./server_app --seed 123`"],
-  ["See further", "`VIEW_RADIUS` in `core/include/WorldConfig.hpp`, then build client and server again"],
+  ["See further", "`RADIUS` in `core/include/FarTerrain.hpp` for the coarse land, `VIEW_RADIUS` in `core/include/WorldConfig.hpp` for real blocks, then build client and server again"],
+  ["Change a biome", "`chooseGround`, `treeDensity` and `chooseTree` in `server/src/TerrainGenerator.cpp`"],
+  ["Change the sky or the fog", "`client/Shaders/fragmentSky.glsl`, `Game::updateScene` in `GameView.cpp`"],
   ["Change walking speed or jump height", "`client/include/Engine/Player.hpp`"],
   ["Change gravity", "`core/include/PhysicsEngine.hpp`"],
   ["Add a message between client and server", "`core/include/PacketType.hpp` (raise `PROTOCOL_VERSION`), then `ServerPackets.cpp` and `Networking.cpp`"],
@@ -263,7 +271,7 @@ const STORY = [
 const WORDS = [
   ["Ambient occlusion (AO)", "Soft darkening where blocks meet. For each corner of a face, up to three neighbouring blocks are counted."],
   ["Authoritative server", "The server's version of the world is the true one. Clients only ask."],
-  ["Block, section, column", "A section is 16×16×16 blocks. A column is 16 sections on top of each other, 256 blocks high."],
+  ["Block, section, column", "A section is 16×16×16 blocks. A column is 32 sections on top of each other, 512 blocks high."],
   ["Culling", "Skipping things that cannot be seen, for example behind the camera."],
   ["Entity", "Anything that moves and is not a block: players, animals, monsters, things on the ground."],
   ["Fixed timestep", "The game moves in steps of equal length, however fast the picture is redrawn."],
@@ -271,6 +279,8 @@ const WORDS = [
   ["Greedy meshing", "Joining neighbouring equal faces into one larger face to save memory."],
   ["Indirect drawing", "The draw commands are data in a buffer. One call can then draw thousands of meshes."],
   ["Interpolation", "Drawing something between two known positions, so that 20 positions per second look smooth."],
+  ["Level of detail (LOD)", "The further away something is, the coarser it is drawn. Here the land is made of pillars 2, 4 and 8 blocks wide."],
+  ["Reversed depth", "Near is 1 and far is 0. Together with floats this keeps surfaces apart even 1500 blocks away."],
   ["Mesh", "The triangles that show the surface of something."],
   ["Noise", "Random numbers that change smoothly from place to place. The basis of all terrain."],
   ["Persistent mapping", "GPU memory that the CPU can write to at any time, without asking the driver each time."],

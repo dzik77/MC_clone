@@ -6,14 +6,17 @@
 class Frustum {
     public:
 
-        // The planes can be read straight from the matrix: a point is visible when its x, y and z after
-        // the multiplication lie between -w and w, and each of these six conditions is a plane.
+        // The planes can be read straight from the matrix: a point is visible when after the
+        // multiplication its x and y lie between -w and w and its z between 0 and w (see Projection.hpp).
+        // Each of these six conditions is a plane.
         explicit Frustum(const glm::mat4& viewProjection) {
             const glm::mat4 rows = glm::transpose(viewProjection);
-            for (int axis = 0; axis < 3; axis++) {
+            for (int axis = 0; axis < 2; axis++) {
                 planes[axis * 2] = rows[3] + rows[axis];
                 planes[axis * 2 + 1] = rows[3] - rows[axis];
             }
+            planes[4] = rows[2];
+            planes[5] = rows[3] - rows[2];
         }
 
         // False only when the box is surely outside. A box near a corner of the view can pass although

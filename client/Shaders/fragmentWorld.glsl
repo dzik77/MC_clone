@@ -10,6 +10,7 @@ out vec4 FragColor;
 uniform sampler2DArray textureArray;
 // Number of the last grey texture that is coloured like grass, leaves or water (see Textures.hpp)
 uniform ivec3 lastTinted;
+uniform bool isFar; // the land far away, where water has no ground to shine through
 uniform sampler2DArray tintMap; // colours of grass, leaves and water, see WorldRenderer.hpp
 const float BLOCKS_IN_TINT_MAP = 512.0 * 8.0;
 
@@ -37,6 +38,12 @@ void main() {
         float mirror = pow(1.0 - abs(way.y), 4.0) * sunDirection.w * step(inside.w, 0.0);
         color.rgb = mix(color.rgb, skyColor(vec3(way.x, abs(way.y), way.z)) * max(Light.g, 0.1), mirror * 0.65);
         color.a = mix(color.a, 0.95, mirror);
+        // A flat look through the water would pass below the end of the loaded land, where there is no ground.
+        // Long before that the water becomes dark and closed, exactly like the water of the land far away.
+        float distance = length(WorldPosition.xz - cameraPosition.xz);
+        float reach = distance + 60.0 * distance / max(cameraPosition.y - WorldPosition.y, 0.1);
+        float closed = isFar ? 1.0 : smoothstep(140.0, 440.0, reach);
+        color = vec4(color.rgb * mix(1.0, color.a, closed), mix(color.a, 1.0, closed));
     }
     FragColor = vec4(addFog(color.rgb, WorldPosition), color.a);
 

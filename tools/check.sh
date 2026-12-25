@@ -49,6 +49,7 @@ tools/play_test.py monsters --server-args "--mode survival --creatures 1 --time 
 tools/play_test.py light --out test-output/light > "$logs/light.log" 2>&1 & light=$!
 tools/play_test.py swim --server-args "--spawn-x -64 --spawn-z -64" --out test-output/swim > "$logs/swim.log" 2>&1 & swim=$!
 tools/play_test.py look --server-args "--spawn-x 320 --spawn-z 592 --weather 100 --time 35300" --out test-output/weather > "$logs/weather.log" 2>&1 & weather=$!
+tools/play_test.py travel --out test-output/travel > "$logs/travel.log" 2>&1 & travel=$!
 if $with_asan; then
     (nice bash -c "$(declare -f build); build build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined" \
         && ctest --test-dir build-asan -j 8 --output-on-failure \
@@ -67,6 +68,7 @@ wait $monsters; report "monsters" $? "$logs/monsters.log"
 wait $light; report "light in a cave" $? "$logs/light.log"
 wait $swim; report "swimming" $? "$logs/swim.log"
 wait $weather; report "snow at sunset" $? "$logs/weather.log"
+wait $travel; report "a long flight" $? "$logs/travel.log"
 if $with_asan; then wait $asan; report "sanitizers" $? "$logs/asan.log"; fi
 [ -z "$compare" ] || tools/compare_images.py "$compare" test-output/smoke-nvidia
 exit $failures

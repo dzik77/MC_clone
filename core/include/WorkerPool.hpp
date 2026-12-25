@@ -24,6 +24,8 @@ class WorkerPool {
         static int defaultThreadCount();
 
         void submit(glm::ivec2 column, std::function<void()> work);
+        // Not thrown away by removeWhere
+        void submitKept(glm::ivec2 column, std::function<void()> work);
         void submitUrgent(glm::ivec2 column, std::function<void()> work);
 
         // The columns the players stand in.
@@ -39,6 +41,7 @@ class WorkerPool {
             uint64_t sequence; // equal priorities run in the order they came in
             glm::ivec2 column;
             std::function<void()> work;
+            bool isKept = false;
         };
         static bool comesLater(const Entry& a, const Entry& b);
         int64_t distanceToFocus(glm::ivec2 column) const;

@@ -11,7 +11,7 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 5;
+constexpr uint16_t PROTOCOL_VERSION = 6;
 
 enum class PacketType : uint8_t {
     Chunk = 1,
@@ -42,11 +42,13 @@ enum class PacketType : uint8_t {
     UseItem = 23, // eat what is in the hand
     DropItem = 24,
     Respawn = 25,
+    FarTileRequest = 26, // answered with FarTile
     // From the server
     InventoryState = 32,
     PlayerStatus = 33,
     Teleport = 34,
-    WorldTime = 35
+    WorldTime = 35,
+    FarTile = 36 // see FarTerrain.hpp
 };
 
 // The structs below are sent byte for byte. Their members are arranged so that every number starts at
@@ -182,6 +184,19 @@ struct WorldTimePacket {
     uint8_t unused[2] = {};
     uint32_t time; // ticks since the first morning
 };
+struct FarTileRequestPacket {
+    const PacketType type = PacketType::FarTileRequest;
+    uint8_t level;
+    uint8_t unused[2] = {};
+    int32_t x, z;
+};
+struct FarTilePacketHeader {
+    const PacketType type = PacketType::FarTile;
+    uint8_t level;
+    uint8_t unused[2] = {};
+    int32_t x, z;
+};
+static_assert(sizeof(FarTileRequestPacket) == 12 && sizeof(FarTilePacketHeader) == 12, "A packet has a hidden gap");
 static_assert(sizeof(SelectSlotPacket) == 2 && sizeof(MoveItemsPacket) == 4 && sizeof(CraftPacket) == 4 && sizeof(TakeCreativePacket) == 4
               && sizeof(SetGameModePacket) == 2 && sizeof(StartDiggingPacket) == 16 && sizeof(AttackPacket) == 8 && sizeof(UseItemPacket) == 1
               && sizeof(DropItemPacket) == 3 && sizeof(RespawnPacket) == 1 && sizeof(InventoryStatePacket) == 148

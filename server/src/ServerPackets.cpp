@@ -77,6 +77,15 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
                 it->second.isDigging = true;
             }
             break;
+        case PacketType::FarTileRequest:
+            if (const auto packet = readPacket<FarTileRequestPacket>(data, length); packet && packet->level < FarTerrain::LEVELS) {
+                // Checked before anything is multiplied, so that huge numbers cannot overflow.
+                constexpr int LIMIT = static_cast<int>(WORLD_LIMIT) / 64;
+                if (std::abs(static_cast<int64_t>(packet->x)) > LIMIT || std::abs(static_cast<int64_t>(packet->z)) > LIMIT) break;
+                const FarTerrain::Id id{packet->level, {packet->x, packet->z}};
+                if (id.distanceTo({it->second.position.x, it->second.position.z}) <= FarTerrain::REQUEST_RADIUS) world.requestFarTile(id, it->first);
+            }
+            break;
         case PacketType::Attack:
             if (const auto packet = readPacket<AttackPacket>(data, length)) attack(it->second, packet->target);
             break;

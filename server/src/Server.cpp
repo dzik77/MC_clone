@@ -428,6 +428,10 @@ void Server::sendColumns() {
         columnsSent++;
         columnBytesSent += packet->dataLength;
     });
+    world.deliverFarTiles([this](PlayerId id, ENetPacket* packet) {
+        const auto it = players.find(id); // may have left in the meantime
+        if (it != players.end()) enet_peer_send(it->second.peer, 0, packet);
+    });
 }
 
 void Server::runConsoleCommands() {

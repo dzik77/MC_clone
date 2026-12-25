@@ -1,6 +1,7 @@
 #include <WorldGeneration/WorldRenderer.hpp>
 #include <Engine/Frustum.hpp>
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <cstring>
 #include <stdexcept>
@@ -74,22 +75,31 @@ void WorldRenderer::addColumn(ChunkColumn& column) {
 }
 
 void WorldRenderer::setClimate(glm::ivec2 column, const ColumnClimate& climate) {
-    constexpr int POINTS = ColumnClimate::POINTS;
-    std::array<std::array<uint8_t, 4>, 3 * POINTS * POINTS> pixels;
-    for (int i = 0; i < POINTS * POINTS; i++) {
-        const float temperature = climate.temperature[i] / 255.0f, humidity = climate.humidity[i] / 255.0f;
-        const glm::vec3 colors[3] = {BiomeColor::grass(temperature, humidity, climate.biome[i]), BiomeColor::foliage(temperature, humidity, climate.biome[i]),
-                                     BiomeColor::water(temperature, humidity, climate.biome[i])};
+    std::vector<FarTerrain::Tile::Climate> points;
+    for (int i = 0; i < ColumnClimate::POINTS * ColumnClimate::POINTS; i++) points.push_back({climate.temperature[i], climate.humidity[i], climate.biome[i]});
+    setClimateArea(column * WorldConfig::CHUNK_SIZE, points);
+}
+
+void WorldRenderer::setClimateArea(glm::ivec2 corner, const std::vector<FarTerrain::Tile::Climate>& climate) {
+    std::vector<std::array<uint8_t, 4>> pixels(3 * climate.size());
+    for (size_t i = 0; i < climate.size(); i++) {
+        const float temperature = climate[i].temperature / 255.0f, humidity = climate[i].humidity / 255.0f;
+        const glm::vec3 colors[3] = {BiomeColor::grass(temperature, humidity, climate[i].biome), BiomeColor::foliage(temperature, humidity, climate[i].biome),
+                                     BiomeColor::water(temperature, humidity, climate[i].biome)};
         for (int layer = 0; layer < 3; layer++) {
             const glm::vec3 color = colors[layer] * 255.0f;
-            pixels[layer * POINTS * POINTS + i] = {static_cast<uint8_t>(color.r), static_cast<uint8_t>(color.g), static_cast<uint8_t>(color.b), 255};
+            pixels[layer * climate.size() + i] = {static_cast<uint8_t>(color.r), static_cast<uint8_t>(color.g), static_cast<uint8_t>(color.b), 255};
         }
     }
-    const glm::ivec2 corner = (column * POINTS) & (TINT_MAP_SIZE - 1);
-    glTextureSubImage3D(tintMap, 0, corner.x, corner.y, 0, POINTS, POINTS, 3, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    constexpr int SPACING = WorldConfig::CHUNK_SIZE / ColumnClimate::POINTS;
+    const int width = static_cast<int>(std::lround(std::sqrt(static_cast<double>(climate.size()))));
+    const glm::ivec2 pixel = glm::ivec2(corner.x >> 3, corner.y >> 3) & (TINT_MAP_SIZE - 1);
+    static_assert(SPACING == 8);
+    glTextureSubImage3D(tintMap, 0, pixel.x, pixel.y, 0, width, width, 3, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 }
 
 void WorldRenderer::removeColumn(ChunkColumn& column) {
+    if (column.isComplete()) haveColumnsChanged = true;
     // The frame before this one was the last that could draw them.
     std::vector<int>& retired = frames[(currentFrame + FRAMES - 1) % FRAMES].retiredPositionSlots;
     for (const Chunk& section : column.chunks) retired.push_back(section.positionSlot);
@@ -141,6 +151,7 @@ void WorldRenderer::uploadMesh(ChunkColumn& column, int height, const SectionMes
     Chunk& section = column.chunks[height];
     upload(section.opaque, mesh.opaque);
     upload(section.transparent, mesh.transparent);
+    if (!section.isMeshGenerated && ++column.meshedSections == WorldConfig::CHUNK_COLUMN_HEIGHT) haveColumnsChanged = true;
     section.isMeshGenerated = true;
     for (int in = 0; in < 6; in++) for (int out = 0; out < 6; out++) {
         uint32_t& passages = column.passages[in][out];

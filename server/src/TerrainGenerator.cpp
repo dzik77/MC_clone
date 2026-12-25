@@ -1,4 +1,5 @@
 #include <TerrainGenerator.hpp>
+#include <ChunkMath.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,6 +28,9 @@ namespace {
         float fraction() { return static_cast<float>(next() & 0xFFFF) / 65536.0f; }
     };
 
+    constexpr float COLD = -0.38f; // below this temperature snow lies and water freezes
+
+    constexpr Block leavesOf(Block log) { return static_cast<Block>(static_cast<int>(log) - static_cast<int>(Block::OAK_LOG) + static_cast<int>(Block::OAK_LEAVES)); }
     constexpr bool isLog(Block block) { return block >= Block::OAK_LOG && block <= Block::ACACIA_LOG; }
 
 }
@@ -310,6 +314,39 @@ void TerrainGenerator::findSurface(ColumnWork& work) const {
 
 }
 
+TerrainGenerator::Ground TerrainGenerator::chooseGround(const LandPoint& land, int surface, int steepness, float noise, uint32_t& state) {
+    Random random{state};
+    // Snow lies lower where it is cold.
+    const int snowLine = 262 + static_cast<int>(land.temperature * 75.0f + noise * 14.0f);
+    const bool isCold = land.temperature < COLD;
+
+    Block top = Block::GRASS, soil = Block::DIRT;
+    int depth = 3 + random.below(2);
+    switch (land.biome) {
+        case Biome::OCEAN:
+            top = soil = surface < 95 ? Block::GRAVEL : noise > 0.6f ? Block::CLAY : noise < -0.6f ? Block::GRAVEL : Block::SAND;
+            break;
+        case Biome::RIVER:
+            top = soil = noise > 0.35f ? Block::CLAY : noise < -0.2f ? Block::GRAVEL : surface > SEA - 5 ? Block::SAND : Block::DIRT;
+            break;
+        case Biome::BEACH: top = soil = Block::SAND; depth = 5; break;
+        case Biome::DESERT: top = soil = Block::SAND; depth = 5 + random.below(2); break;
+        case Biome::SWAMP: top = noise > 0.2f || surface < SEA ? Block::MUD : Block::GRASS; break;
+        case Biome::TAIGA: top = isCold ? Block::SNOWY_GRASS : noise > 0.3f ? Block::PODZOL : Block::GRASS; break;
+        case Biome::DARK_FOREST: top = noise > 0.45f ? Block::PODZOL : Block::GRASS; break;
+        case Biome::SNOWY_PLAINS: top = Block::SNOWY_GRASS; break;
+        default: break;
+    }
+    if (land.biome == Biome::MOUNTAINS || surface > SEA + 60) {
+        if (surface > snowLine && steepness <= 4) { top = soil = Block::SNOW; depth = 2 + random.below(3); }
+        else if (steepness >= 3 || surface > snowLine - 25 + random.below(8)) { top = soil = noise > 0.5f ? Block::GRAVEL : Block::STONE; }
+    } else if (steepness >= 4 && soil == Block::DIRT) {
+        top = soil = Block::STONE; // bare cliffs along canyons
+    }
+    state = random.state;
+    return {top, soil, depth};
+}
+
 void TerrainGenerator::fillGround(ColumnWork& work) const {
 
     std::vector<float> patch;
@@ -325,34 +362,8 @@ void TerrainGenerator::fillGround(ColumnWork& work) const {
         Random random{hashCell(work.originX + x, work.originZ + z, 2)};
         const int slateHeight = 34 + static_cast<int>(noise * 9.0f) + random.below(3);
         const int bedrockHeight = 1 + random.below(3);
-        // Snow lies lower where it is cold.
-        const int snowLine = 262 + static_cast<int>(land.temperature * 75.0f + noise * 14.0f);
-        const bool isCold = land.temperature < -0.38f;
-
-        // Top block, the soil below it and how deep the soil is
-        Block top = Block::GRASS, soil = Block::DIRT;
-        int depth = 3 + random.below(2);
-        switch (land.biome) {
-            case Biome::OCEAN:
-                top = soil = surface < 95 ? Block::GRAVEL : noise > 0.6f ? Block::CLAY : noise < -0.6f ? Block::GRAVEL : Block::SAND;
-                break;
-            case Biome::RIVER:
-                top = soil = noise > 0.35f ? Block::CLAY : noise < -0.2f ? Block::GRAVEL : surface > SEA - 5 ? Block::SAND : Block::DIRT;
-                break;
-            case Biome::BEACH: top = soil = Block::SAND; depth = 5; break;
-            case Biome::DESERT: top = soil = Block::SAND; depth = 5 + random.below(2); break;
-            case Biome::SWAMP: top = noise > 0.2f || surface < SEA ? Block::MUD : Block::GRASS; break;
-            case Biome::TAIGA: top = isCold ? Block::SNOWY_GRASS : noise > 0.3f ? Block::PODZOL : Block::GRASS; break;
-            case Biome::DARK_FOREST: top = noise > 0.45f ? Block::PODZOL : Block::GRASS; break;
-            case Biome::SNOWY_PLAINS: top = Block::SNOWY_GRASS; break;
-            default: break;
-        }
-        if (land.biome == Biome::MOUNTAINS || surface > SEA + 60) {
-            if (surface > snowLine && steepness <= 4) { top = soil = Block::SNOW; depth = 2 + random.below(3); }
-            else if (steepness >= 3 || surface > snowLine - 25 + random.below(8)) { top = soil = noise > 0.5f ? Block::GRAVEL : Block::STONE; }
-        } else if (steepness >= 4 && soil == Block::DIRT) {
-            top = soil = Block::STONE; // bare cliffs along canyons
-        }
+        const bool isCold = land.temperature < COLD;
+        const auto [top, soil, depth] = chooseGround(land, surface, steepness, noise, random.state);
         const Block below = top == Block::SAND ? Block::SANDSTONE : Block::STONE;
 
         const bool isRough = land.roughness > 0.0f;
@@ -526,6 +537,29 @@ namespace {
 
 }
 
+// The chance that a cell has a tree
+float TerrainGenerator::treeDensity(Biome biome, int ground) {
+    switch (biome) {
+        case Biome::FOREST: return 0.52f;
+        case Biome::BIRCH_FOREST: return 0.48f;
+        case Biome::DARK_FOREST: return 0.86f;
+        case Biome::TAIGA: return 0.5f;
+        case Biome::SWAMP: return 0.2f;
+        case Biome::SAVANNA: return 0.045f;
+        case Biome::PLAINS: return 0.012f;
+        case Biome::SNOWY_PLAINS: return 0.02f;
+        case Biome::MOUNTAINS: return ground < 205 ? 0.16f : 0.0f;
+        default: return 0.0f;
+    }
+}
+
+Block TerrainGenerator::chooseTree(Biome biome, float kind) {
+    if (biome == Biome::BIRCH_FOREST || (biome == Biome::FOREST && kind < 0.18f)) return Block::BIRCH_LOG;
+    if (biome == Biome::TAIGA || biome == Biome::SNOWY_PLAINS || biome == Biome::MOUNTAINS) return Block::SPRUCE_LOG;
+    if (biome == Biome::DARK_FOREST && kind < 0.75f) return Block::DARK_OAK_LOG;
+    return biome == Biome::SAVANNA ? Block::ACACIA_LOG : Block::OAK_LOG;
+}
+
 void TerrainGenerator::addTrees(ColumnWork& work) const {
 
     auto find = [&work](int x, int y, int z) { return work.find(x, y, z); };
@@ -546,30 +580,13 @@ void TerrainGenerator::addTrees(ColumnWork& work) const {
         const int ground = work.surfaceAt(x, z);
         if (ground <= SEA - (land.biome == Biome::SWAMP) || land.entrance > ENTRANCE - 0.02f) continue;
 
-        float density = 0.0f;
-        switch (land.biome) {
-            case Biome::FOREST: density = 0.52f; break;
-            case Biome::BIRCH_FOREST: density = 0.48f; break;
-            case Biome::DARK_FOREST: density = 0.86f; break;
-            case Biome::TAIGA: density = 0.5f; break;
-            case Biome::SWAMP: density = 0.2f; break;
-            case Biome::SAVANNA: density = 0.045f; break;
-            case Biome::PLAINS: density = 0.012f; break;
-            case Biome::SNOWY_PLAINS: density = 0.02f; break;
-            case Biome::MOUNTAINS: density = ground < 205 ? 0.16f : 0.0f; break;
-            default: break;
-        }
-        if (chance >= density || work.steepness(x, z) > 2) continue;
+        if (chance >= treeDensity(land.biome, ground) || work.steepness(x, z) > 2) continue;
         const int base = ground + 1;
 
         // What stands here. Mixed woods are more interesting than a hundred equal trees.
         const float kind = random.fraction();
-        Block log = Block::OAK_LOG;
-        if (land.biome == Biome::BIRCH_FOREST || (land.biome == Biome::FOREST && kind < 0.18f)) log = Block::BIRCH_LOG;
-        else if (land.biome == Biome::TAIGA || land.biome == Biome::SNOWY_PLAINS || land.biome == Biome::MOUNTAINS) log = Block::SPRUCE_LOG;
-        else if (land.biome == Biome::DARK_FOREST && kind < 0.75f) log = Block::DARK_OAK_LOG;
-        else if (land.biome == Biome::SAVANNA) log = Block::ACACIA_LOG;
-        const Block leaves = static_cast<Block>(static_cast<int>(log) - static_cast<int>(Block::OAK_LOG) + static_cast<int>(Block::OAK_LEAVES));
+        const Block log = chooseTree(land.biome, kind);
+        const Block leaves = leavesOf(log);
 
         if (log == Block::SPRUCE_LOG) {
             // A cone whose layers get wider and narrower again
@@ -697,5 +714,115 @@ void TerrainGenerator::addPlants(ColumnWork& work) const {
         } else if (land.biome == Biome::DARK_FOREST && kind < 0.012f) *above = Block::MUSHROOM;
 
     }
+
+}
+
+// ---------------------------------------------------------------------------------------------
+// The view into the distance
+// ---------------------------------------------------------------------------------------------
+
+std::shared_ptr<FarTerrain::Tile> TerrainGenerator::generateFar(FarTerrain::Id id) const {
+
+    constexpr int COUNT = FarTerrain::PADDED;
+    const int step = FarTerrain::stepOf(id.level);
+    // Every cell is described by the place in its middle.
+    const glm::ivec2 origin = id.origin() - step + step / 2;
+    const std::vector<LandPoint> land = sampleLand(origin.x, origin.y, COUNT, step);
+
+    // Mountains: search from the top for the first solid block, as findSurface does, but with the noise
+    // only at every fourth height and a straight line in between. Overhangs can lift the ground far above
+    // the height of the land, so nothing short of a search finds the same surface.
+    std::vector<float> height(land.size());
+    std::vector<float> xs, ys, zs;
+    constexpr float SPACING = 4.0f;
+    const auto levelsOf = [](const LandPoint& place) { return static_cast<int>(1.65f * place.roughness / SPACING) + 2; };
+    const auto topOf = [](const LandPoint& place) { return place.height + 0.65f * place.roughness; };
+    for (int i = 0; i < COUNT * COUNT; i++) {
+        height[i] = land[i].height;
+        if (land[i].roughness <= 0.0f) continue;
+        for (int level = 0; level < levelsOf(land[i]); level++) {
+            xs.push_back(static_cast<float>(origin.x + i % COUNT * step));
+            ys.push_back(topOf(land[i]) - level * SPACING);
+            zs.push_back(static_cast<float>(origin.y + i / COUNT * step));
+        }
+    }
+    if (!xs.empty()) {
+        std::vector<float> noise(xs.size());
+        overhang->GenPositionArray3D(noise.data(), static_cast<int>(xs.size()), xs.data(), ys.data(), zs.data(), 0.0f, 0.0f, 0.0f, seed + 20 * 1013);
+        size_t sample = 0;
+        for (int i = 0; i < COUNT * COUNT; i++) {
+            if (land[i].roughness <= 0.0f) continue;
+            const int levels = levelsOf(land[i]);
+            // How far the ground reaches above this height; negative in the air
+            const auto depthAt = [&](int level) {
+                const float value = std::clamp(noise[sample + level], -1.0f, 1.0f);
+                return land[i].height + land[i].roughness * (value > 0.0f ? value * 0.65f : value) - ys[sample + level];
+            };
+            float above = depthAt(0);
+            height[i] = above >= 0.0f ? ys[sample] : ys[sample + levels - 1];
+            for (int level = 1; above < 0.0f && level < levels; level++) {
+                const float below = depthAt(level);
+                if (below >= 0.0f) height[i] = ys[sample + level] + SPACING * below / (below - above);
+                above = below;
+            }
+            sample += levels;
+        }
+    }
+
+    std::vector<float> patch;
+    sample(patches, 21, patch, origin.x, origin.y, COUNT, step);
+    auto tile = std::make_shared<FarTerrain::Tile>();
+    tile->id = id;
+    std::vector<int> steepness(COUNT * COUNT, 0);
+    const auto groundAt = [&](int x, int z) { return static_cast<int>(height[std::clamp(z, 0, COUNT - 1) * COUNT + std::clamp(x, 0, COUNT - 1)]); };
+    for (int z = 0; z < COUNT; z++) for (int x = 0; x < COUNT; x++) {
+        const int i = z * COUNT + x;
+        const int surface = std::clamp(groundAt(x, z), 0, HEIGHT - 1);
+        FarTerrain::Cell& cell = tile->cells[i];
+        if (surface < SEA) {
+            cell = {static_cast<uint16_t>(SEA), land[i].temperature < COLD ? Block::ICE : Block::WATER};
+            continue;
+        }
+        steepness[i] = std::max({std::abs(groundAt(x - 1, z) - surface), std::abs(groundAt(x + 1, z) - surface),
+                                        std::abs(groundAt(x, z - 1) - surface), std::abs(groundAt(x, z + 1) - surface)}) / step;
+        uint32_t random = hashCell(origin.x + x * step, origin.y + z * step, 2);
+        cell = {static_cast<uint16_t>(surface), chooseGround(land[i], surface, steepness[i], patch[i], random).top};
+    }
+
+    // The same trees as in addTrees, found in the same way: a cell below a crown becomes a pillar of leaves.
+    const std::array<FarTerrain::Cell, COUNT * COUNT> bare = tile->cells;
+    const auto floorToCell = [](int value) { return ChunkMath::floorDiv(value, TREE_CELL) * TREE_CELL; };
+    const glm::ivec2 corner = id.origin() - step, end = corner + COUNT * step;
+    for (int cellZ = floorToCell(corner.y) - TREE_CELL; cellZ < end.y + TREE_CELL; cellZ += TREE_CELL)
+    for (int cellX = floorToCell(corner.x) - TREE_CELL; cellX < end.x + TREE_CELL; cellX += TREE_CELL) {
+        Random random{hashCell(cellX, cellZ, 4)};
+        const int treeX = cellX + random.below(TREE_CELL - 1), treeZ = cellZ + random.below(TREE_CELL - 1);
+        const float chance = random.fraction();
+        const int x = std::clamp(ChunkMath::floorDiv(treeX - corner.x, step), 0, COUNT - 1), z = std::clamp(ChunkMath::floorDiv(treeZ - corner.y, step), 0, COUNT - 1);
+        const LandPoint& place = land[z * COUNT + x];
+        const FarTerrain::Cell& ground = bare[z * COUNT + x];
+        if (isLiquid(ground.block) || ground.block == Block::ICE || steepness[z * COUNT + x] > 1 || place.entrance > ENTRANCE - 0.02f || chance >= treeDensity(place.biome, ground.height)) continue;
+        const Block log = chooseTree(place.biome, random.fraction());
+        const bool isCone = log == Block::SPRUCE_LOG;
+        const int top = ground.height + (isCone ? 9 + random.below(7) : log == Block::DARK_OAK_LOG ? 8 + random.below(3) : 6 + random.below(3));
+        const float radius = isCone ? 2.6f : log == Block::DARK_OAK_LOG || log == Block::ACACIA_LOG ? 3.6f : 2.4f;
+        const int reach = static_cast<int>(radius) / step + 1;
+        for (int dz = -reach; dz <= reach; dz++) for (int dx = -reach; dx <= reach; dx++) {
+            if (x + dx < 0 || x + dx >= COUNT || z + dz < 0 || z + dz >= COUNT) continue;
+            const float distance = glm::length(glm::vec2(corner + glm::ivec2(x + dx, z + dz) * step + step / 2 - glm::ivec2(treeX, treeZ)));
+            if ((dx != 0 || dz != 0) && distance > radius) continue;
+            const int crown = std::min(HEIGHT - 1, top - (isCone ? static_cast<int>(std::min(distance, 3.0f) * 2.5f) : 0));
+            FarTerrain::Cell& cell = tile->cells[(z + dz) * COUNT + x + dx];
+            if (crown > cell.height) cell = {static_cast<uint16_t>(crown), leavesOf(log)};
+        }
+    }
+
+    if (id.level == FarTerrain::CLIMATE_LEVEL) {
+        for (int z = 1; z <= FarTerrain::CELLS; z++) for (int x = 1; x <= FarTerrain::CELLS; x++) {
+            const LandPoint& place = land[z * COUNT + x];
+            tile->climate.push_back({static_cast<uint8_t>((place.temperature + 1.0f) * 127.5f), static_cast<uint8_t>((place.humidity + 1.0f) * 127.5f), place.biome});
+        }
+    }
+    return tile;
 
 }

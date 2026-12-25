@@ -56,6 +56,8 @@ struct ChunkColumn {
         return open;
     }();
     Chunk chunks[WorldConfig::CHUNK_COLUMN_HEIGHT];
+    int meshedSections = 0;
+    bool isComplete() const { return meshedSections == WorldConfig::CHUNK_COLUMN_HEIGHT; }
     bool isMeshRequested = false; // a worker has or had the job for all of its sections
 };
 

@@ -90,6 +90,9 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
     glViewport(0,0,options.width,options.height);
+    glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE); // see Projection.hpp
+    glDepthFunc(GL_GREATER);
+    glClearDepth(0.0);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
 
@@ -153,6 +156,7 @@ Game::~Game(){
     // Everything that owns OpenGL objects has to go before the window takes the context with it.
     entityRenderer.clean();
     sceneRenderer.clean();
+    screenBuffer.clean();
     itemRenderer.clean();
     icons.clean();
     world.clean();

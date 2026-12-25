@@ -1,5 +1,7 @@
 // A real server and a few clients without a window, in one process, talking over the local network.
 #include "check.hpp"
+#include <WorldSave.hpp>
+#include <World.hpp>
 #include <ByteStream.hpp>
 #include <ChunkCompression.hpp>
 #include <ChunkMath.hpp>
@@ -33,6 +35,14 @@ namespace {
         ServerAuthoritativeStatePacket lastAnswer{};
         ankerl::unordered_dense::map<glm::ivec2, ColumnBlocks, IVec2Hash> columns;
         int columnsReceived = 0;
+        std::vector<FarTerrain::Id> farTiles;
+        void requestFarTile(int level, int x, int z) {
+            FarTileRequestPacket packet;
+            packet.level = static_cast<uint8_t>(level);
+            packet.x = x;
+            packet.z = z;
+            send(packet);
+        }
         int updatesReceived = 0;
 
         explicit TestClient(std::string name, uint16_t version = PROTOCOL_VERSION) : name(std::move(name)), version(version) {
@@ -80,6 +90,10 @@ namespace {
                     std::memcpy(static_cast<void*>(&header), data, sizeof(header));
                     CHECK(ChunkCompression::decodeColumn(data + sizeof(header), length - sizeof(header), columns[{header.x, header.z}]));
                     columnsReceived++;
+                } else if (static_cast<PacketType>(data[0]) == PacketType::FarTile) {
+                    const auto tile = FarTerrain::decode(data, length);
+                    CHECK(tile);
+                    if (tile) farTiles.push_back(tile->id);
                 } else if (static_cast<PacketType>(data[0]) == PacketType::BlockUpdate) {
                     BlockUpdatePacket update;
                     std::memcpy(static_cast<void*>(&update), data, sizeof(update));
@@ -178,7 +192,34 @@ void testStreamingAndEdits();
 void testRulesAndLogin();
 void testSurvival();
 
+// Building next to the spawn must not send everybody somewhere else after a restart.
+void testSpawnStays() {
+    const auto folder = std::filesystem::temp_directory_path() / ("mc-spawn-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    for (int seed : {1, 3, 67}) {
+        const auto place = folder / std::to_string(seed);
+        glm::vec3 before;
+        {
+            WorldSave save(place, seed);
+            World world(save, std::nullopt);
+            before = world.getSpawn();
+            const glm::ivec3 side = glm::ivec3(glm::floor(before)) + glm::ivec3(2, 0, 0);
+            world.subscribe(ChunkMath::columnOf(side), 1);
+            for (int i = 0; i < 5000 && !world.isGenerated(ChunkMath::columnOf(side)); i++) {
+                world.deliverFinished([](PlayerId, ENetPacket*) {});
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            world.updateBlock(side, Block::COBBLESTONE);
+            CHECK(static_cast<const IWorldAccessor&>(world).getBlockAt(side) == Block::COBBLESTONE);
+        }
+        WorldSave save(place, seed);
+        World world(save, std::nullopt);
+        CHECK(world.getSpawn() == before);
+    }
+    std::filesystem::remove_all(folder);
+}
+
 int main() {
+    testSpawnStays();
     testStreamingAndEdits();
     testRulesAndLogin();
     testSurvival();
@@ -411,6 +452,17 @@ void testSurvival() {
             CHECK(waitFor({&ann}, [&] { return ann.updatesReceived > before; }));
             return ann.get(ground) == Block::AIR;
         };
+        // The land far away: answered twice when asked twice, but not for nonsense
+        ann.requestFarTile(2, 1, -1);
+        ann.requestFarTile(3, 0, 0);
+        ann.requestFarTile(0, 2000000000, 5);
+        ann.requestFarTile(1, std::numeric_limits<int>::min(), 0);
+        ann.requestFarTile(0, 200, 0);
+        ann.requestFarTile(0, 3, 4);
+        CHECK(waitFor({&ann}, [&] { return ann.farTiles.size() == 2; }));
+        ann.requestFarTile(2, 1, -1);
+        CHECK(waitFor({&ann}, [&] { return ann.farTiles.size() == 3; }));
+        CHECK(ann.farTiles.back() == (FarTerrain::Id{2, {1, -1}}));
         CHECK(!breakAfter(0.0, false));  // without digging
         CHECK(!breakAfter(0.0, true));   // too fast. No waiting in between: on a busy computer that can take any time
         CHECK(breakAfter(secondsToBreak(block, Item::NONE) + 0.05, true));

@@ -20,14 +20,19 @@ void Game::playWorld(const std::string& name, const std::string& seed, bool isCr
 
 void Game::startConnecting(const std::string& host, uint16_t port) {
     menus.open(Screen::CONNECTING);
+    localProblem.clear();
     login = std::async(std::launch::async, [this, host, port, name = options.playerName] { return networking.connectToServer(host, port, name); });
 }
 
 // Once per frame: follows the login, the connection and the health of the player.
 void Game::updateSession() {
 
+    if (login.valid() && localProblem.empty()) {
+        localProblem = localServer.findProblem();
+        if (!localProblem.empty()) networking.stopConnecting(); // nobody will answer
+    }
     if (login.valid() && login.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        if (login.get() != Networking::LoginResult::ACCEPTED) return leaveWorld(networking.getProblem());
+        if (login.get() != Networking::LoginResult::ACCEPTED) return leaveWorld(localProblem.empty() ? networking.getProblem() : localProblem);
         isInWorld = true;
         freeCameraMode = false;
         physics = true;

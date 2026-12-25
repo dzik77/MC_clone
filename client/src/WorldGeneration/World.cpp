@@ -3,6 +3,7 @@
 
 void World::initialize(unsigned int textureArray) {
     renderer.initialize(textureArray);
+    far.initialize(textureArray, renderer.getTintMap(), renderer.getIndexBuffer());
 }
 
 void World::clear() {
@@ -10,12 +11,15 @@ void World::clear() {
     for (auto& [position, column] : columns) renderer.removeColumn(*column);
     columns.clear();
     lightCache.clear();
+    far.clear();
+    farRequests.clear();
     std::lock_guard<std::mutex> lock(finishedMutex);
     finished.clear();
 }
 
 void World::clean() {
     columns.clear();
+    far.clean();
     renderer.clean();
 }
 
@@ -89,7 +93,7 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 }
 
 void World::forgetLight(glm::ivec2 column) {
-    std::erase_if(lightCache, [&](const auto& entry) { return std::abs(entry.first.x - column.x) <= 1 && std::abs(entry.first.z - column.y) <= 1; });
+    std::erase_if(lightCache, [&](const auto& entry) { return std::abs(entry.section.x - column.x) <= 1 && std::abs(entry.section.z - column.y) <= 1; });
 }
 
 uint8_t World::getLightAt(glm::vec3 position) {
@@ -98,14 +102,17 @@ uint8_t World::getLightAt(glm::vec3 position) {
     if (block.y < 0) return 0;
     const glm::ivec2 column = ChunkMath::columnOf(block);
     const glm::ivec3 section(column.x, block.y / WorldConfig::CHUNK_SIZE, column.y);
-    auto it = std::find_if(lightCache.begin(), lightCache.end(), [&](const auto& entry) { return entry.first == section; });
+    auto it = std::find_if(lightCache.begin(), lightCache.end(), [&](const auto& entry) { return entry.section == section; });
     if (it == lightCache.end()) {
-        if (lightCache.size() >= 64) lightCache.erase(lightCache.begin());
-        lightCache.emplace_back(section, std::make_unique<SectionLight>(getNeighbourhood(section)));
+        // Only what nobody asked for lately goes, however many there are. With a fixed number, one creature
+        // too many would make every request of every frame a miss.
+        if (lightCache.size() >= 64) std::erase_if(lightCache, [&](const CachedLight& entry) { return entry.lastUsed + 30 < frame; });
+        lightCache.push_back({section, std::make_unique<SectionLight>(getNeighbourhood(section)), frame});
         it = lightCache.end() - 1;
     }
+    it->lastUsed = frame;
     const glm::ivec3 local = ChunkMath::localPosition(block);
-    return (*it->second)[SectionLight::index(local.x, block.y % WorldConfig::CHUNK_SIZE, local.z)];
+    return (*it->light)[SectionLight::index(local.x, block.y % WorldConfig::CHUNK_SIZE, local.z)];
 }
 
 int World::getSkyHeight(int x, int z) const {
@@ -121,6 +128,7 @@ int World::getSkyHeight(int x, int z) const {
 // ---------------------------------------------------------------------------------------------
 
 void World::loadColumn(ReceivedColumn received) {
+    if (!columns.contains(received.position) && !renderer.hasRoomForColumn()) return; // far more than a server should send
     std::unique_ptr<ChunkColumn>& column = columns[received.position];
     if (!column) {
         column = std::make_unique<ChunkColumn>(received.position);
@@ -218,12 +226,39 @@ void World::meshSectionUrgently(glm::ivec3 position) {
 // ---------------------------------------------------------------------------------------------
 
 void World::update(glm::vec3 playerPosition) {
+    frame++;
     if (hasUnloaded) {
         workers.removeWhere([this](glm::ivec2 position) { return !columns.contains(position); });
         hasUnloaded = false;
     }
     workers.setFocus({ChunkMath::columnOf(playerPosition)});
     uploadFinishedMeshes();
+    const glm::ivec2 center = ChunkMath::columnOf(playerPosition);
+    if (center != lastMapCenter || renderer.haveColumnsChanged) updateColumnMap(center);
+    for (const FarTerrain::Id& id : far.update(playerPosition)) farRequests.push_back(id);
+}
+
+void World::addFarTile(const FarTerrain::Tile& tile) {
+    far.addTile(tile);
+    if (!tile.climate.empty()) renderer.setClimateArea(tile.id.origin(), tile.climate);
+}
+
+// Tells the far land where real blocks are drawn, so that it is left out there.
+void World::updateColumnMap(glm::ivec2 center) {
+    lastMapCenter = center;
+    renderer.haveColumnsChanged = false;
+    constexpr int SIZE = FarTerrainRenderer::MAP_SIZE;
+    std::vector<uint8_t> map(SIZE * SIZE, 0);
+    for (const glm::ivec2& offset : viewOffsets) {
+        const auto it = columns.find(center + offset);
+        if (it != columns.end() && it->second->isComplete()) map[(offset.y + SIZE / 2) * SIZE + offset.x + SIZE / 2] = 255;
+    }
+    const std::vector<uint8_t> complete = map;
+    for (int z = 1; z < SIZE - 1; z++) for (int x = 1; x < SIZE - 1; x++) {
+        const int i = z * SIZE + x;
+        if (complete[i] && !(complete[i - 1] && complete[i + 1] && complete[i - SIZE] && complete[i + SIZE])) map[i] = 128;
+    }
+    far.setColumnMap(center - SIZE / 2, map);
 }
 
 void World::uploadFinishedMeshes() {
@@ -249,11 +284,13 @@ void World::uploadFinishedMeshes() {
 void World::beginFrame(glm::vec3 playerPosition, const glm::mat4& projection, const glm::mat4& view) {
     const glm::vec3 cameraPosition(glm::inverse(view)[3]);
     renderer.findReachable(columns, viewOffsets, ChunkMath::columnOf(playerPosition), cameraPosition, isOpaque(getBlockAt(glm::floor(cameraPosition))));
+    lastViewProjection = projection * view;
+    lastCamera = cameraPosition;
     renderer.beginFrame(columns, viewOffsets, ChunkMath::columnOf(playerPosition), projection * view, cameraPosition);
 }
 
 bool World::isFullyLoaded(glm::vec3 playerPosition) {
-    if (columns.empty() || !workers.isIdle()) return false;
+    if (columns.empty() || !workers.isIdle() || !far.isComplete()) return false;
     {
         std::lock_guard<std::mutex> lock(finishedMutex);
         if (!finished.empty()) return false;

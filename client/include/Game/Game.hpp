@@ -27,6 +27,7 @@
 #include <Game/TestRunner.hpp>
 #include <Entities/ItemRenderer.hpp>
 #include <Engine/SceneRenderer.hpp>
+#include <Engine/ScreenBuffer.hpp>
 #include <UI/ItemIcons.hpp>
 #include <UI/Menus.hpp>
 #include <future>
@@ -59,6 +60,7 @@ class Game{
         GLFWwindow* window;
         World world;
         glm::mat4 projection;
+        glm::ivec2 screenSize{1};
         const std::filesystem::path vertexWorldShaderPath{"Shaders/vertexWorld.glsl"};
         const std::filesystem::path fragmentWorldShaderPath{"Shaders/fragmentWorld.glsl"};
         Shader shaderWorld;
@@ -79,6 +81,7 @@ class Game{
 
         Networking networking;
         LocalServer localServer; // only when playing alone
+        std::string localProblem; // why it could not open the world
 
         Settings settings;
         ItemIcons icons;
@@ -102,6 +105,7 @@ class Game{
         // GameView.cpp
         void updateProjection();
         SceneRenderer sceneRenderer;
+        ScreenBuffer screenBuffer;
         SceneData scene;
         SceneRenderer::RainMap rainMap;
         double nextRainMap = 0.0;

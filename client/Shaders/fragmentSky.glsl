@@ -19,6 +19,10 @@ void main() {
     if (inside.w > 0.0) { FragColor = vec4(inside.rgb, 1.0); return; }
     vec3 direction = normalize(Direction);
     vec3 color = skyColor(direction);
+    // Below the end of the land nothing should be seen. Through water one can look past the last loaded
+    // ground, and there it has to be dark like the deep sea. fog.y is where the land ends.
+    float below = -direction.y - max(cameraPosition.y - 100.0, 0.0) / fog.y;
+    color *= 1.0 - 0.9 * smoothstep(0.0, 0.05, below);
     if (sunDirection.w < 0.5) { FragColor = vec4(color, 1.0); return; }
 
     // Sun and moon are squares, on opposite sides. A square around an axis: how far the direction is away

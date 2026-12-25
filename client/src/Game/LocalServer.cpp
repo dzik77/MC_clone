@@ -1,5 +1,6 @@
 #include <Game/LocalServer.hpp>
 #include <chrono>
+#include <fstream>
 #include <functional>
 #include <thread>
 #include <vector>
@@ -51,7 +52,7 @@ std::string LocalServer::start(const std::filesystem::path& world, const std::st
     std::vector<char*> pointers;
     for (std::string& argument : arguments) pointers.push_back(argument.data());
     pointers.push_back(nullptr);
-    const std::string log = (world / "server.log").string();
+    log = world / "server.log";
     std::error_code error;
     std::filesystem::create_directories(world, error);
     if (error) return "Cannot create " + world.string();
@@ -78,6 +79,16 @@ std::string LocalServer::start(const std::filesystem::path& world, const std::st
 
 }
 
+std::string LocalServer::findProblem() {
+    if (process <= 0 || waitpid(static_cast<pid_t>(process), nullptr, WNOHANG) != process) return "";
+    process = 0;
+    // The last thing it wrote is the reason.
+    std::ifstream file(log);
+    std::string line, last = "The server of this world has stopped.";
+    while (std::getline(file, line)) if (!line.empty()) last = line;
+    return last;
+}
+
 void LocalServer::stop() {
     if (process <= 0) return;
     kill(static_cast<pid_t>(process), SIGTERM);
@@ -96,6 +107,7 @@ void LocalServer::stop() {
 std::string LocalServer::start(const std::filesystem::path&, const std::string&, bool) {
     return "On this system, start server_app yourself and join 127.0.0.1.";
 }
+std::string LocalServer::findProblem() { return ""; }
 void LocalServer::stop() {}
 
 #endif

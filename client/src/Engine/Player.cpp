@@ -50,7 +50,10 @@ void Player::move(uint8_t input) {
     updateEntity(*this, FixedTimestep::TICK_SECONDS, *worldAccessor);
     // Something in the way stops the speed in that direction. Then one can climb out onto the shore.
     const bool isBlocked = velocity.x != movement.x || velocity.z != movement.z;
-    if (isSwimming && isBlocked && (input & PlayerInput::JUMP)) velocity.y = 7.5f;
+    // The push is enough for an edge one block above the water, for example out of a hole in the ice. It
+    // only works with the head above the water, or walls would be the fastest way up from the ground.
+    const bool isAtSurface = !isLiquid(worldAccessor->getBlockAt(glm::floor(position + glm::vec3(0.0f, 1.4f, 0.0f))));
+    if (isSwimming && isAtSurface && isBlocked && (input & PlayerInput::JUMP)) velocity.y = 9.5f;
     onGround = checkOnGround(*this, *worldAccessor);
 
 }

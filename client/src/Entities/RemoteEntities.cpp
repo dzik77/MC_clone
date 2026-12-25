@@ -52,6 +52,7 @@ void RemoteEntities::addState(uint32_t serverTick, const EntityState& state) {
 
 void RemoteEntities::update(double now, float frameSeconds) {
     poses.clear();
+    poseTime = now;
     // A better estimate of the clock is taken over slowly, at most 5% faster or slower than real time,
     // because a jump in time would be a jump of everybody on the screen.
     const double difference = clockOffset - drawnOffset, allowed = 0.05 * frameSeconds * TICKS_PER_SECOND;

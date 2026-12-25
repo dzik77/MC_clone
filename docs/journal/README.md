@@ -7,7 +7,7 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 - **Play**: `./play.sh`, then Singleplayer. Your name can be typed into the title screen.
 - **Understand the code**: open [the guide](../guide/index.html) in a browser
 - **What each step did**: the list below, one page per step
-- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-4`
+- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-6`
 
 ## Before you play
 
@@ -26,6 +26,8 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 | 2 Speed and memory | [2.1 Compact storage](2.1-compact-storage.md) · [2.2 Worker pool](2.2-worker-pool.md) · [2.3 Eight bytes per face](2.3-eight-bytes-per-face.md) · [2.4 Culling](2.4-culling.md) · [2.5 Fixed tick](2.5-fixed-tick.md) · [2.7 Summary](2.7-phase-2-summary.md) |
 | 3 Multiplayer | [3.2 and 3.3 Checked packets, login](3.2-3.3-checked-packets-and-login.md) · [3.4 to 3.6 Other players](3.4-3.6-other-players.md) · [3.7 and 3.8 Saving, load test](3.7-3.8-saving-and-load-test.md) |
 | 4 The game | [4.1 and 4.2 Blocks and textures](4.1-4.2-block-table-and-textures.md) · [4.3 to 4.7 Menus, inventory, creatures](4.3-4.7-menus-inventory-mobs.md) |
+| 5 A new world | [5.1 to 5.6 Land, biomes, caves](5.1-5.6-new-world.md) · [5.4 to 5.8 Light, water, sky, weather](5.4-5.8-light-water-weather.md) |
+| 6 Distance | [6.1 and 6.2 Land up to the horizon](6.1-6.2-land-to-the-horizon.md) |
 
 All measurements: [benchmarks.md](benchmarks.md)
 

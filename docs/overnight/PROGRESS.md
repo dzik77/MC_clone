@@ -59,6 +59,10 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 5.7 Light
 - [x] 5.4 Water: animated, under water, swimming (rivers, lakes and oceans are done)
 - [x] 5.8 Day, night, fog, weather
+- [x] Review of phase 5, findings fixed (in the same commit as 6.1, so `night-phase-5` already contains 6.1)
+- [x] 6.1 Distant terrain
+- [x] 6.2 No gaps, reversed depth
+- [x] 6.3 Benchmark: 0.70 ms at radius 96, baseline 0.89 ms at radius 32
 
 ## Parked
 

@@ -39,3 +39,6 @@ Times are in milliseconds, lower is better.
 | 5.8 New world, light, weather | RTX 5060 | 0.62 | 0.65 | 0.59 | 0.77 | 0.26 | 1.2 | 340 | 133 | 0.00 / 1.33 | 144 | 5446 |
 | 5.8 New world, light, weather | integrated GPU | 4.73 | 4.85 | 4.58 | 7.55 | 1.51 | 1.2 | 218 | 133 | 0.00 / 0.59 | 143 | 5446 |
 | 5.8 New world, light, weather | server, 16 bots | | | | | | | | | 0.14 / 0.79 | 159 | 5435 |
+| 6.1 Land to the horizon | RTX 5060 | 0.70 | 0.74 | 0.68 | 0.88 | 0.29 | 1.2 | 358 | 150 | 0.00 / 0.50 | 146 | 5446 |
+| 6.1 Land to the horizon | integrated GPU | 5.85 | 5.95 | 5.52 | 8.62 | 1.66 | 1.2 | 226 | 150 | 0.00 / 0.45 | 145 | 5446 |
+| 6.1 Land to the horizon | server, 16 bots | | | | | | | | | 0.14 / 0.81 | 159 | 5435 |

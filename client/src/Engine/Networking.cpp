@@ -48,6 +48,7 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
 
     using Clock = std::chrono::steady_clock;
     disconnect();
+    isStopping = false;
     messages.clear();
     clientStateHistory.clear();
     currentSequenceID = 1;
@@ -68,7 +69,7 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
 
     std::optional<LoginResult> result;
     const Clock::time_point deadline = Clock::now() + std::chrono::seconds(5);
-    while (!result && Clock::now() < deadline) {
+    while (!result && Clock::now() < deadline && !isStopping) {
         ENetEvent event;
         if (enet_host_service(client, &event, 50) <= 0) continue;
         if (event.type == ENET_EVENT_TYPE_CONNECT) {
@@ -218,6 +219,14 @@ void Networking::sendDropItem(int slot, int count) {
     send(packet);
 }
 
+void Networking::sendFarTileRequest(FarTerrain::Id id) {
+    FarTileRequestPacket packet;
+    packet.level = static_cast<uint8_t>(id.level);
+    packet.x = id.position.x;
+    packet.z = id.position.y;
+    send(packet);
+}
+
 void Networking::sendRespawn() { send(RespawnPacket{}); }
 
 // ---------------------------------------------------------------------------------------------
@@ -260,6 +269,11 @@ void Networking::receiveInBackground() {
 std::optional<Networking::Message> Networking::unpack(const ENetPacket& packet) {
     if (packet.dataLength == 0) return std::nullopt;
     Message message;
+    if (static_cast<PacketType>(packet.data[0]) == PacketType::FarTile) {
+        message.farTile = FarTerrain::decode(packet.data, packet.dataLength);
+        if (!message.farTile) return std::nullopt;
+        return message;
+    }
     if (static_cast<PacketType>(packet.data[0]) != PacketType::Chunk) {
         message.bytes.assign(packet.data, packet.data + packet.dataLength);
         return message;
@@ -295,6 +309,7 @@ void Networking::handleMessage(Message& message) {
         world->loadColumn(std::move(*message.column));
         return;
     }
+    if (message.farTile) return world->addFarTile(*message.farTile);
     switch (static_cast<PacketType>(message.bytes[0])) {
         case PacketType::ServerAuthoritativeState: {
             ServerAuthoritativeStatePacket packet;

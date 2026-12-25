@@ -6,10 +6,10 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 ## Funkcje
 
 **Świat**
-- Proceduralne generowanie terenu (FastNoise2): szum *continentalness*, *erosion* i *peaks & valleys* mapowany przez splajny na wysokość terenu
-- Bloki: ziemia, trawa, kamień, drewno, liście, woda (poziom wody `y = 62`)
-- Drzewa rozmieszczane deterministycznie (hash Squirrel3 z seedem)
-- Świat podzielony na kolumny chunków 16×256×16 (16 chunków 16³ w pionie)
+- Proceduralne generowanie terenu (FastNoise2): 13 biomów, wysokie góry z nawisami, rzeki, jaskinie, rudy
+- Poziom morza `y = 128`, wysokość świata 512 bloków (kolumny chunków 16×512×16)
+- Drzewa i rośliny zależne od biomu, rozmieszczane deterministycznie z seeda
+- Dzień i noc, chmury, deszcz i śnieg, wspólne dla wszystkich graczy
 - Generowanie i kompresja terenu w puli wątków dopasowanej do procesora, najpierw najbliżej graczy
 - Oszczędne przechowywanie bloków: paleta i 0, 4 lub 8 bitów na blok
 
@@ -37,6 +37,8 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - `glMultiDrawElementsIndirect` z persistent-mapped buffer na komendy rysowania
 - Tablica tekstur (`GL_TEXTURE_2D_ARRAY`) 16×16
 - Osobny przebieg dla przezroczystej wody
+- Światło nieba i lamp liczone razem z siatką chunka; ciemne jaskinie, pochodnie
+- Daleki teren do 1536 bloków w coraz mniejszej dokładności (LOD), odwrócony bufor głębi
 - Widok z pierwszej osoby i dwa widoki z trzeciej osoby (z kolizją kamery)
 
 ## Struktura projektu

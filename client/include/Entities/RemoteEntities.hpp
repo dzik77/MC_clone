@@ -49,6 +49,7 @@ class RemoteEntities {
         // Once per frame.
         void update(double now, float frameSeconds);
         const std::vector<EntityPose>& getPoses() const { return poses; }
+        double getPoseTime() const { return poseTime; } // the `now` that the poses belong to
 
     private:
 
@@ -66,6 +67,7 @@ class RemoteEntities {
 
         ankerl::unordered_dense::map<EntityId, Entity> entities;
         std::vector<EntityPose> poses;
+        double poseTime = 0.0;
         // Difference between the local clock and the server's, in ticks
         double clockOffset = 0.0;
         bool hasClock = false;

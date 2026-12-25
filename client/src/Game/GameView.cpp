@@ -1,5 +1,6 @@
 #include <Game/Game.hpp>
 #include <Engine/Clock.hpp>
+#include <Engine/Projection.hpp>
 #include <Engine/Tints.hpp>
 #include <Entities/NameTags.hpp>
 
@@ -16,7 +17,8 @@ void Game::updateProjection() {
     int width = options.width, height = options.height;
     if (!options.isTest()) glfwGetFramebufferSize(window, &width, &height);
     if (height <= 0) return; // minimized
-    projection = glm::perspective(glm::radians(settings.fieldOfView), (float)width / (float)height, 0.1f, 1000.f);
+    projection = reversedPerspective(glm::radians(settings.fieldOfView), (float)width / (float)height, 0.1f);
+    screenSize = {width, height};
 }
 
 // Sky light and lamps from 0 to 1
@@ -40,10 +42,10 @@ void Game::updateScene(const glm::mat4& view, float seconds) {
     // The land ends in the fog. Rain makes the air thick, but not in a cave.
     const glm::vec2 light = getLightAt(camera);
     skyAround += (light.x - skyAround) * (isTimeFrozen ? 1.0f : std::min(1.0f, seconds * 1.5f));
-    constexpr float VIEW = WorldConfig::VIEW_RADIUS * WorldConfig::CHUNK_SIZE;
+    constexpr float VIEW = FarTerrain::RADIUS;
     const World::LocalClimate climate = world.getClimateAt(camera);
     const float swampAir = climate.biome == Biome::SWAMP ? 0.0025f : 0.0f;
-    scene.fog = glm::vec4(VIEW * 0.72f, VIEW * 0.96f, (0.0004f + 0.0045f * rain + swampAir) * skyAround, 0.0f);
+    scene.fog = glm::vec4(VIEW * 0.72f, VIEW * 0.96f, (0.00022f + 0.0045f * rain + swampAir) * skyAround, 0.0f);
 
     const Block block = static_cast<const IWorldAccessor&>(world).getBlockAt(glm::floor(camera));
     scene.inside = glm::vec4(0.0f);
@@ -78,6 +80,7 @@ void Game::updateRainMap(glm::vec3 camera) {
 
 void Game::drawWorld(float seconds) {
 
+    screenBuffer.begin(screenSize.x, screenSize.y);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); // the sky covers what stays empty
     entities.update(secondsSinceStart(), seconds); // first, so that slow work in this frame does not shift them
     const glm::mat4 view = getActiveView();
@@ -85,8 +88,10 @@ void Game::drawWorld(float seconds) {
     updateScene(view, seconds);
     shaderWorld.use();
     world.update(player.getPosition());
+    for (const FarTerrain::Id& id : world.takeFarRequests()) networking.sendFarTileRequest(id);
     world.beginFrame(player.getPosition(), projection, view);
     world.renderOpaque();
+    world.renderFar();
 
     std::vector<EntityPose> poses;
     if (showsEntities) {
@@ -122,6 +127,7 @@ void Game::drawWorld(float seconds) {
 
     if (!freeCameraMode && showsHud) drawOutline();
     if (!freeCameraMode && showsHud && viewMode == ViewMode::FirstPerson) drawHeldItem();
+    screenBuffer.present();
     if (showsEntities) drawNameTags(entities.getPoses(), projection * view, camera, world);
 #ifdef DEBUG
     world.renderDebugWindow(player.getPosition());
@@ -142,7 +148,7 @@ void Game::drawHeldItem() {
     if (item == Item::NONE) return;
     const bool isFlat = ItemRenderer::isFlat(item);
     glClear(GL_DEPTH_BUFFER_BIT);
-    itemRenderer.begin(glm::perspective(glm::radians(70.0f), projection[1][1] / projection[0][0], 0.05f, 10.0f), true);
+    itemRenderer.begin(reversedPerspective(glm::radians(70.0f), projection[1][1] / projection[0][0], 0.05f), true);
 
     const float swing = std::sin(player.getSwing() * 3.1415927f); // out and back again
     glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(0.62f - 0.2f * swing, -0.6f - 0.05f * swing, -1.0f - 0.15f * swing));

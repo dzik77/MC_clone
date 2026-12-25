@@ -7,6 +7,8 @@ World::~World() {
     workers.stop(); // afterwards nothing is added to finished any more
     for (FinishedColumn& result : finished) releasePacket(result.packet);
     for (auto& [position, column] : columns) releasePacket(column.packet);
+    for (auto& [id, packet] : finishedFarTiles) releasePacket(packet);
+    for (auto& [id, tile] : farTiles) releasePacket(tile.packet);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -102,6 +104,55 @@ void World::deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& se
 
 }
 
+void World::requestFarTile(FarTerrain::Id id, PlayerId player) {
+    const bool isNew = !farTiles.contains(id);
+    FarTileEntry& tile = farTiles[id];
+    tile.lastUsed = ++farTileCounter;
+    if (std::find(tile.waiting.begin(), tile.waiting.end(), player) == tile.waiting.end()) tile.waiting.push_back(player);
+    if (tile.packet) readyFarTiles.push_back(id);
+    if (!isNew) return;
+    const glm::ivec2 middle = (id.origin() + FarTerrain::sizeOf(id.level) / 2) / WorldConfig::CHUNK_SIZE;
+    workers.submitKept(middle, [this, id] {
+        const std::vector<uint8_t> bytes = FarTerrain::encode(*generator.generateFar(id));
+        ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE);
+        packet->referenceCount = 1; // as in createPacket
+        std::lock_guard<std::mutex> lock(finishedMutex);
+        finishedFarTiles.push_back({id, packet});
+    });
+}
+
+void World::deliverFarTiles(const std::function<void(PlayerId, ENetPacket*)>& send) {
+    {
+        std::lock_guard<std::mutex> lock(finishedMutex);
+        for (auto& [id, packet] : finishedFarTiles) {
+            farTiles[id].packet = packet;
+            readyFarTiles.push_back(id);
+        }
+        finishedFarTiles.clear();
+    }
+    for (const FarTerrain::Id& id : readyFarTiles) {
+        FarTileEntry& tile = farTiles[id];
+        for (PlayerId player : tile.waiting) send(player, tile.packet);
+        tile.waiting.clear();
+    }
+    readyFarTiles.clear();
+
+    if (farTiles.size() <= MOST_FAR_TILES) return;
+    // Forgets the older half. Tiles that are still being made stay.
+    std::vector<uint64_t> ages;
+    for (const auto& [id, tile] : farTiles) ages.push_back(tile.lastUsed);
+    std::nth_element(ages.begin(), ages.begin() + ages.size() / 2, ages.end());
+    const uint64_t oldest = ages[ages.size() / 2];
+    for (auto it = farTiles.begin(); it != farTiles.end();) {
+        if (!it->second.packet || it->second.lastUsed >= oldest) {
+            ++it;
+            continue;
+        }
+        releasePacket(it->second.packet);
+        it = farTiles.erase(it);
+    }
+}
+
 ENetPacket* World::createPacket(glm::ivec2 position, const ColumnBlocks& blocks, const ColumnClimate& climate) {
     ChunkPacketHeader header;
     header.x = position.x;
@@ -146,8 +197,9 @@ glm::vec3 World::getSpawn() {
             const auto land = generator.sampleLand(corner.x + MIDDLE, corner.y + MIDDLE, 1, 1)[0];
             const bool isFriendly = land.biome == Biome::PLAINS || land.biome == Biome::FOREST || land.biome == Biome::BIRCH_FOREST || land.biome == Biome::SAVANNA;
             if (!isFriendly || land.mountain > 0.05f || land.height > WorldConfig::SEA_LEVEL + 25) continue;
-            // On grass, not in a tree, and with hardly a slope around
-            const ColumnBlocks blocks = copyColumn(column);
+            // On grass, not in a tree, and with hardly a slope around. Without the changes of players:
+            // otherwise a house next to the spawn would move it somewhere else at the next start.
+            const ColumnBlocks blocks = std::move(generator.generate(column)->blocks);
             int lowest = WorldConfig::MAX_HEIGHT, highest = 0;
             for (int x = MIDDLE - 4; x <= MIDDLE + 4; x += 2) for (int z = MIDDLE - 4; z <= MIDDLE + 4; z += 2) {
                 const int top = findTop(blocks, x, z);

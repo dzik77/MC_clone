@@ -1,6 +1,7 @@
 #pragma once
 #include <Engine/Engine.hpp>
 #include <Engine/RangeAllocator.hpp>
+#include <FarTerrain.hpp>
 #include <WorldGeneration/Chunk.hpp>
 #include <WorldGeneration/ChunkMesher.hpp>
 #include <glad/glad.h>
@@ -23,7 +24,13 @@ class WorldRenderer {
         void initialize(GLuint textureArray);
         void clean();
 
+        bool hasRoomForColumn() const { return freePositionSlots.size() >= WorldConfig::CHUNK_COLUMN_HEIGHT; }
         size_t getGpuBufferBytes() const;
+        GLuint getIndexBuffer() const { return indexBuffer; }
+        GLuint getTintMap() const { return tintMap; }
+        // The same colours for a square of places, beginning at a multiple of eight blocks
+        void setClimateArea(glm::ivec2 corner, const std::vector<FarTerrain::Tile::Climate>& climate);
+        bool haveColumnsChanged = true; // a column was finished or removed
 
         // A column needs a slot in the position buffer for each section before it can be drawn.
         void addColumn(ChunkColumn& column);
@@ -52,7 +59,7 @@ class WorldRenderer {
 
     private:
 
-        static constexpr int MAX_SECTIONS = 200000;
+        static constexpr int MAX_SECTIONS = 260000; // twice the whole view: after a far teleport the old one is freed frames later
         static constexpr size_t INITIAL_FACES = 1 << 20; // 8 MiB, doubles whenever it is full
         // The numbers of four corners per face have to fit into 16 bits. No section comes close: a
         // checkerboard of blocks, the worst case, has 12288 faces.

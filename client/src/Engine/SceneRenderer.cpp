@@ -61,11 +61,11 @@ void SceneRenderer::begin(const SceneData& scene) {
 void SceneRenderer::drawSky() const {
     skyShader.use();
     glBindVertexArray(vertexArray);
-    glDepthFunc(GL_LEQUAL); // the sky lies exactly at the far end
+    glDepthFunc(GL_GEQUAL); // the sky lies exactly at the far end
     glDepthMask(GL_FALSE);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
+    glDepthFunc(GL_GREATER);
 }
 
 void SceneRenderer::setRainMap(const RainMap& map) {

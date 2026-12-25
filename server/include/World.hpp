@@ -41,6 +41,10 @@ class World : public IWorldAccessor {
         // Stores what the workers finished and calls send for each player that waited for it.
         void deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& send);
 
+        // The land far away. The answer comes with deliverFarTiles, which may be some ticks later.
+        void requestFarTile(FarTerrain::Id id, PlayerId player);
+        void deliverFarTiles(const std::function<void(PlayerId, ENetPacket*)>& send);
+
         bool isGenerated(glm::ivec2 position) const;
         // Where new players start: dry land near the middle of the world, on top of whatever is there now.
         glm::vec3 getSpawn();
@@ -85,8 +89,20 @@ class World : public IWorldAccessor {
         bool hasUnloaded = false;
         uint64_t nextJobId = 1;
 
-        std::mutex finishedMutex; // protects finished
+        // Far tiles are kept for a while, because players walk back and forth and in groups.
+        struct FarTileEntry {
+            ENetPacket* packet = nullptr; // null while a worker makes it
+            std::vector<PlayerId> waiting;
+            uint64_t lastUsed = 0;
+        };
+        static constexpr size_t MOST_FAR_TILES = 6000; // about 24 MB
+        ankerl::unordered_dense::map<FarTerrain::Id, FarTileEntry, FarTerrain::IdHash> farTiles;
+        std::vector<FarTerrain::Id> readyFarTiles;
+        uint64_t farTileCounter = 0;
+
+        std::mutex finishedMutex; // protects finished and finishedFarTiles
         std::vector<FinishedColumn> finished;
+        std::vector<std::pair<FarTerrain::Id, ENetPacket*>> finishedFarTiles;
 
         WorkerPool workers; // last member: stops before anything it uses is destroyed
 };

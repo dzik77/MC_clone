@@ -1,6 +1,7 @@
 #pragma once
 #include <Biome.hpp>
 #include <Chunk.hpp>
+#include <FarTerrain.hpp>
 #include <FastNoise/FastNoise.h>
 #include <TerrainSpline.hpp>
 #include <WorldConfig.hpp>
@@ -28,6 +29,9 @@ class TerrainGenerator {
 
         std::shared_ptr<ChunkColumn> generate(glm::ivec2 chunkColumnPosition) const;
 
+        // The same land in coarse cells, for the view into the distance. Without caves and plants.
+        std::shared_ptr<FarTerrain::Tile> generateFar(FarTerrain::Id id) const;
+
         // What flat noise says about one place
         struct LandPoint {
             float height = 0.0f;      // of the topmost block, before roughness
@@ -51,6 +55,11 @@ class TerrainGenerator {
         static constexpr float ENTRANCE = 0.45f;
 
         struct ColumnWork; // everything known about the column being made
+        // The top block of a place, the soil below it and how deep the soil is
+        struct Ground { Block top, soil; int depth; };
+        static Ground chooseGround(const LandPoint& land, int surface, int steepness, float noise, uint32_t& random);
+        static float treeDensity(Biome biome, int ground);
+        static Block chooseTree(Biome biome, float kind); // the kind of log
         void findSurface(ColumnWork& work) const;
         void fillGround(ColumnWork& work) const;
         void carveCaves(ColumnWork& work) const;
