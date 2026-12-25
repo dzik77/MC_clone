@@ -25,6 +25,9 @@ int main(int argc, char** argv){
         runningServer = &server;
         std::signal(SIGINT, handleStopSignal);
         std::signal(SIGTERM, handleStopSignal);
+#ifdef SIGHUP
+        std::signal(SIGHUP, handleStopSignal); // the terminal window was closed
+#endif
         server.run();
         // Skips static destructors: the console thread may still be blocked reading stdin.
         std::cout.flush();

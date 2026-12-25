@@ -6,8 +6,10 @@
 #include <glm/glm.hpp>
 #include <hash.hpp>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 // What a player gets back after logging in again.
 struct PlayerRecord {
@@ -56,7 +58,8 @@ class WorldSave {
         static glm::ivec2 regionOf(glm::ivec2 column) { return {column.x >> 5, column.y >> 5}; }
         void loadRegion(const std::filesystem::path& file);
         void loadPlayers();
-        static void writeFile(const std::filesystem::path& file, const std::vector<uint8_t>& bytes);
+        void lockFolder();
+        static bool writeFile(const std::filesystem::path& file, const std::vector<uint8_t>& bytes);
         static std::vector<uint8_t> packRegion(const Region& region);
 
         std::filesystem::path folder;
@@ -64,6 +67,11 @@ class WorldSave {
         ankerl::unordered_dense::map<glm::ivec2, Region, IVec2Hash> regions;
         std::map<std::string, PlayerRecord> players;
         bool havePlayersChanged = false;
+        int lockFile = -1;
+
+        std::mutex failedMutex; // protects the two below, which the writer thread fills
+        std::vector<glm::ivec2> failedRegions;
+        bool havePlayersFailed = false;
 
         WorkerPool writer{1}; // one thread, so files are written in the order they changed
 };

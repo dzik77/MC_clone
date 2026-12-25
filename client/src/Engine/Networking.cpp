@@ -55,7 +55,7 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
     ENetAddress address;
     if (enet_address_set_host(&address, host.c_str()) != 0) {
         problem = "There is no computer called " + host + ".";
-        return LoginResult::NO_ANSWER;
+        return LoginResult::REFUSED; // trying again would not help
     }
     address.port = port;
     serverPeer = enet_host_connect(client, &address, 2, 0);
@@ -93,7 +93,7 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
         }
     }
     if (result != LoginResult::ACCEPTED) {
-        enet_peer_reset(serverPeer);
+        enet_peer_disconnect_now(serverPeer, 0); // so that the server does not keep the name
         serverPeer = nullptr;
         return result.value_or(LoginResult::NO_ANSWER);
     }

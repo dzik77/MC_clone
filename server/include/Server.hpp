@@ -56,6 +56,7 @@ class Server{
         ENetHost* server;
         ENetAddress address;
         void handlePacket(ENetPeer* peer, const uint8_t* data, size_t length);
+        static bool isInsideWorld(glm::vec3 position);
         void handleLogin(ENetPeer* peer, const uint8_t* data, size_t length);
         void rejectLogin(ENetPeer* peer, const std::string& reason);
         void handleMove(Player& player, const PlayerMovePacket& packet);
@@ -102,6 +103,8 @@ class Server{
         uint32_t currentTick = 0;
         static constexpr uint32_t TICKS_BETWEEN_ENTITY_STATES = 3;
         static constexpr uint32_t TICKS_BETWEEN_SAVES = 10 * TARGET_TPS;
+        // Pieces of packets waiting for one player. A column is about three.
+        static constexpr size_t PAUSE_QUEUED_COMMANDS = 1000, MAX_QUEUED_COMMANDS = 50000;
         static constexpr float ENTITY_VIEW_DISTANCE = 160.0f; // blocks
 
 };

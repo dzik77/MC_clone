@@ -40,8 +40,13 @@ void Server::run() {
         const Clock::time_point tickStart = Clock::now();
 
         for (auto& [id, player] : players) {
-            player.movesThisTick = 0;
-            updateStreaming(id, player);
+            player.packetsThisTick = 0;
+            // ENet keeps everything that has not been confirmed yet, without a limit of its own. A slow
+            // connection gets new columns only when most of the old ones have arrived, and one that never
+            // confirms anything is cut off.
+            const size_t queued = enet_list_size(&player.peer->outgoingSendReliableCommands) + enet_list_size(&player.peer->outgoingCommands);
+            if (queued > MAX_QUEUED_COMMANDS) enet_peer_disconnect(player.peer, 0);
+            else if (queued < PAUSE_QUEUED_COMMANDS) updateStreaming(id, player);
         }
         sendColumns();
         if (currentTick % TICKS_BETWEEN_ENTITY_STATES == 0) sendEntities();
@@ -132,7 +137,8 @@ void Server::addPlayer(ENetPeer* peer, const std::string& name) {
     Player& player = players[id];
     player.peer = peer;
     player.name = name;
-    if (const auto record = save.findPlayer(name)) {
+    const auto record = save.findPlayer(name);
+    if (record && isInsideWorld(record->position) && record->position.y >= 0.0f) {
         player.position = record->position;
         player.yaw = record->yaw;
         player.pitch = record->pitch;

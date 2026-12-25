@@ -15,7 +15,7 @@ struct Player {
     bool onGround = false;
     DimensionId dimension = 0;
     uint32_t lastProcessedInputSequenceID = 0;
-    int movesThisTick = 0;
+    int packetsThisTick = 0;
 
     // The entities this player has been told about
     ankerl::unordered_dense::set<EntityId> knownEntities;

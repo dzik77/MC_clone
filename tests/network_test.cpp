@@ -6,6 +6,7 @@
 #include <Server.hpp>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <map>
 #include <random>
 
@@ -225,6 +226,9 @@ void testRulesAndLogin() {
             CHECK(!placeAndSee(feet + glm::ivec3(20, 1, 0), Block::STONE));      // too far
             CHECK(!placeAndSee(feet, Block::STONE));                             // players stand here
             CHECK(!placeAndSee(edited + glm::ivec3(0, 1, 0), static_cast<Block>(77)));
+
+            // The lowest layer cannot be broken, and extreme coordinates do no harm.
+            for (glm::ivec3 position : {glm::ivec3(feet.x, 0, feet.z), glm::ivec3(std::numeric_limits<int>::min(), 70, 5), glm::ivec3(std::numeric_limits<int>::max(), 70, std::numeric_limits<int>::min())}) ann.destroy(position);
 
             // Random bytes on both channels. The server has to survive and still answer afterwards.
             std::mt19937 random(5);

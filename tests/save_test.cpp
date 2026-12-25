@@ -36,6 +36,25 @@ int main() {
         CHECK(!save.findPlayer("Bob"));
     }
     const fs::path file = folder / "regions" / "-1.-2.region";
+    {
+        // Only one server may use a world at a time.
+        WorldSave save(folder, 1);
+        bool wasRefused = false;
+        try { WorldSave second(folder, 1); } catch (const std::exception&) { wasRefused = true; }
+        CHECK(wasRefused);
+
+        // A write that fails is tried again. A folder in the way makes it fail.
+        const fs::path blocked = folder / "regions" / "3.3.region";
+        fs::create_directories(blocked / "something");
+        save.storeSection({100, 100}, 2, column.sections[0]);
+        save.saveChanges();
+        save.waitUntilWritten();
+        CHECK(fs::is_directory(blocked));
+        fs::remove_all(blocked);
+        save.saveChanges();
+        save.waitUntilWritten();
+        CHECK(fs::is_regular_file(blocked));
+    }
     CHECK(fs::exists(file));
     fs::resize_file(file, fs::file_size(file) - 3);
     std::ofstream(folder / "players.dat", std::ios::binary) << "nonsense";

@@ -10,7 +10,7 @@ namespace ChunkMath {
 
     // Rounds towards minus infinity, so block -1 belongs to column -1 and not to column 0.
     inline int floorDiv(int value, int divisor) {
-        return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+        return value >= 0 ? value / divisor : (value + 1) / divisor - 1;
     }
 
     inline glm::ivec2 columnOf(const glm::ivec3& block) {

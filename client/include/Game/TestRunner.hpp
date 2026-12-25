@@ -33,6 +33,7 @@ class TestRunner {
         // The scripted keys, see PlayerInput.
         uint8_t getInput() const { return input; }
 
+        void fail(const std::string& reason);
         // Writes metrics.json and returns the exit code of the process.
         int finish();
 
@@ -84,7 +85,6 @@ class TestRunner {
         std::vector<double> gpuMilliseconds;
 
         double secondsInStep() const;
-        void fail(const std::string& reason);
 
         // Building blocks for scenarios
         void addWaitUntilLoaded();

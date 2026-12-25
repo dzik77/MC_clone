@@ -5,7 +5,14 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <stdexcept>
 #include <thread>
+
+#ifdef __unix__
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -21,8 +28,10 @@ namespace {
     // A file that cannot be read is kept under another name. It might still be repaired, and the next
     // save must not overwrite it.
     void setAside(const std::filesystem::path& file) {
-        std::cerr << "Warning: " << file << " is damaged. It is kept as " << file.filename() << ".damaged" << std::endl;
-        std::filesystem::rename(file, file.string() + ".damaged");
+        std::filesystem::path kept = file.string() + ".damaged";
+        for (int number = 2; std::filesystem::exists(kept); number++) kept = file.string() + ".damaged" + std::to_string(number);
+        std::cerr << "Warning: " << file << " is damaged. It is kept as " << kept.filename() << std::endl;
+        std::filesystem::rename(file, kept);
     }
 
 }
@@ -30,6 +39,7 @@ namespace {
 WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(folder)), seed(seed) {
     if (this->folder.empty()) return;
     std::filesystem::create_directories(this->folder / "regions");
+    lockFolder();
 
     const std::filesystem::path settings = this->folder / "world.txt";
     if (std::filesystem::exists(settings)) {
@@ -41,7 +51,7 @@ WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(
         this->seed = savedSeed;
     } else {
         const std::string text = "version " + std::to_string(FORMAT_VERSION) + "\nseed " + std::to_string(seed) + "\n";
-        writeFile(settings, {text.begin(), text.end()});
+        if (!writeFile(settings, {text.begin(), text.end()})) throw std::runtime_error("Cannot write to " + this->folder.string());
     }
 
     std::vector<std::filesystem::path> files;
@@ -55,6 +65,21 @@ WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(
 WorldSave::~WorldSave() {
     saveChanges();
     waitUntilWritten();
+#ifdef __unix__
+    if (lockFile >= 0) close(lockFile);
+#endif
+}
+
+// Two servers on one folder would overwrite each other's buildings. The system gives the lock back
+// when the program ends, however it ends.
+void WorldSave::lockFolder() {
+#ifdef __unix__
+    lockFile = open((folder / "lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    if (lockFile < 0 || flock(lockFile, LOCK_EX | LOCK_NB) != 0) {
+        if (lockFile >= 0) close(lockFile);
+        throw std::runtime_error("The world " + folder.string() + " is already open in another server.");
+    }
+#endif
 }
 
 void WorldSave::waitUntilWritten() {
@@ -94,16 +119,29 @@ std::optional<PlayerRecord> WorldSave::findPlayer(const std::string& name) const
 
 void WorldSave::saveChanges() {
     if (folder.empty()) return;
-    for (auto& [position, region] : regions) {
+    // What could not be written last time (a full disk, for example) is tried again.
+    {
+        std::lock_guard<std::mutex> lock(failedMutex);
+        for (const glm::ivec2& position : failedRegions) regions[position].hasChanged = true;
+        havePlayersChanged = havePlayersChanged || havePlayersFailed;
+        failedRegions.clear();
+        havePlayersFailed = false;
+    }
+    for (auto& [regionPosition, region] : regions) {
+        const glm::ivec2 position = regionPosition;
         if (!region.hasChanged) continue;
         region.hasChanged = false;
         const std::filesystem::path file = folder / "regions" / (std::to_string(position.x) + "." + std::to_string(position.y) + ".region");
         // The copy holds pointers to the sections, not the blocks.
-        writer.submit({0, 0}, [file, copy = region] { writeFile(file, packRegion(copy)); });
+        writer.submit({0, 0}, [this, file, position, copy = region] {
+            if (writeFile(file, packRegion(copy))) return;
+            std::lock_guard<std::mutex> lock(failedMutex);
+            failedRegions.push_back(position);
+        });
     }
     if (havePlayersChanged) {
         havePlayersChanged = false;
-        writer.submit({0, 0}, [file = folder / "players.dat", copy = players] {
+        writer.submit({0, 0}, [this, file = folder / "players.dat", copy = players] {
             ByteWriter out;
             out.write(PLAYERS_MAGIC);
             out.write(FORMAT_VERSION);
@@ -112,25 +150,39 @@ void WorldSave::saveChanges() {
                 out.writeString(name);
                 out.write(record);
             }
-            writeFile(file, out.bytes);
+            if (writeFile(file, out.bytes)) return;
+            std::lock_guard<std::mutex> lock(failedMutex);
+            havePlayersFailed = true;
         });
     }
 }
 
-void WorldSave::writeFile(const std::filesystem::path& file, const std::vector<uint8_t>& bytes) {
+bool WorldSave::writeFile(const std::filesystem::path& file, const std::vector<uint8_t>& bytes) {
     const std::filesystem::path temporary = file.string() + ".tmp";
-    {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        stream.close();
-        if (!stream) {
-            std::cerr << "Error: could not write " << temporary << ". The last changes are not saved." << std::endl;
-            return;
-        }
+    bool isWritten;
+#ifdef __unix__
+    // fsync waits until the disk has the content. Otherwise a power cut right after the rename could
+    // leave a file with the right name and nothing in it.
+    const int descriptor = open(temporary.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+    size_t written = 0;
+    while (descriptor >= 0 && written < bytes.size()) {
+        const ssize_t count = write(descriptor, bytes.data() + written, bytes.size() - written);
+        if (count <= 0) break;
+        written += static_cast<size_t>(count);
     }
+    isWritten = descriptor >= 0 && written == bytes.size() && fsync(descriptor) == 0;
+    if (descriptor >= 0) close(descriptor);
+#else
+    std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+    stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    stream.close();
+    isWritten = static_cast<bool>(stream);
+#endif
     std::error_code error;
-    std::filesystem::rename(temporary, file, error);
-    if (error) std::cerr << "Error: could not write " << file << ": " << error.message() << std::endl;
+    if (isWritten) std::filesystem::rename(temporary, file, error);
+    if (isWritten && !error) return true;
+    std::cerr << "Error: could not write " << file << ". It is tried again with the next save." << std::endl;
+    return false;
 }
 
 std::vector<uint8_t> WorldSave::packRegion(const Region& region) {

@@ -10,15 +10,16 @@
 namespace {
     // Far more than a player can move in a tick. It limits how much work one packet can cause.
     constexpr float MAX_MOVE = 300.0f;
-    constexpr int MAX_MOVES_PER_TICK = 100;
+    constexpr int MAX_PACKETS_PER_TICK = 100;
     // The server hears of moves and clicks at slightly different times, so it is a little more generous.
     constexpr float REACH_TOLERANCE = 1.5f;
     constexpr float WORLD_LIMIT = 8'000'000.0f; // beyond this a float cannot tell half blocks apart
 
-    bool isInsideWorld(glm::vec3 position) {
-        // Written so that NaN fails too
-        return std::abs(position.x) <= WORLD_LIMIT && std::abs(position.y) <= WORLD_LIMIT && std::abs(position.z) <= WORLD_LIMIT;
-    }
+}
+
+bool Server::isInsideWorld(glm::vec3 position) {
+    // Written so that NaN fails too
+    return std::abs(position.x) <= WORLD_LIMIT && std::abs(position.y) <= WORLD_LIMIT && std::abs(position.z) <= WORLD_LIMIT;
 }
 
 void Server::sendBytes(ENetPeer* peer, int channel, const void* data, size_t length, uint32_t flags) {
@@ -43,6 +44,7 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
         if (type == PacketType::Login) handleLogin(peer, data, length);
         return;
     }
+    if (++it->second.packetsThisTick > MAX_PACKETS_PER_TICK) return;
     switch (type) {
         case PacketType::PlayerMove:
             if (const auto packet = readPacket<PlayerMovePacket>(data, length)) handleMove(it->second, *packet);
@@ -79,7 +81,14 @@ void Server::handleLogin(ENetPeer* peer, const uint8_t* data, size_t length) {
         return rejectLogin(peer, "A name has 1 to 16 letters, digits or underscores.");
     }
     for (const auto& [id, player] : players) {
-        if (player.name == name) return rejectLogin(peer, name + " is already playing here.");
+        if (player.name != name) continue;
+        // After a crash the old connection stays open for a while. A living client answers twice a second.
+        constexpr enet_uint32 SILENCE = 3000; // milliseconds
+        if (enet_time_get() - player.peer->lastReceiveTime < SILENCE) return rejectLogin(peer, name + " is already playing here.");
+        ENetPeer* old = player.peer;
+        removePlayer(old);
+        enet_peer_reset(old);
+        break;
     }
     addPlayer(peer, name);
 }
@@ -100,7 +109,6 @@ void Server::rejectLogin(ENetPeer* peer, const std::string& reason) {
 void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
 
     if (packet.sequenceID <= player.lastProcessedInputSequenceID) return; // arrived late
-    if (++player.movesThisTick > MAX_MOVES_PER_TICK) return;
     player.lastProcessedInputSequenceID = packet.sequenceID;
 
     if (std::isfinite(packet.yaw) && std::isfinite(packet.pitch)) {
@@ -139,8 +147,16 @@ void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
 // Breaking and placing
 // ---------------------------------------------------------------------------------------------
 
+namespace {
+    // The lowest layer stays, or players would fall out of the world.
+    bool isEditable(glm::ivec3 position) {
+        constexpr int LIMIT = static_cast<int>(WORLD_LIMIT);
+        return position.y >= 1 && ChunkMath::isInsideHeight(position.y) && position.x > -LIMIT && position.x < LIMIT && position.z > -LIMIT && position.z < LIMIT;
+    }
+}
+
 std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block block) const {
-    if (!ChunkMath::isInsideHeight(position.y)) return "outside the world";
+    if (!isEditable(position)) return "outside the world";
     if (!isKnownBlock(block) || isLiquid(block)) return "not a block that can be placed";
     const glm::vec3 lowest(position), highest = lowest + 1.0f;
     if (options.checksReach) {
@@ -174,7 +190,7 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
     packet.position = position;
     if (!checkEdit(author, position, block).empty()) {
         // The author has already changed the block on their own screen. Tell them what is really there.
-        if (!ChunkMath::isInsideHeight(position.y) || !world.isGenerated(ChunkMath::columnOf(position))) return;
+        if (!isEditable(position) || !world.isGenerated(ChunkMath::columnOf(position))) return;
         packet.block = world.getBlockAt(position);
         send(author.peer, packet);
         return;

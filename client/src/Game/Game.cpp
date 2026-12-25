@@ -157,6 +157,8 @@ int Game::run() {
     for (int attempt = 1;; attempt++) {
         const Networking::LoginResult result = networking.connectToServer(options.host, options.port, options.playerName);
         if (result == Networking::LoginResult::ACCEPTED) break;
+        glfwPollEvents();
+        if (glfwWindowShouldClose(window)) return 0;
         std::cout << networking.getProblem() << std::endl;
         // A server that is still starting may answer later; one that has refused will do so again.
         if (result == Networking::LoginResult::REFUSED || (options.isTest() && attempt == 3)) throw std::runtime_error(networking.getProblem());
@@ -198,6 +200,11 @@ int Game::run() {
         else handleKeys();
 
         networking.pollEvents();
+        if (!networking.isConnected()) {
+            std::cout << networking.getProblem() << std::endl;
+            if (testRunner) testRunner->fail(networking.getProblem());
+            break;
+        }
         if (freeCameraMode) moveFreeCamera(static_cast<float>(std::min(deltaTime, 0.1)));
         if (testRunner && testRunner->isLockstep()) {
             // One tick per frame however long it takes, so that a test always plays out the same way.
