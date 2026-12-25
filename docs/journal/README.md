@@ -7,9 +7,11 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 - **Play**: `./play.sh`, then Singleplayer. Your name can be typed into the title screen.
 - **Understand the code**: open [the guide](../guide/index.html) in a browser
 - **What each step did**: the list below, one page per step
-- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-9`. Worlds of a later version do not open in an older one
+- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-9` (that tag is from just before the last fixes to the doors, which are on `overnight`). Worlds of a later version do not open in an older one
 
 ![The village by the coast, with the map](images/phase8-map.jpg)
+
+![A door, closed and open in a wall](images/phase9-doors.jpg)
 
 ## What works now
 

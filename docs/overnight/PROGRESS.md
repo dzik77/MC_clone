@@ -6,6 +6,11 @@ Read this after PLAN.md. The first step without a tick is the next one to do.
 
 All four exist: 02:15 and 04:45 have fired, 07:20 and 07:45 are on. At 00:43 only the first one was there; the others were added later.
 
+## State at the end of the night
+
+Everything in PLAN.md is done, plus five ideas of my own (9.1 to 9.5). Nothing is parked. No new feature was started after 07:45, because there
+was no time left to test and review one. `overnight` is pushed. Merging it into `main` is left to the owner.
+
 ## Steps
 
 - [x] 0.1 Save everything (`main` pushed, tag `before-overnight`, branch `overnight`)
