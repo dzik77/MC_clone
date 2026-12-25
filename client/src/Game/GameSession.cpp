@@ -69,6 +69,7 @@ void Game::updateSession() {
 
 // Back to the title screen. An empty reason means that the player wanted it.
 void Game::leaveWorld(const std::string& reason) {
+    minimap.clear();
     if (!reason.empty()) std::cout << reason << std::endl;
     networking.disconnect();
     localServer.stop();

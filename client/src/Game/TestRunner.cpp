@@ -55,6 +55,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildWaterScenario();
     } else if (options.testScenario == "chat") {
         buildChatScenario();
+    } else if (options.testScenario == "map") {
+        buildMapScenario();
     } else if (options.testScenario == "swim") {
         buildSwimScenario();
     } else if (options.testScenario == "travel") {
@@ -509,6 +511,47 @@ void TestRunner::buildChatScenario() {
     addScreenshot("night");
     addWait(9.5);
     addScreenshot("gone");
+}
+
+// Compares the picture of the map with the land itself, before and after a flight, and after building something.
+void TestRunner::buildMapScenario() {
+    const auto check = [this](const std::string& when) {
+        addAction("compare the map " + when, [this, when] {
+            const glm::ivec3 middle = glm::floor(game.player.getPosition());
+            int wrong = 0;
+            for (int z = -104; z < 104; z += 3) for (int x = -104; x < 104; x += 5) {
+                const uint32_t expected = game.minimap.colorAt(game.world, middle.x + x, middle.z + z);
+                wrong += expected == 0 || game.minimap.readPixel(middle.x + x, middle.z + z) != expected;
+            }
+            metrics["map_wrong_" + when] = wrong;
+            if (wrong > 0) fail("The map is wrong in " + std::to_string(wrong) + " places " + when);
+        });
+    };
+    addWaitUntilLoaded();
+    addWait(3.0); // columns next to missing ones get their slopes in the second round
+    check("at_first");
+    addScreenshot("small");
+    addAction("large", [this] { game.settings.map = Minimap::LARGE; });
+    addWait(0.1);
+    addScreenshot("large");
+    addAction("build", [this] {
+        const glm::ivec3 place = glm::floor(playerStart) + glm::vec3(3.0f, 0.0f, 0.0f);
+        targetBlock = {place.x, game.world.getSkyHeight(place.x, place.z), place.z};
+        metrics["pixel_before"] = game.minimap.readPixel(place.x, place.z);
+        game.networking.sendPlaceBlockPacket(targetBlock, Block::GOLD_BLOCK);
+    });
+    addWaitFor("the block is on the map", 5.0, [this] { return game.minimap.readPixel(targetBlock.x, targetBlock.z) != static_cast<uint32_t>(metrics["pixel_before"]); });
+    addAction("fly", [this] {
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(playerStart + glm::vec3(150.0f, 60.0f, 90.0f));
+        game.player.setPosition(playerStart + glm::vec3(150.0f, 60.0f, 90.0f));
+    });
+    addWait(1.0);
+    addWaitUntilLoaded();
+    addWait(3.0);
+    check("after_a_flight");
+    addScreenshot("after");
+    addAction("off", [this] { game.settings.map = Minimap::OFF; });
 }
 
 // Pours out a bucket of water, stands in the stream, and takes the water back.

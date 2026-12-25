@@ -119,6 +119,7 @@ class TestRunner {
         void buildSwimScenario();
         void buildWaterScenario();
         void buildChatScenario();
+        void buildMapScenario();
         void buildTravelScenario();
         std::optional<glm::ivec3> findCave() const;
         void buildMonstersScenario();

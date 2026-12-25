@@ -228,6 +228,7 @@ void Menus::drawSettings() {
         hasChanged |= ImGui::SliderInt("Most FPS", &settings.fpsLimit, 0, 500, settings.fpsLimit == 0 ? "no limit" : "%d");
         hasChanged |= ImGui::Checkbox("Vertical sync", &settings.hasVsync);
         hasChanged |= ImGui::Combo("Creepy events", &settings.creepiness, "off\0rare\0normal\0");
+        ImGui::Combo("Map", &settings.map, "none\0small\0large\0");
         ImGui::SliderFloat("Size of menus", &settings.uiScale, 0.7f, 2.0f, "%.1f");
         hasChanged |= ImGui::IsItemDeactivatedAfterEdit(); // not while dragging, the slider would run away
         ImGui::PopItemWidth();
@@ -279,6 +280,8 @@ void Menus::drawHeart(ImDrawList* drawList, ImVec2 corner, float pixel, int halv
 
 void Menus::drawHud() {
     drawChatLines();
+    game.minimap.draw(ImGui::GetBackgroundDrawList(), static_cast<Minimap::Size>(game.settings.map), scale(), game.player.getPosition(),
+                      game.freeCameraMode ? game.freeCamera.getYaw() : game.player.getYaw(), game.entities.getPoses());
     ImDrawList* drawList = ImGui::GetBackgroundDrawList();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const PlayerState& state = game.playerState;

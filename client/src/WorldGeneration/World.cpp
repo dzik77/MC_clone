@@ -71,7 +71,7 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 
     const int flat = local.z * WorldConfig::CHUNK_SIZE + local.x;
     const int skyBefore = it->second->skyHeights->lowest[flat], skyAfter = SkyHeights::find(it->second->blocks, local.x, local.z);
-    if (skyAfter != skyBefore) {
+    if (skyAfter != skyBefore || position.y == skyAfter - 1) { // the map also wants to know about another block on top
         auto heights = std::make_shared<SkyHeights>(*it->second->skyHeights);
         heights->lowest[flat] = static_cast<uint16_t>(skyAfter);
         it->second->skyHeights = std::move(heights);
@@ -133,6 +133,11 @@ int World::getSkyHeight(int x, int z) const {
     if (it == columns.end()) return 0;
     const glm::ivec3 local = ChunkMath::localPosition(block);
     return it->second->skyHeights->lowest[local.z * WorldConfig::CHUNK_SIZE + local.x];
+}
+
+std::shared_ptr<const SkyHeights> World::getSkyHeights(glm::ivec2 column) const {
+    auto it = columns.find(column);
+    return it == columns.end() ? nullptr : it->second->skyHeights;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -30,6 +30,7 @@
 #include <Engine/SceneRenderer.hpp>
 #include <Engine/ScreenBuffer.hpp>
 #include <UI/ItemIcons.hpp>
+#include <UI/Minimap.hpp>
 #include <UI/Menus.hpp>
 #include <future>
 #include <array>
@@ -89,6 +90,7 @@ class Game{
 
         Settings settings;
         ItemIcons icons;
+        Minimap minimap;
         Menus menus{*this};
         bool showsHud = true;
 

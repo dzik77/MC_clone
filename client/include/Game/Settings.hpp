@@ -9,6 +9,7 @@ struct Settings {
     int fpsLimit = 0;               // 0 means none
     float uiScale = 1.0f;
     int creepiness = 1;             // what one meets in the quiet places. 0 nothing, 1 rarely, 2 now and then
+    int map = 1;                    // 0 none, 1 small, 2 large
     float brightness = 0.3f;        // of the darkest places, 0 to 1
 
     void load(const std::filesystem::path& file);

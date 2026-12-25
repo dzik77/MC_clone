@@ -60,6 +60,8 @@ class World : public IWorldAccessor {
         uint8_t getLightAt(glm::vec3 position);
         // The lowest height that rain and sun reach directly
         int getSkyHeight(int x, int z) const;
+        // Of a whole column, null if it is not loaded. Another object after every edit that can be seen from above.
+        std::shared_ptr<const SkyHeights> getSkyHeights(glm::ivec2 column) const;
 
         bool hasColumn(glm::ivec2 position) const { return columns.contains(position); }
         // True when every column in view has arrived, is meshed and is on the GPU.

@@ -144,6 +144,7 @@ Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 | `F2` | Wolna kamera (włącz/wyłącz) |
 | `P` | Włączanie/wyłączanie fizyki |
 | `T` | Czat, `/` otwiera go od razu z komendą (`/help`) |
+| `M` | Mapa: mała, duża, wyłączona |
 | `F1` | Ukrywa interfejs |
 | `Esc` | Pauza |
 

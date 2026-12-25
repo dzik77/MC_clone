@@ -29,7 +29,7 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 | 5 A new world | [5.1 to 5.6 Land, biomes, caves](5.1-5.6-new-world.md) · [5.4 to 5.8 Light, water, sky, weather](5.4-5.8-light-water-weather.md) |
 | 6 Distance | [6.1 and 6.2 Land up to the horizon](6.1-6.2-land-to-the-horizon.md) |
 | 7 The quiet places | [Offices, pools, street, strangers](7-the-quiet-places.md) |
-| 8 Extras | [8.1 Particles](8.1-particles.md) · [8.2 More creatures](8.2-more-creatures.md) · [8.3 Ruins and villages](8.3-ruins-and-villages.md) · [8.4 Flowing water](8.4-flowing-water.md) · [8.5 Chat](8.5-chat.md) |
+| 8 Extras | [8.1 Particles](8.1-particles.md) · [8.2 More creatures](8.2-more-creatures.md) · [8.3 Ruins and villages](8.3-ruins-and-villages.md) · [8.4 Flowing water](8.4-flowing-water.md) · [8.5 Chat](8.5-chat.md) · [8.6 A map](8.6-map.md) |
 
 All measurements: [benchmarks.md](benchmarks.md)
 

@@ -136,6 +136,7 @@ Game::Game(const LaunchOptions& options) : options(options) {
     itemRenderer.initialize(textureArray.texture);
     particles.initialize(textureArray.texture);
     icons.initialize(textureArray.texture);
+    minimap.initialize(textureArray.texture);
     
     
     player.initialize(&world);
@@ -174,6 +175,7 @@ Game::~Game(){
     itemRenderer.clean();
     particles.clean();
     icons.clean();
+    minimap.clean();
     world.clean();
     textureArray.clean();
 
@@ -299,6 +301,7 @@ void Game::tick() {
     // Clouds gather and leave within half a minute.
     if (playerState.shownRain >= 0.0f) playerState.shownRain += std::clamp(playerState.rain - playerState.shownRain, -0.0006f, 0.0006f);
     if (!isTimeFrozen) tickParticles();
+    if (settings.map != Minimap::OFF) minimap.update(world, player.getPosition(), playerState.dimension);
     if (!playerState.isAlive()) return player.standStill(); // the server ignores the dead
     const uint8_t input = readInput();
     // Without the ground below, the player would fall through the world while it loads.
@@ -353,7 +356,7 @@ void Game::handleKeys() {
     // Asked for in every frame, so that a key pressed in a menu does not count when the menu closes.
     const bool isEscape = wasPressed(GLFW_KEY_ESCAPE), isInventoryKey = wasPressed(GLFW_KEY_E), isDropKey = wasPressed(GLFW_KEY_Q);
     const bool isPhysicsKey = wasPressed(GLFW_KEY_P), isViewKey = wasPressed(GLFW_KEY_F5), isCameraKey = wasPressed(GLFW_KEY_F2);
-    const bool isChatKey = wasPressed(GLFW_KEY_T), isCommandKey = wasPressed(GLFW_KEY_SLASH);
+    const bool isChatKey = wasPressed(GLFW_KEY_T), isCommandKey = wasPressed(GLFW_KEY_SLASH), isMapKey = wasPressed(GLFW_KEY_M);
     int slotKey = -1;
     for (int i = 0; i < Inventory::HOTBAR; i++) if (wasPressed(GLFW_KEY_1 + i)) slotKey = i;
     if (wasPressed(GLFW_KEY_F1)) showsHud = !showsHud;
@@ -371,6 +374,10 @@ void Game::handleKeys() {
 
     if (slotKey >= 0) selectSlot(slotKey);
     if (isDropKey && playerState.heldItem() != Item::NONE) networking.sendDropItem(playerState.selectedSlot, 1);
+    if (isMapKey) {
+        settings.map = (settings.map + 1) % 3;
+        settings.save(options.dataDirectory / "settings.txt");
+    }
     if (isPhysicsKey) physics = !physics;
     if (isViewKey && !freeCameraMode) viewMode = static_cast<ViewMode>((static_cast<int>(viewMode) + 1) % 3);
     if (isCameraKey) {
