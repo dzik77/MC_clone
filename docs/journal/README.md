@@ -34,7 +34,8 @@ All measurements: [benchmarks.md](benchmarks.md)
 
 ## Parked
 
-Nothing so far.
+- **Joining over 2 Mbit/s.** The world is about 20 MB, and while it loads the connection breaks off (after 30 seconds, with longer time
+  limits after 85). At 4 Mbit/s it works. The next thing to try: send fewer columns at once when packets get lost.
 
 ## Good to know
 

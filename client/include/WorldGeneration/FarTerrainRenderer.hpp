@@ -35,6 +35,8 @@ class FarTerrainRenderer {
         void draw(const glm::mat4& viewProjection, glm::vec3 cameraPosition, bool isCullingEnabled);
 
         bool isComplete() const { return !isEnabled || (missing == 0 && hasSelected); }
+        std::string describe() const { return std::to_string(missing) + " missing, " + std::to_string(wanted.size()) + " wanted, " + std::to_string(requests.size()) + " asked for, " + std::to_string(tiles.size()) + " tiles, " + std::to_string(freeSlots.size()) + " free places"; }
+        int getRepeats() const { return repeats; } // tiles that were sent although they were there
         size_t getTileCount() const { return tiles.size(); }
         uint64_t getFacesDrawn() const { return facesDrawn; }
         size_t getGpuBufferBytes() const { return allocator.getCapacity() * sizeof(glm::uvec2); }
@@ -56,7 +58,11 @@ class FarTerrainRenderer {
         bool select(FarTerrain::Id id, glm::vec2 place);
         void createMesh(const FarTerrain::Tile& tile, std::vector<glm::uvec2>& faces, FaceRange& range) const;
         void upload(Tile& tile, const std::vector<glm::uvec2>& faces);
+        int repeats = 0;
         void removeOldTiles();
+        void removeFarTiles(glm::vec2 player);
+        static constexpr std::chrono::seconds PATIENCE{5};
+        Clock::time_point lastArrival{}; // of any tile
 
         ankerl::unordered_dense::map<FarTerrain::Id, std::unique_ptr<Tile>, FarTerrain::IdHash> tiles;
         ankerl::unordered_dense::map<FarTerrain::Id, Clock::time_point, FarTerrain::IdHash> requests;

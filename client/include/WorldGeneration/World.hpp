@@ -12,6 +12,7 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <vector>
 
 // The client's copy of the world around the player.
@@ -60,8 +61,11 @@ class World : public IWorldAccessor {
         bool hasColumn(glm::ivec2 position) const { return columns.contains(position); }
         // True when every column in view has arrived, is meshed and is on the GPU.
         bool isFullyLoaded(glm::vec3 playerPosition);
+        // What isFullyLoaded is waiting for, for the log of a test
+        std::string describeLoading(glm::vec3 playerPosition) const;
         size_t getGpuBufferBytes() const { return renderer.getGpuBufferBytes() + far.getGpuBufferBytes(); }
         uint64_t getFarFacesDrawn() const { return far.getFacesDrawn(); }
+        int getFarTileRepeats() const { return far.getRepeats(); }
         size_t getFarTileCount() const { return far.getTileCount(); }
         size_t getColumnCount() const { return columns.size(); }
         // Forgets everything, before entering another world.

@@ -72,6 +72,7 @@ class Server{
         void handleLogin(ENetPeer* peer, const uint8_t* data, size_t length);
         void rejectLogin(ENetPeer* peer, const std::string& reason);
         void handleMove(Player& player, const PlayerMovePacket& packet);
+        void followFlight(Player& player, glm::vec3 target) const;
         // Empty when the player may do this, otherwise the reason against it.
         std::string checkEdit(const Player& player, glm::ivec3 position, Block block) const;
         void editBlock(PlayerId authorId, glm::ivec3 position, Block block);

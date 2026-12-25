@@ -63,7 +63,9 @@ class Networking {
         void sendAttack(EntityId target);
         void sendUseItem();
         void sendDropItem(int slot, int count);
-        void stopConnecting() { isStopping = true; } // from another thread than connectToServer
+        // Around connectToServer, from another thread: allow it before that thread starts, and end it early.
+        void allowConnecting() { isStopping = false; }
+        void stopConnecting() { isStopping = true; }
         void sendRespawn();
         void sendCreepiness(Creepiness creepiness);
         void sendFarTileRequest(FarTerrain::Id id);

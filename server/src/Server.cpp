@@ -140,6 +140,7 @@ void Server::handleEvent(ENetEvent& event) {
     switch (event.type) {
         case ENET_EVENT_TYPE_CONNECT:
             event.peer->data = nullptr; // nobody until the login
+            enet_peer_timeout(event.peer, PEER_TIMEOUT_LIMIT, PEER_TIMEOUT_MIN, PEER_TIMEOUT_MAX);
             loginDeadlines[event.peer] = currentTick + options.loginSeconds * TARGET_TPS;
             break;
         case ENET_EVENT_TYPE_RECEIVE:

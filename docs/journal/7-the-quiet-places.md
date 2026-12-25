@@ -65,6 +65,24 @@ angle first, then a ray to feet, chest and head. They appear in plain sight, but
 - `tools/check.sh` now runs the three scenarios that measure smooth movement first and alone. With twenty games at once they
   failed because the computer was busy; alone they pass.
 
+Speed: 0.73 ms per frame on the RTX 5060 (0.70 before), 5.63 ms on the integrated GPU (5.85 before).
+
+## Findings of the review of phase 6
+
+An independent reader checked phase 6 and found these. All were checked again and fixed:
+
+- **From under water the surface looked like a dark ceiling.** The rule that closes water at flat angles also caught water
+  above the eyes.
+- **The world stopped loading after a fast flight.** The free camera flies through mountain tops and faster than the world is
+  made. The server's copy of the player stopped at the first rock and stayed there. In creative mode it now jumps after
+  the camera. New scenario: "a flight faster than the world is made".
+- **Far tiles were sent twice over slow lines**, 631 of 1483 at 4 Mbit/s. Now none: the client waits as long as other tiles arrive.
+- **Wrong colours on far land after a long journey were possible**, because the map of colours repeats every 4096 blocks. Tiles
+  further away than 2000 blocks are now thrown away. (Found by reading, never seen.)
+- A damaged tile with a huge position is refused, and the reason why a local world did not start can no longer get lost.
+
+Not solved: joining over a line of 2 Mbit/s still fails, see "Parked" in the [journal](README.md). 4 Mbit/s works (52 seconds).
+
 ## Good to know
 
 - Saves have a new format (version 5). Worlds from before are refused with a message.

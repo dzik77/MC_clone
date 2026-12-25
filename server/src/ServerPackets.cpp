@@ -156,6 +156,27 @@ void Server::rejectLogin(ENetPeer* peer, const std::string& reason) {
 // Moving
 // ---------------------------------------------------------------------------------------------
 
+// The free camera of the creative mode flies through mountains, and faster than the world is made. The copy
+// on the server would stop at the first rock and never catch up, and the player would get no more land.
+// So it jumps after the camera as soon as it is further behind than anybody could walk.
+void Server::followFlight(Player& player, glm::vec3 target) const {
+    constexpr float FURTHEST_WALK = 16.0f;
+    const World& world = worldOf(player);
+    glm::vec3 way = target - player.position;
+    if (player.mode != GameMode::CREATIVE || glm::length(way) <= FURTHEST_WALK) return;
+    if (glm::length(way) > MAX_MOVE) way *= MAX_MOVE / glm::length(way);
+    // To the target, or else half as far, and so on, until there is a place with air
+    for (; glm::length(way) > 1.0f; way *= 0.5f) {
+        const glm::vec3 place = player.position + way;
+        if (!world.isGenerated(ChunkMath::columnOf(place))) continue;
+        bool isFree = place.y > 0.0f;
+        for (float x : {-0.3f, 0.3f}) for (float z : {-0.3f, 0.3f}) for (float y : {0.0f, 0.9f, 1.8f}) isFree = isFree && !isSolid(world.getBlockAt(glm::floor(place + glm::vec3(x, y, z))));
+        if (!isFree) continue;
+        player.position = place;
+        return;
+    }
+}
+
 void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
 
     if (packet.sequenceID <= player.lastProcessedInputSequenceID) return; // arrived late
@@ -170,6 +191,7 @@ void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
     World& world = worldOf(player);
     // The server walks its own copy of the player towards the wanted position. Where the ground has not
     // been generated yet, the player waits.
+    if (isInsideWorld(packet.position)) followFlight(player, packet.position);
     const bool isPossible = isInsideWorld(packet.position) && glm::distance(packet.position, player.position) <= MAX_MOVE
                          && world.isGenerated(ChunkMath::columnOf(player.position)) && world.isGenerated(ChunkMath::columnOf(packet.position));
     if (isPossible) {

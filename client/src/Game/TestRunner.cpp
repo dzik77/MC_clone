@@ -227,13 +227,13 @@ void TestRunner::buildTravelScenario() {
     auto last = std::make_shared<Clock::time_point>();
     auto frames = std::make_shared<std::vector<double>>();
     steps.push_back({"fly", [this, longest, last, frames] {
-        constexpr float SPEED = 80.0f; // blocks per second
+        const float speed = static_cast<float>(options.testSpeed);
         const Clock::time_point now = Clock::now();
         if (!isFirstFrameOfStep) frames->push_back(std::chrono::duration<double, std::milli>(now - *last).count());
         *last = now;
         const float seconds = static_cast<float>(secondsInStep());
         game.freeCameraMode = true;
-        game.freeCamera.setPosition(glm::vec3(playerStart.x + seconds * SPEED, 330.0f, playerStart.z));
+        game.freeCamera.setPosition(glm::vec3(playerStart.x + seconds * speed, 330.0f, playerStart.z));
         game.freeCamera.setRotation(0.0f, -15.0f);
         if (seconds > 15.0f && pendingScreenshot.empty() && !metrics.count("flight")) {
             pendingScreenshot = "flight"; // while everything is moving
@@ -252,7 +252,6 @@ void TestRunner::buildTravelScenario() {
     addAction("count", [this] { if (game.world.getFarTileCount() > 2100) fail("Tiles of the land far away are never thrown away"); });
 }
 
-// Needs a start in the water. Sinks slowly, comes up again, stays on top and swims without corrections.
 // Walks through one of the quiet places and takes pictures. If the test begins in the normal world, it
 // first goes through a door in the forest next to the start. In the end it looks for the way home.
 void TestRunner::buildQuietScenario() {
@@ -416,6 +415,7 @@ void TestRunner::addWalk(const std::string& name, Fits fits) {
     }});
 }
 
+// Needs a start in the water. Sinks slowly, comes up again, stays on top and swims without corrections.
 void TestRunner::buildSwimScenario() {
     addWaitUntilLoaded();
     addAction("look", [this] {
@@ -944,7 +944,7 @@ void TestRunner::addWaitUntilLoaded() {
         isWaitingForWorld = !isLoaded;
         if (!isLoaded) {
             quietSince = Clock::time_point::max();
-            if (secondsInStep() > LOAD_TIMEOUT_SECONDS) fail("The world did not finish loading");
+            if (secondsInStep() > LOAD_TIMEOUT_SECONDS) fail("The world did not finish loading: " + game.world.describeLoading(game.player.getPosition()));
             return false;
         }
         if (quietSince == Clock::time_point::max()) quietSince = Clock::now();
@@ -1215,6 +1215,7 @@ int TestRunner::finish() {
     metrics["opengl_errors"] = openGLErrors;
     metrics["rss_mib"] = ProcessStats::residentMiB();
     metrics["rss_peak_mib"] = ProcessStats::peakResidentMiB();
+    metrics["far_tiles_sent_twice"] = game.world.getFarTileRepeats();
     metrics["far_tiles"] = static_cast<double>(game.world.getFarTileCount());
     metrics["visibility_search_ms_max"] = game.world.getLongestSearch();
     metrics["gpu_buffers_mib"] = game.world.getGpuBufferBytes() / 1048576.0;

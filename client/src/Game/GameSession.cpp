@@ -27,6 +27,7 @@ void Game::playWorld(const std::string& name, const std::string& seed, bool isCr
 void Game::startConnecting(const std::string& host, uint16_t port) {
     menus.open(Screen::CONNECTING);
     localProblem.clear();
+    networking.allowConnecting();
     login = std::async(std::launch::async, [this, host, port, name = options.playerName] { return networking.connectToServer(host, port, name); });
 }
 

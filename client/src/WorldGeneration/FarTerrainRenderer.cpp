@@ -86,20 +86,22 @@ std::vector<FarTerrain::Id> FarTerrainRenderer::update(glm::vec3 playerPosition)
             return a.level != b.level ? a.level > b.level : a.distanceTo(player) < b.distanceTo(player);
         });
         if (tiles.size() > MOST_TILES) removeOldTiles();
+        removeFarTiles(player);
+        // What nobody wants any more does not have to be waited for.
+        const ankerl::unordered_dense::set<FarTerrain::Id, FarTerrain::IdHash> stillWanted(wanted.begin(), wanted.end());
+        for (auto it = requests.begin(); it != requests.end();) it = stillWanted.contains(it->first) ? it + 1 : requests.erase(it);
     }
 
     const Clock::time_point now = Clock::now();
     std::vector<FarTerrain::Id> toAsk;
-    if (requests.size() >= MOST_REQUESTS || wanted.empty()) {
-        // The server ignores what is too far away by the time it reads it. Those are asked for again.
-        for (auto it = requests.begin(); it != requests.end();) it = now - it->second > std::chrono::seconds(3) ? requests.erase(it) : it + 1;
-        return toAsk;
+    // The server ignores what is too far away by the time it reads it. Those are asked for again. On a slow
+    // connection an answer can take long, but as long as others arrive, it is still on its way.
+    if (now - lastArrival > PATIENCE) {
+        for (auto it = requests.begin(); it != requests.end();) it = now - it->second > PATIENCE ? requests.erase(it) : it + 1;
     }
     for (const FarTerrain::Id& id : wanted) {
         if (requests.size() >= MOST_REQUESTS) break;
-        const auto it = requests.find(id);
-        if (it != requests.end() && now - it->second < std::chrono::seconds(3)) continue;
-        requests[id] = now;
+        if (!requests.try_emplace(id, now).second) continue; // on its way
         toAsk.push_back(id);
     }
     return toAsk;
@@ -149,12 +151,29 @@ void FarTerrainRenderer::removeOldTiles() {
     }
 }
 
+// The colours of the land (tint map) repeat every 4096 blocks. A tile that is kept from further away would
+// come back with the colours of another place.
+void FarTerrainRenderer::removeFarTiles(glm::vec2 player) {
+    constexpr float FURTHEST = 2000.0f;
+    static_assert(FURTHEST + FarTerrain::RADIUS < 4096.0f);
+    for (auto it = tiles.begin(); it != tiles.end();) {
+        if (it->first.distanceTo(player) < FURTHEST) {
+            ++it;
+            continue;
+        }
+        freeSlots.push_back(it->second->slot);
+        it = tiles.erase(it);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Meshes
 // ---------------------------------------------------------------------------------------------
 
 void FarTerrainRenderer::addTile(const FarTerrain::Tile& tile) {
     requests.erase(tile.id);
+    lastArrival = Clock::now();
+    if (tiles.contains(tile.id)) repeats++;
     if (tiles.contains(tile.id) || freeSlots.empty()) return;
     auto added = std::make_unique<Tile>();
     added->slot = freeSlots.back();

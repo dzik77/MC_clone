@@ -30,6 +30,8 @@ namespace FarTerrain {
         if (length < sizeof(header)) return nullptr;
         std::memcpy(static_cast<void*>(&header), data, sizeof(header));
         if (header.level >= LEVELS) return nullptr;
+        const int64_t furthest = 1'000'000'000 / sizeOf(header.level); // tiles; the blocks still fit into an int
+        if (std::abs(static_cast<int64_t>(header.x)) > furthest || std::abs(static_cast<int64_t>(header.z)) > furthest) return nullptr;
         tile->id = {header.level, {header.x, header.z}};
         tile->climate.resize(header.level == CLIMATE_LEVEL ? CELLS * CELLS : 0);
         if (length != sizeof(header) + tile->cells.size() * 3 + tile->climate.size() * 3) return nullptr;

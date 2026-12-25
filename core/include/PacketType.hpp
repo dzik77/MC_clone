@@ -14,6 +14,10 @@
 // because the two would misread each other.
 constexpr uint16_t PROTOCOL_VERSION = 7;
 
+// When ENet gives up on a connection. While the world loads over a slow line, single packets get lost again and
+// again and wait longer each time. The usual limits (32 attempts, 5 and 30 seconds) cut such players off.
+constexpr uint32_t PEER_TIMEOUT_LIMIT = 128, PEER_TIMEOUT_MIN = 10'000, PEER_TIMEOUT_MAX = 60'000; // times in milliseconds
+
 enum class PacketType : uint8_t {
     Chunk = 1,
     PlayerMove = 3,

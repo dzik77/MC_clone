@@ -42,7 +42,8 @@ void main() {
         // Long before that the water becomes dark and closed, exactly like the water of the land far away.
         float distance = length(WorldPosition.xz - cameraPosition.xz);
         float reach = distance + 60.0 * distance / max(cameraPosition.y - WorldPosition.y, 0.1);
-        float closed = isFar ? 1.0 : smoothstep(140.0, 440.0, reach);
+        // Not for water above the eyes: seen from below, nothing but the sky is behind it.
+        float closed = isFar ? 1.0 : cameraPosition.y < WorldPosition.y ? 0.0 : smoothstep(140.0, 440.0, reach);
         color = vec4(color.rgb * mix(1.0, color.a, closed), mix(color.a, 1.0, closed));
     }
     FragColor = vec4(addFog(color.rgb, WorldPosition), color.a);

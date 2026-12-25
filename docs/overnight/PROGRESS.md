@@ -64,12 +64,15 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 6.2 No gaps, reversed depth
 - [x] 6.3 Benchmark: 0.70 ms at radius 96, baseline 0.89 ms at radius 32
 - [x] 7.1 Dimensions, 7.2 offices, 7.3 ways in and out, 7.4 strangers, 7.5 pools, 7.6 street, 7.7 small things, 7.8 look
-- [ ] Benchmark of phase 7 (the first one was measured while the reviewer used the GPU), then tag `night-phase-7`
-- [ ] Findings of the review of phase 6
+- [x] Benchmark of phase 7: 0.73 ms
+- [x] Findings of the review of phase 6 fixed
+- [ ] Review of phase 7
+- [ ] 8.1 Particles
+- [ ] 8.2 More mobs, 8.3 ruins and villages, 8.4 flowing water, 8.5 chat, 8.6 minimap
 
 ## Parked
 
-Nothing yet.
+Joining over a line of 2 Mbit/s, see the journal.
 
 ## How to work on this
 

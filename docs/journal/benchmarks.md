@@ -42,3 +42,6 @@ Times are in milliseconds, lower is better.
 | 6.1 Land to the horizon | RTX 5060 | 0.70 | 0.74 | 0.68 | 0.88 | 0.29 | 1.2 | 358 | 150 | 0.00 / 0.50 | 146 | 5446 |
 | 6.1 Land to the horizon | integrated GPU | 5.85 | 5.95 | 5.52 | 8.62 | 1.66 | 1.2 | 226 | 150 | 0.00 / 0.45 | 145 | 5446 |
 | 6.1 Land to the horizon | server, 16 bots | | | | | | | | | 0.14 / 0.81 | 159 | 5435 |
+| 7 The quiet places | RTX 5060 | 0.73 | 0.76 | 0.71 | 0.91 | 0.30 | 1.2 | 419 | 150 | 0.00 / 1.42 | 146 | 5449 |
+| 7 The quiet places | integrated GPU | 5.63 | 5.75 | 5.30 | 7.92 | 1.67 | 1.2 | 226 | 150 | 0.00 / 0.58 | 146 | 5449 |
+| 7 The quiet places | server, 16 bots | | | | | | | | | 0.14 / 0.80 | 159 | 5438 |

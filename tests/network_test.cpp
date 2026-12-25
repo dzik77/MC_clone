@@ -354,12 +354,23 @@ void testRulesAndLogin() {
             // Impossible moves are refused and leave the player where they are.
             const float infinity = std::numeric_limits<float>::infinity(), nan = std::nanf("");
             uint32_t sequence = 2;
-            for (glm::vec3 target : {glm::vec3(nan, nan, nan), glm::vec3(infinity, 0, 0), glm::vec3(1e30f), start + glm::vec3(5000.0f, 0, 0), start - glm::vec3(0, 30.0f, 0)}) {
+            for (glm::vec3 target : {glm::vec3(nan, nan, nan), glm::vec3(infinity, 0, 0), glm::vec3(1e30f), start - glm::vec3(0, 12.0f, 0)}) {
                 ann.moveTo(target, sequence);
                 CHECK(waitFor({&ann, &bob}, [&] { return ann.lastAnswer.lastProcessedInputSequenceID == sequence; }));
                 CHECK(ann.lastAnswer.wasRejected && glm::distance(ann.lastAnswer.truePosition, start) < 2.0f);
                 sequence++;
             }
+
+            // The free camera can be far ahead. The server follows it, but not through half the world at once.
+            const glm::vec3 far = start + glm::vec3(5000.0f, 100.0f, 0.0f);
+            ann.moveTo(far, sequence);
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.lastAnswer.lastProcessedInputSequenceID == sequence; }));
+            CHECK(ann.lastAnswer.wasRejected && glm::distance(ann.lastAnswer.truePosition, start) > 50.0f && glm::distance(ann.lastAnswer.truePosition, start) < 302.0f);
+            sequence++;
+            ann.moveTo(start, sequence);
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.lastAnswer.lastProcessedInputSequenceID == sequence; }));
+            CHECK(!ann.lastAnswer.wasRejected && ann.lastAnswer.truePosition == start);
+            sequence++;
 
             // Placing: within reach yes, far away, on top of a player, or an invalid block no.
             const glm::ivec3 feet = glm::floor(start);

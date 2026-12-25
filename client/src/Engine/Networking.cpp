@@ -48,7 +48,6 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
 
     using Clock = std::chrono::steady_clock;
     disconnect();
-    isStopping = false;
     messages.clear();
     clientStateHistory.clear();
     currentSequenceID = 1;
@@ -66,6 +65,7 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
     address.port = port;
     serverPeer = enet_host_connect(client, &address, 2, 0);
     if (!serverPeer) return LoginResult::NO_ANSWER;
+    enet_peer_timeout(serverPeer, PEER_TIMEOUT_LIMIT, PEER_TIMEOUT_MIN, PEER_TIMEOUT_MAX);
 
     std::optional<LoginResult> result;
     const Clock::time_point deadline = Clock::now() + std::chrono::seconds(5);

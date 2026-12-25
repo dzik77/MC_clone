@@ -64,6 +64,8 @@ play "movement at different frame rates" movement movement
 play "other players" players players --bots 6
 play "a long flight" travel travel
 finish
+play "a flight faster than the world is made" travel travel-fast --client-args "--speed 200"
+finish
 
 # The others do not depend on each other or on time.
 start "unit tests" ctest ctest --test-dir build-release -j 8 --output-on-failure

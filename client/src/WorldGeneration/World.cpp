@@ -299,6 +299,17 @@ void World::beginFrame(glm::vec3 playerPosition, const glm::mat4& projection, co
     renderer.beginFrame(columns, viewOffsets, ChunkMath::columnOf(playerPosition), projection * view, cameraPosition);
 }
 
+std::string World::describeLoading(glm::vec3 playerPosition) const {
+    int missing = 0, unmeshed = 0;
+    for (const glm::ivec2& offset : viewOffsets) {
+        const auto it = columns.find(ChunkMath::columnOf(playerPosition) + offset);
+        if (it == columns.end()) missing++;
+        else if (!it->second->isComplete()) unmeshed++;
+    }
+    return std::to_string(missing) + " columns are missing, " + std::to_string(unmeshed) + " have no mesh, the far land is " + (far.isComplete() ? "complete" : "not complete: " + far.describe())
+         + ", the player is at " + std::to_string(playerPosition.x) + " " + std::to_string(playerPosition.y) + " " + std::to_string(playerPosition.z);
+}
+
 bool World::isFullyLoaded(glm::vec3 playerPosition) {
     if (columns.empty() || !workers.isIdle() || !far.isComplete()) return false;
     {
