@@ -46,6 +46,9 @@ class World : public IWorldAccessor {
         // True when every column in view has arrived, is meshed and is on the GPU.
         bool isFullyLoaded(glm::vec3 playerPosition);
         size_t getGpuBufferBytes() const { return renderer.getGpuBufferBytes(); }
+        size_t getColumnCount() const { return columns.size(); }
+        // Forgets everything, before entering another world.
+        void clear();
         uint64_t getFacesDrawn() const { return renderer.getFacesDrawn(); }
         void setCullingEnabled(bool isEnabled) { renderer.isCullingEnabled = isEnabled; }
 

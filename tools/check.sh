@@ -42,6 +42,10 @@ tools/play_test.py smoke --out test-output/smoke-nvidia > "$logs/nvidia.log" 2>&
 tools/play_test.py smoke --gpu integrated --bots 4 --out test-output/smoke-integrated > "$logs/integrated.log" 2>&1 & integrated=$!
 tools/play_test.py movement --out test-output/movement > "$logs/movement.log" 2>&1 & movement=$!
 tools/play_test.py players --bots 6 --out test-output/players > "$logs/players.log" 2>&1 & players=$!
+tools/play_test.py menus --out test-output/menus > "$logs/menus.log" 2>&1 & menus=$!
+tools/play_test.py survival --server-args "--mode survival" --out test-output/survival > "$logs/survival.log" 2>&1 & survival=$!
+tools/play_test.py animals --server-args "--mode survival --creatures 1" --out test-output/animals > "$logs/animals.log" 2>&1 & animals=$!
+tools/play_test.py monsters --server-args "--mode survival --creatures 1 --time 54000" --out test-output/monsters > "$logs/monsters.log" 2>&1 & monsters=$!
 if $with_asan; then
     (nice bash -c "$(declare -f build); build build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined" \
         && ctest --test-dir build-asan -j 8 --output-on-failure \
@@ -53,6 +57,10 @@ wait $nvidia; report "smoke on NVIDIA" $? "$logs/nvidia.log"
 wait $integrated; report "smoke on the integrated GPU with 4 bots" $? "$logs/integrated.log"
 wait $movement; report "movement at different frame rates" $? "$logs/movement.log"
 wait $players; report "other players" $? "$logs/players.log"
+wait $menus; report "menus" $? "$logs/menus.log"
+wait $survival; report "survival" $? "$logs/survival.log"
+wait $animals; report "animals" $? "$logs/animals.log"
+wait $monsters; report "monsters" $? "$logs/monsters.log"
 if $with_asan; then wait $asan; report "sanitizers" $? "$logs/asan.log"; fi
 [ -z "$compare" ] || tools/compare_images.py "$compare" test-output/smoke-nvidia
 exit $failures

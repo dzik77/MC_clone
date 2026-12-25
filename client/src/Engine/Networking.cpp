@@ -5,7 +5,9 @@
 #include <ChunkCompression.hpp>
 #include <Entities/RemoteEntities.hpp>
 #include <Engine/Clock.hpp>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 
@@ -27,7 +29,8 @@ Networking::~Networking() {
     if (client) enet_host_destroy(client);
 }
 
-void Networking::initialize(Player& player, World& world, RemoteEntities& entities) {
+void Networking::initialize(Player& player, World& world, RemoteEntities& entities, PlayerState& state) {
+    this->state = &state;
     this->entities = &entities;
     this->player = &player;
     this->world = &world;
@@ -49,6 +52,8 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
     clientStateHistory.clear();
     currentSequenceID = 1;
     lastAnsweredSequenceID = 0;
+    teleportCount = 0;
+    *state = {};
     entities->clear();
     problem = "The server at " + host + ":" + std::to_string(port) + " does not answer.";
 
@@ -138,6 +143,7 @@ void Networking::sendPlayerMovePacket(SavedClientState state) {
     packet.position = state.predictedPosition;
     packet.yaw = state.yaw;
     packet.pitch = state.pitch;
+    packet.teleportCount = teleportCount;
     send(packet, 1, 0);
 
     clientStateHistory.push_back(state);
@@ -156,6 +162,63 @@ void Networking::sendDestroyBlockPacket(glm::ivec3 position) {
     packet.position = position;
     send(packet, 0, ENET_PACKET_FLAG_RELIABLE);
 }
+
+void Networking::sendSelectSlot(int slot) {
+    SelectSlotPacket packet;
+    packet.slot = static_cast<uint8_t>(slot);
+    send(packet);
+}
+
+void Networking::sendMoveItems(int from, int to, int count) {
+    MoveItemsPacket packet;
+    packet.from = static_cast<uint8_t>(from);
+    packet.to = static_cast<uint8_t>(to);
+    packet.count = static_cast<uint8_t>(count);
+    state->inventory.move(from, to, count); // shown at once, the server's answer replaces it
+    send(packet);
+}
+
+void Networking::sendCraft(int recipe) {
+    CraftPacket packet;
+    packet.recipe = static_cast<uint16_t>(recipe);
+    send(packet);
+}
+
+void Networking::sendTakeCreative(int slot, Item item) {
+    TakeCreativePacket packet;
+    packet.slot = static_cast<uint8_t>(slot);
+    packet.item = item;
+    send(packet);
+}
+
+void Networking::sendSetGameMode(GameMode mode) {
+    SetGameModePacket packet;
+    packet.mode = mode;
+    send(packet);
+}
+
+void Networking::sendStartDigging(glm::ivec3 position) {
+    StartDiggingPacket packet;
+    packet.position = position;
+    send(packet);
+}
+
+void Networking::sendAttack(EntityId target) {
+    AttackPacket packet;
+    packet.target = target;
+    send(packet);
+}
+
+void Networking::sendUseItem() { send(UseItemPacket{}); }
+
+void Networking::sendDropItem(int slot, int count) {
+    DropItemPacket packet;
+    packet.slot = static_cast<uint8_t>(slot);
+    packet.count = static_cast<uint8_t>(count);
+    send(packet);
+}
+
+void Networking::sendRespawn() { send(RespawnPacket{}); }
 
 // ---------------------------------------------------------------------------------------------
 // Receiving
@@ -246,6 +309,32 @@ void Networking::handleMessage(Message& message) {
             if (read(message.bytes, packet)) world->unloadChunkColumn({packet.chunkColumnX, packet.chunkColumnZ});
             break;
         }
+        case PacketType::InventoryState: {
+            InventoryStatePacket packet;
+            if (!read(message.bytes, packet)) break;
+            state->inventory = packet.inventory;
+            if (!state->hasInventory) state->selectedSlot = std::min<int>(packet.selectedSlot, Inventory::HOTBAR - 1);
+            state->hasInventory = true;
+            break;
+        }
+        case PacketType::PlayerStatus: {
+            PlayerStatusPacket packet;
+            if (!read(message.bytes, packet)) break;
+            state->mode = packet.mode;
+            state->health = packet.health;
+            break;
+        }
+        case PacketType::Teleport: {
+            TeleportPacket packet;
+            if (read(message.bytes, packet)) handleTeleport(packet);
+            break;
+        }
+        case PacketType::WorldTime: {
+            WorldTimePacket packet;
+            // A small difference is only the way through the network. Correcting it would make the sun twitch.
+            if (read(message.bytes, packet) && std::abs(state->worldTime - packet.time) > 30.0) state->worldTime = packet.time;
+            break;
+        }
         case PacketType::EntitySpawn:
         case PacketType::EntityDespawn:
         case PacketType::EntityStates:
@@ -269,8 +358,7 @@ void Networking::handleEntities(const Message& message) {
             break;
         }
         case PacketType::EntityDespawn: {
-            const EntityId id = in.read<EntityId>();
-            if (in.isComplete()) entities->despawn(id);
+            if (const auto packet = readPacket<EntityDespawnPacket>(message.bytes.data(), message.bytes.size())) entities->despawn(packet->id);
             break;
         }
         case PacketType::EntityStates: {
@@ -288,6 +376,16 @@ void Networking::handleEntities(const Message& message) {
         default:
             break;
     }
+}
+
+void Networking::handleTeleport(const TeleportPacket& teleport) {
+    teleportCount = teleport.teleportCount;
+    player->setPosition(teleport.position);
+    player->setRotation(teleport.yaw, teleport.pitch);
+    player->restoreMotion(glm::vec3(0.0f), false);
+    // Whatever the server still says about older moves is about the old place.
+    clientStateHistory.clear();
+    lastAnsweredSequenceID = currentSequenceID - 1;
 }
 
 void Networking::handleServerState(const ServerAuthoritativeStatePacket& serverState) {

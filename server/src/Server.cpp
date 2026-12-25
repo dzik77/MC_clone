@@ -1,7 +1,11 @@
 #include <Server.hpp>
 #include <ByteStream.hpp>
 #include <ChunkCompression.hpp>
+#include <DayTime.hpp>
 #include <ProcessStats.hpp>
+#include <algorithm>
+#include <cmath>
+#include <utility>
 
 Server::Server(const ServerOptions& options) : options(options), save(options.worldFolder, options.seed) {
     if (enet_initialize() != 0) {
@@ -49,6 +53,10 @@ void Server::run() {
             else if (queued < PAUSE_QUEUED_COMMANDS) updateStreaming(id, player);
         }
         sendColumns();
+        save.worldTime++;
+        for (auto& [id, player] : players) updatePlayer(player);
+        if (options.hasCreatures || !creatures.getAll().empty()) updateCreatures();
+        for (auto& [id, player] : players) sendPlayerChanges(player);
         if (currentTick % TICKS_BETWEEN_ENTITY_STATES == 0) sendEntities();
         dropSilentConnections();
         if (currentTick % TICKS_BETWEEN_SAVES == 0) savePlayersAndWorld();
@@ -130,6 +138,12 @@ void Server::handleEvent(ENetEvent& event) {
     }
 }
 
+namespace {
+    PlayerRecord recordOf(const Player& player) {
+        return {player.position, player.yaw, player.pitch, player.health, player.mode, player.dimension, player.selectedSlot, 0, player.inventory};
+    }
+}
+
 void Server::addPlayer(ENetPeer* peer, const std::string& name) {
     loginDeadlines.erase(peer);
     const PlayerId id = nextEntityId++;
@@ -142,9 +156,15 @@ void Server::addPlayer(ENetPeer* peer, const std::string& name) {
         player.position = record->position;
         player.yaw = record->yaw;
         player.pitch = record->pitch;
+        player.health = record->health;
+        player.mode = record->mode;
+        player.inventory = record->inventory;
+        player.selectedSlot = std::min<uint8_t>(record->selectedSlot, Inventory::HOTBAR - 1);
     } else {
         player.position = world.getSpawn();
+        player.mode = options.defaultMode;
     }
+    player.highestFall = player.position.y;
 
     LoginAcceptedPacket packet;
     packet.playerId = id;
@@ -164,9 +184,97 @@ void Server::removePlayer(ENetPeer* peer) {
     if (it == players.end()) return;
     Player& player = it->second;
     for (const glm::ivec2& position : player.loadedChunkColumns) world.unsubscribe(position, id);
-    save.storePlayer(player.name, {player.position, player.yaw, player.pitch});
+    save.storePlayer(player.name, recordOf(player));
     std::cout << player.name << " left (" << players.size() - 1 << " online)" << std::endl;
     players.erase(it); // the next sendEntities tells the others
+}
+
+// Health: falling, lava, drowning, and slow healing.
+void Server::updatePlayer(Player& player) {
+    if (!player.isAlive()) return;
+    const Block atFeet = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, 0.1f, 0.0f)));
+    const Block atEyes = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f)));
+    if (player.mode == GameMode::CREATIVE || isLiquid(atFeet)) player.highestFall = player.position.y;
+    player.highestFall = std::max(player.highestFall, player.position.y);
+    if (player.onGround) {
+        const float damage = std::floor(player.highestFall - player.position.y - 3.0f);
+        player.highestFall = player.position.y;
+        if (damage > 0.0f) hurtPlayer(player, damage);
+    }
+    if (atFeet == Block::LAVA && currentTick % 30 == 0) hurtPlayer(player, 4.0f);
+    constexpr int BREATH = 15 * TARGET_TPS;
+    player.ticksUnderWater = atEyes == Block::WATER ? player.ticksUnderWater + 1 : 0;
+    if (player.ticksUnderWater > BREATH && player.ticksUnderWater % TARGET_TPS == 0) hurtPlayer(player, 2.0f);
+
+    if (player.health < Player::FULL_HEALTH && currentTick - player.lastHurtTick > 5 * TARGET_TPS && currentTick % (3 * TARGET_TPS) == 0) {
+        player.health = std::min(player.health + 1.0f, Player::FULL_HEALTH);
+        player.hasStatusChanged = true;
+    }
+}
+
+void Server::hurtPlayer(Player& player, float damage) {
+    if (player.mode == GameMode::CREATIVE || !player.isAlive()) return;
+    player.health = std::max(0.0f, player.health - damage);
+    player.lastHurtTick = currentTick;
+    player.hasStatusChanged = true;
+    if (!player.isAlive()) std::cout << player.name << " died" << std::endl;
+}
+
+// The client has to follow. Until it has, its moves still start from the old place and are ignored.
+void Server::teleport(Player& player, glm::vec3 position, float yaw, float pitch) {
+    player.position = position;
+    player.highestFall = position.y;
+    player.yaw = yaw;
+    player.pitch = pitch;
+    player.isDigging = false;
+    TeleportPacket packet;
+    packet.teleportCount = ++player.teleportCount;
+    packet.dimension = player.dimension;
+    packet.position = position;
+    packet.yaw = yaw;
+    packet.pitch = pitch;
+    send(player.peer, packet);
+}
+
+void Server::sendPlayerChanges(Player& player) {
+    if (std::exchange(player.hasInventoryChanged, false)) {
+        InventoryStatePacket packet;
+        packet.selectedSlot = player.selectedSlot;
+        packet.inventory = player.inventory;
+        send(player.peer, packet);
+    }
+    if (std::exchange(player.hasStatusChanged, false)) {
+        PlayerStatusPacket packet;
+        packet.mode = player.mode;
+        packet.health = static_cast<uint8_t>(std::ceil(player.health));
+        send(player.peer, packet);
+    }
+    if (currentTick % (5 * TARGET_TPS) == 0 || player.isNew) {
+        WorldTimePacket packet;
+        packet.time = static_cast<uint32_t>(getTime());
+        send(player.peer, packet);
+        player.isNew = false;
+    }
+}
+
+void Server::updateCreatures() {
+    std::vector<PlayerSight> sights;
+    for (const auto& [id, player] : players) sights.push_back({id, player.dimension, player.position, player.isAlive() && player.mode == GameMode::SURVIVAL});
+    const bool isNight = DayTime::isNight(getTime());
+    if (options.hasCreatures && currentTick % (2 * TARGET_TPS) == 0) creatures.spawnNear(sights, world, isNight, nextEntityId);
+
+    const CreatureEvents events = creatures.update(sights, world, isNight, nextEntityId);
+    for (const auto& hit : events.hits) hurtPlayer(players.at(hit.player), hit.damage);
+    for (const auto& touch : events.touches) {
+        Player& player = players.at(touch.player);
+        Creature* item = creatures.find(touch.item);
+        if (!item || item->isRemoved || !player.isAlive()) continue;
+        const int left = player.inventory.add(item->stack.item, item->stack.count);
+        if (left == item->stack.count) continue; // no room
+        player.hasInventoryChanged = true;
+        item->stack.count = static_cast<uint8_t>(left);
+        if (left == 0) creatures.remove(touch.item);
+    }
 }
 
 // A connection without a login would take the place of a player for ever.
@@ -182,7 +290,7 @@ void Server::dropSilentConnections() {
 }
 
 void Server::savePlayersAndWorld() {
-    for (const auto& [id, player] : players) save.storePlayer(player.name, {player.position, player.yaw, player.pitch});
+    for (const auto& [id, player] : players) save.storePlayer(player.name, recordOf(player));
     save.saveChanges();
 }
 
@@ -200,6 +308,16 @@ void Server::sendEntities() {
         const uint8_t flags = player.onGround ? EntityFlags::ON_GROUND : 0;
         entities[id] = {{id, player.position, EntityState::packAngle(player.yaw), EntityState::packAngle(player.pitch), flags},
                         EntityType::PLAYER, &player.name, player.dimension};
+        entities[id].state.heldItem = player.heldItem();
+        if (!player.isAlive()) entities.erase(id);
+        else if (player.lastHurtTick != 0 && currentTick - player.lastHurtTick < 20) entities[id].state.flags |= EntityFlags::HURT;
+    }
+    static const std::string NO_NAME;
+    for (const auto& [id, creature] : creatures.getAll()) {
+        uint8_t flags = creature.body.onGround ? EntityFlags::ON_GROUND : 0;
+        if (creature.hurtTicks > 160) flags |= EntityFlags::HURT;
+        entities[id] = {{id, creature.body.position, EntityState::packAngle(creature.yaw), EntityState::packAngle(creature.pitch), flags, 0, creature.stack.item},
+                        creature.type, &NO_NAME, creature.dimension};
     }
 
     // Must stay below the size of one network packet: ENet sends larger ones reliably, and then an old

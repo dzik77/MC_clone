@@ -5,11 +5,12 @@
 #include <WorldConfig.hpp>
 #include <Block.hpp>
 #include <EntityState.hpp>
+#include <Inventory.hpp>
 #include <glm/glm.hpp>
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 2;
+constexpr uint16_t PROTOCOL_VERSION = 3;
 
 enum class PacketType : uint8_t {
     Chunk = 1,
@@ -28,7 +29,23 @@ enum class PacketType : uint8_t {
     EntitySpawn = 13,
     EntityDespawn = 14,
     // EntityStates: DimensionId, uint32_t server tick, then as many EntityState as fit.
-    EntityStates = 15
+    EntityStates = 15,
+    // From the client. The server answers changes with InventoryState.
+    SelectSlot = 16,
+    MoveItems = 17,
+    Craft = 18,
+    TakeCreative = 19,
+    SetGameMode = 20,
+    StartDigging = 21, // DestroyBlock follows when the time is up
+    Attack = 22,
+    UseItem = 23, // eat what is in the hand
+    DropItem = 24,
+    Respawn = 25,
+    // From the server
+    InventoryState = 32,
+    PlayerStatus = 33,
+    Teleport = 34,
+    WorldTime = 35
 };
 
 // The structs below are sent byte for byte. Their members are arranged so that every number starts at
@@ -47,7 +64,8 @@ struct ChunkPacketHeader {
 };
 struct PlayerMovePacket {
     const PacketType type = PacketType::PlayerMove;
-    uint8_t unused[3] = {};
+    uint8_t teleportCount = 0; // of the last Teleport the client has followed
+    uint8_t unused[2] = {};
     uint32_t sequenceID;
     glm::vec3 position;
     float yaw, pitch;
@@ -95,6 +113,76 @@ struct UnloadChunkColumnPacket {
     int32_t chunkColumnX;
     int32_t chunkColumnZ;
 };
+struct SelectSlotPacket {
+    const PacketType type = PacketType::SelectSlot;
+    uint8_t slot;
+};
+struct MoveItemsPacket {
+    const PacketType type = PacketType::MoveItems;
+    uint8_t from, to, count;
+};
+struct CraftPacket {
+    const PacketType type = PacketType::Craft;
+    uint8_t unused = 0;
+    uint16_t recipe;
+};
+// Creative mode: puts a full stack into a slot. Item::NONE empties the slot.
+struct TakeCreativePacket {
+    const PacketType type = PacketType::TakeCreative;
+    uint8_t slot;
+    Item item;
+};
+struct SetGameModePacket {
+    const PacketType type = PacketType::SetGameMode;
+    GameMode mode;
+};
+struct StartDiggingPacket {
+    const PacketType type = PacketType::StartDigging;
+    uint8_t unused[3] = {};
+    glm::ivec3 position;
+};
+struct AttackPacket {
+    const PacketType type = PacketType::Attack;
+    uint8_t unused[3] = {};
+    EntityId target;
+};
+struct UseItemPacket { const PacketType type = PacketType::UseItem; };
+struct DropItemPacket {
+    const PacketType type = PacketType::DropItem;
+    uint8_t slot, count;
+};
+struct RespawnPacket { const PacketType type = PacketType::Respawn; };
+
+struct InventoryStatePacket {
+    const PacketType type = PacketType::InventoryState;
+    uint8_t selectedSlot;
+    uint8_t unused[2] = {};
+    Inventory inventory;
+};
+struct PlayerStatusPacket {
+    const PacketType type = PacketType::PlayerStatus;
+    GameMode mode;
+    uint8_t health; // 0 to 20, at 0 the player has to respawn
+    uint8_t unused = 0;
+};
+// The server puts the player somewhere else. Moves from before are ignored: they carry the old count.
+struct TeleportPacket {
+    const PacketType type = PacketType::Teleport;
+    uint8_t teleportCount;
+    DimensionId dimension;
+    uint8_t unused = 0;
+    glm::vec3 position;
+    float yaw, pitch;
+};
+struct WorldTimePacket {
+    const PacketType type = PacketType::WorldTime;
+    uint8_t unused[3] = {};
+    uint32_t time; // ticks since the first morning
+};
+static_assert(sizeof(SelectSlotPacket) == 2 && sizeof(MoveItemsPacket) == 4 && sizeof(CraftPacket) == 4 && sizeof(TakeCreativePacket) == 4
+              && sizeof(SetGameModePacket) == 2 && sizeof(StartDiggingPacket) == 16 && sizeof(AttackPacket) == 8 && sizeof(UseItemPacket) == 1
+              && sizeof(DropItemPacket) == 3 && sizeof(RespawnPacket) == 1 && sizeof(InventoryStatePacket) == 148
+              && sizeof(PlayerStatusPacket) == 4 && sizeof(TeleportPacket) == 24 && sizeof(WorldTimePacket) == 8, "A packet has a hidden gap");
 static_assert(sizeof(ChunkPacketHeader) == 12 && sizeof(PlayerMovePacket) == 28 && sizeof(ServerAuthoritativeStatePacket) == 20
               && sizeof(PlaceBlockPacket) == 16 && sizeof(DestroyBlockPacket) == 16 && sizeof(BlockUpdatePacket) == 16
               && sizeof(LoginAcceptedPacket) == 28 && sizeof(EntityDespawnPacket) == 8 && sizeof(UnloadChunkColumnPacket) == 12,

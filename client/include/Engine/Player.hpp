@@ -5,13 +5,18 @@
 #include <PhysicsEngine.hpp>
 #include <Engine/Camera.hpp>
 #include <Engine/Networking.hpp>
+#include <Entities/RemoteEntities.hpp>
+#include <Game/PlayerState.hpp>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
-// A block this player broke or placed, to be sent to the server.
-struct BlockUpdate{
-    glm::ivec3 position;
-    Block block;
+// Something this player did with their hands, to be sent to the server.
+struct HandAction {
+    enum class Kind { START_DIGGING, BREAK, PLACE, ATTACK, USE_ITEM } kind;
+    glm::ivec3 position{0};
+    Block block = Block::AIR;
+    EntityId target = 0;
 };
 
 // The player at this computer: movement, breaking and placing blocks, camera and body.
@@ -52,8 +57,15 @@ class Player : Entity {
         // A tick without moving. The camera must not go on gliding between two old positions.
         void standStill() { previousPosition = position; }
         // One tick of breaking and placing. Separate, because a replay after a correction repeats only the moves.
-        void useHands(uint8_t input);
-        std::vector<BlockUpdate> takeBlockUpdates() { return std::exchange(blockUpdates, {}); }
+        // The entities are those that can be hit.
+        void useHands(uint8_t input, PlayerState& state, const std::vector<EntityPose>& entities);
+        std::vector<HandAction> takeActions() { return std::exchange(actions, {}); }
+        void resetHands() { isDigging = false; }
+        // How far the block in front is broken, 0 to 1
+        float getDigProgress() const { return isDigging && digSeconds > 0.0f ? std::min(1.0f, digTicks / (60.0f * digSeconds)) : 0.0f; }
+        glm::ivec3 getDigPosition() const { return digPosition; }
+        // 1 right after an action, then falling to 0. Moves the hand.
+        float getSwing() const { return swing; }
 
         SavedClientState getState(uint8_t input, bool wasSimulated) const { return {0, input, wasSimulated, Yaw, Pitch, position, velocity, onGround}; }
 
@@ -69,8 +81,15 @@ class Player : Entity {
         static constexpr int TICKS_BETWEEN_ACTIONS = 12; // while the button is held
 
         IWorldAccessor* worldAccessor = nullptr;
-        std::vector<BlockUpdate> blockUpdates;
+        std::vector<HandAction> actions;
         int ticksUntilAction = 0;
+        bool isDigging = false;
+        glm::ivec3 digPosition{0};
+        Item digTool = Item::NONE;
+        int digTicks = 0;
+        float digSeconds = 0.0f, swing = 0.0f;
+        void breakBlock(glm::ivec3 position, PlayerState& state);
+        void placeBlock(const RaycastResult& aim, PlayerState& state);
 
         glm::vec3 previousPosition{0.0f};
         glm::vec3 Front{0.0f, 0.0f, -1.0f}, Right{1.0f, 0.0f, 0.0f}; // horizontal, for walking

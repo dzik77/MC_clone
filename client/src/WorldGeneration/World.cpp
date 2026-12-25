@@ -4,6 +4,14 @@ void World::initialize(unsigned int textureArray) {
     renderer.initialize(textureArray);
 }
 
+void World::clear() {
+    workers.removeWhere([](glm::ivec2) { return true; });
+    for (auto& [position, column] : columns) renderer.removeColumn(*column);
+    columns.clear();
+    std::lock_guard<std::mutex> lock(finishedMutex);
+    finished.clear();
+}
+
 void World::clean() {
     columns.clear();
     renderer.clean();

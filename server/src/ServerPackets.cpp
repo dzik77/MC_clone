@@ -49,6 +49,32 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
         case PacketType::PlayerMove:
             if (const auto packet = readPacket<PlayerMovePacket>(data, length)) handleMove(it->second, *packet);
             break;
+        case PacketType::SelectSlot:
+        case PacketType::MoveItems:
+        case PacketType::Craft:
+        case PacketType::TakeCreative:
+        case PacketType::SetGameMode:
+        case PacketType::UseItem:
+        case PacketType::DropItem:
+            handleInventoryPacket(it->first, it->second, data, length);
+            break;
+        case PacketType::StartDigging:
+            if (const auto packet = readPacket<StartDiggingPacket>(data, length)) {
+                it->second.digPosition = packet->position;
+                it->second.digStartTick = currentTick;
+                it->second.isDigging = true;
+            }
+            break;
+        case PacketType::Attack:
+            if (const auto packet = readPacket<AttackPacket>(data, length)) attack(it->second, packet->target);
+            break;
+        case PacketType::Respawn:
+            if (!it->second.isAlive()) {
+                it->second.health = Player::FULL_HEALTH;
+                it->second.hasStatusChanged = true;
+                teleport(it->second, world.getSpawn(), 0.0f, 0.0f);
+            }
+            break;
         case PacketType::PlaceBlock:
             if (const auto packet = readPacket<PlaceBlockPacket>(data, length)) {
                 if (packet->block != Block::AIR) editBlock(it->first, packet->position, packet->block);
@@ -110,6 +136,7 @@ void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
 
     if (packet.sequenceID <= player.lastProcessedInputSequenceID) return; // arrived late
     player.lastProcessedInputSequenceID = packet.sequenceID;
+    if (packet.teleportCount != player.teleportCount || !player.isAlive()) return;
 
     if (std::isfinite(packet.yaw) && std::isfinite(packet.pitch)) {
         player.yaw = std::remainder(packet.yaw, 360.0f);
@@ -127,6 +154,7 @@ void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
         setBoundingBoxForPlayer(entity);
         player.position += updateEntity(entity, 1.0f, world);
         player.onGround = checkOnGround(entity, world);
+        player.highestFall = std::max(player.highestFall, player.position.y); // several moves can arrive in one tick
     }
 
     ServerAuthoritativeStatePacket answer;
@@ -155,8 +183,20 @@ namespace {
     }
 }
 
+namespace {
+    bool isNearTable(glm::vec3 player, const World& world) {
+        constexpr int RADIUS = 5;
+        const glm::ivec3 middle = glm::floor(player);
+        for (int x = -RADIUS; x <= RADIUS; x++) for (int y = -RADIUS; y <= RADIUS; y++) for (int z = -RADIUS; z <= RADIUS; z++) {
+            if (world.getBlockAt(middle + glm::ivec3(x, y, z)) == Block::CRAFTING_TABLE) return true;
+        }
+        return false;
+    }
+}
+
 std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block block) const {
     if (!isEditable(position)) return "outside the world";
+    if (!player.isAlive()) return "dead";
     if (!isKnownBlock(block) || isLiquid(block)) return "not a block that can be placed";
     const glm::vec3 lowest(position), highest = lowest + 1.0f;
     if (options.checksReach) {
@@ -167,7 +207,19 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
     if (!world.isGenerated(column) || !player.loadedChunkColumns.contains(column)) return "not loaded";
 
     const Block current = world.getBlockAt(position);
-    if (block == Block::AIR) return isTargetable(current) && infoOf(current).hardness >= 0.0f ? "" : "nothing to break";
+    const bool isSurvival = player.mode == GameMode::SURVIVAL;
+    if (block == Block::AIR) {
+        if (!isTargetable(current)) return "nothing to break";
+        if (!isSurvival) return "";
+        const float seconds = secondsToBreak(current, player.heldItem());
+        if (seconds < 0.0f) return "unbreakable";
+        if (seconds == 0.0f) return "";
+        // The two messages can be delayed differently, so a little less time is accepted.
+        const float elapsed = (currentTick - player.digStartTick) / static_cast<float>(TARGET_TPS);
+        return player.isDigging && player.digPosition == position && elapsed >= seconds * 0.8f - 0.1f ? "" : "too fast";
+    }
+    if (isSurvival && blockOf(player.heldItem()) != block) return "not in the hand";
+    if (needsGround(block) && !isOpaque(world.getBlockAt(position - glm::ivec3(0, 1, 0)))) return "needs ground";
     if (!isReplaceable(current)) return "occupied";
     if (!isSolid(block)) return "";
     for (const auto& [id, other] : players) {
@@ -185,7 +237,7 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
 
 void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
 
-    const Player& author = players.at(authorId);
+    Player& author = players.at(authorId);
     BlockUpdatePacket packet;
     packet.position = position;
     if (!checkEdit(author, position, block).empty()) {
@@ -193,12 +245,124 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
         if (!isEditable(position) || !world.isGenerated(ChunkMath::columnOf(position))) return;
         packet.block = world.getBlockAt(position);
         send(author.peer, packet);
+        author.hasInventoryChanged = true;
         return;
     }
+    const bool isSurvival = author.mode == GameMode::SURVIVAL;
+    if (block == Block::AIR) {
+        author.isDigging = false;
+        return breakBlock(position, author.heldItem(), isSurvival);
+    }
+    changeBlock(position, block);
+    if (isSurvival) {
+        ItemStack& held = author.inventory.slots[author.selectedSlot];
+        if (--held.count == 0) held = {};
+        author.hasInventoryChanged = true;
+    }
+
+}
+
+void Server::changeBlock(glm::ivec3 position, Block block) {
     world.updateBlock(position, block);
+    BlockUpdatePacket packet;
+    packet.position = position;
     packet.block = block;
     // Everybody who can see the column, the author too. When two players edit the same block at the same
     // time, all of them then end up with what the server decided last.
     for (PlayerId id : world.getSubscribers(ChunkMath::columnOf(position))) send(players.at(id).peer, packet);
+}
 
+void Server::breakBlock(glm::ivec3 position, Item tool, bool dropsItems) {
+    const Block block = world.getBlockAt(position);
+    changeBlock(position, Block::AIR);
+    if (dropsItems) {
+        Item item = dropOf(block, tool);
+        const bool isLeaves = block >= Block::OAK_LEAVES && block <= Block::ACACIA_LEAVES;
+        if (isLeaves && nextEntityId % 12 == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
+        const glm::vec3 center = glm::vec3(position) + glm::vec3(0.5f, 0.3f, 0.5f);
+        const EntityId id = nextEntityId++;
+        if (item != Item::NONE) creatures.drop(id, 0, center, {0.0f, 2.5f, 0.0f}, {item, 1}, 20);
+    }
+    // What stood on the block falls as well.
+    const glm::ivec3 above = position + glm::ivec3(0, 1, 0);
+    if (ChunkMath::isInsideHeight(above.y) && needsGround(world.getBlockAt(above))) breakBlock(above, Item::NONE, dropsItems);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inventory and fighting
+// ---------------------------------------------------------------------------------------------
+
+void Server::handleInventoryPacket(PlayerId id, Player& player, const uint8_t* data, size_t length) {
+
+    // Whatever comes out of this, the client gets the true state at the end of the tick. Only the choice
+    // of a slot is not answered: the client knows already, and an echo could overtake the next choice.
+    if (static_cast<PacketType>(data[0]) != PacketType::SelectSlot) player.hasInventoryChanged = true;
+    if (!player.isAlive()) return;
+    switch (static_cast<PacketType>(data[0])) {
+        case PacketType::SelectSlot:
+            if (const auto packet = readPacket<SelectSlotPacket>(data, length); packet && packet->slot < Inventory::HOTBAR) {
+                player.selectedSlot = packet->slot;
+                player.isDigging = false;
+            }
+            break;
+        case PacketType::MoveItems:
+            if (const auto packet = readPacket<MoveItemsPacket>(data, length)) player.inventory.move(packet->from, packet->to, packet->count);
+            break;
+        case PacketType::Craft:
+            if (const auto packet = readPacket<CraftPacket>(data, length); packet && packet->recipe < getRecipes().size()) {
+                const Recipe& recipe = getRecipes()[packet->recipe];
+                if (!recipe.needsTable || isNearTable(player.position, world)) craft(player.inventory, recipe);
+            }
+            break;
+        case PacketType::TakeCreative:
+            if (const auto packet = readPacket<TakeCreativePacket>(data, length); packet && player.mode == GameMode::CREATIVE && packet->slot < Inventory::SLOTS) {
+                if (packet->item == Item::NONE) player.inventory.slots[packet->slot] = {};
+                else if (isKnownItem(packet->item)) player.inventory.slots[packet->slot] = {packet->item, infoOf(packet->item).maxCount};
+            }
+            break;
+        case PacketType::SetGameMode:
+            if (const auto packet = readPacket<SetGameModePacket>(data, length); packet && options.canChangeMode && packet->mode <= GameMode::CREATIVE) {
+                player.mode = packet->mode;
+                player.highestFall = player.position.y;
+                player.hasStatusChanged = true;
+            }
+            break;
+        case PacketType::UseItem: {
+            ItemStack& held = player.inventory.slots[player.selectedSlot];
+            const int food = infoOf(held.item).food;
+            if (food == 0 || player.health >= Player::FULL_HEALTH) break;
+            player.health = std::min(player.health + food, Player::FULL_HEALTH);
+            player.hasStatusChanged = true;
+            if (--held.count == 0) held = {};
+            break;
+        }
+        case PacketType::DropItem:
+            if (const auto packet = readPacket<DropItemPacket>(data, length); packet && packet->slot < Inventory::SLOTS) {
+                ItemStack& slot = player.inventory.slots[packet->slot];
+                const uint8_t count = std::min(packet->count, slot.count);
+                if (count == 0) break;
+                const float yaw = glm::radians(player.yaw);
+                const glm::vec3 forward(std::cos(yaw), 0.25f, std::sin(yaw));
+                const EntityId item = nextEntityId++;
+                if (creatures.drop(item, player.dimension, player.position + glm::vec3(0.0f, 1.4f, 0.0f), forward * 5.0f, {slot.item, count}, 90) == 0) break;
+                slot.count = static_cast<uint8_t>(slot.count - count);
+                if (slot.isEmpty()) slot = {};
+            }
+            break;
+        default:
+            break;
+    }
+
+}
+
+void Server::attack(Player& player, EntityId target) {
+    constexpr uint32_t TICKS_BETWEEN_ATTACKS = 15;
+    const Creature* creature = creatures.find(target);
+    if (!creature || !player.isAlive() || creature->dimension != player.dimension || currentTick - player.lastAttackTick < TICKS_BETWEEN_ATTACKS) return;
+    const glm::vec3 eyes = player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f);
+    const glm::vec3 nearest = glm::clamp(eyes, creature->body.boundingBox.min, creature->body.boundingBox.max);
+    if (glm::distance(eyes, nearest) > PLAYER_REACH) return;
+    player.lastAttackTick = currentTick;
+    const float damage = player.mode == GameMode::CREATIVE ? 1000.0f : infoOf(player.heldItem()).damage;
+    creatures.hurt(target, damage, player.position, nextEntityId);
 }

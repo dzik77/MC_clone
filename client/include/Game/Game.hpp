@@ -21,7 +21,14 @@
 #include <Engine/TextureManager.hpp>
 #include <PhysicsEngine.hpp>
 #include <Game/LaunchOptions.hpp>
+#include <Game/LocalServer.hpp>
+#include <Game/PlayerState.hpp>
+#include <Game/Settings.hpp>
 #include <Game/TestRunner.hpp>
+#include <Entities/ItemRenderer.hpp>
+#include <UI/ItemIcons.hpp>
+#include <UI/Menus.hpp>
+#include <future>
 #include <array>
 #include <memory>
 
@@ -44,6 +51,7 @@ class Game{
     private:
 
         friend class TestRunner;
+        friend class Menus;
         LaunchOptions options;
         std::unique_ptr<TestRunner> testRunner; // only in test mode
 
@@ -65,7 +73,37 @@ class Game{
         bool showsEntities = true; // tests hide them to compare pictures
         EntityPose getOwnPose(float seconds);
 
+        ItemRenderer itemRenderer;
+        PlayerState playerState; // before networking, which writes into it
+
         Networking networking;
+        LocalServer localServer; // only when playing alone
+
+        Settings settings;
+        ItemIcons icons;
+        Menus menus{*this};
+        bool showsHud = true;
+
+        // Between the title screen and the game. Logging in happens on another thread, so that the
+        // window goes on living. See GameSession.cpp.
+        bool isInWorld = false;
+        std::future<Networking::LoginResult> login;
+        void connectAndWait();
+        void playWorld(const std::string& name, const std::string& seed, bool isCreative);
+        void startConnecting(const std::string& host, uint16_t port);
+        void updateSession();
+        void leaveWorld(const std::string& reason);
+        void applySettings();
+        void updateCursor(); // free in menus, captured in the game
+        void selectSlot(int slot);
+        bool isNearCraftingTable() const;
+
+        // GameView.cpp
+        void updateProjection();
+        float getBrightness() const;
+        void drawWorld(float seconds);
+        void drawHeldItem(float brightness);
+        void drawOutline();
 
         // Main Player
         Player player;
@@ -86,7 +124,7 @@ class Game{
         bool physics = true;
 
         // ui inputs
-        bool focus = true;
+        bool focus = false; // the mouse turns the view
 
         FixedTimestep timestep;
         void tick();
@@ -98,5 +136,8 @@ class Game{
         static void error_callback(int error, const char* description);
         static void framebuffer_size_callback(GLFWwindow* window, int width, int height);
         static void mouse_callback(GLFWwindow* Window, double xpos, double ypos);
+        static void scroll_callback(GLFWwindow* window, double xoffset, double yoffset);
+        double lastMouseX = 0.0, lastMouseY = 0.0;
+        bool hasMousePosition = false;
         
 };  

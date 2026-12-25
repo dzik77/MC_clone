@@ -4,15 +4,15 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 
 ## Where to start
 
-- **Play**: `./play.sh`, with your own name: `./play.sh --name Ola`
+- **Play**: `./play.sh`, then Singleplayer. Your name can be typed into the title screen.
 - **Understand the code**: open [the guide](../guide/index.html) in a browser
 - **What each step did**: the list below, one page per step
-- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-3`
+- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-4`
 
 ## Before you play
 
 - A `server_app` that you started on 24 December at 23:09 was still running on port 1234. I left it alone. It speaks the old
-  network format, so stop it before you start a server by hand. `play.sh` notices it and takes another port.
+  network format, so stop it before you start a server by hand. Singleplayer takes a free port by itself.
 - Client and server have to come from the same build.
 - The old texture files directly in `client/textures/` are not used any more. They look like Minecraft's, and this repository
   is public: you may want to delete them (they also stay in the git history).
@@ -25,7 +25,7 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 | 1 Clean-up | [1.1 Clutter](1.1-remove-clutter.md) · [1.2 Big files split](1.2-split-the-big-files.md) · [1.3 Guide](1.3-guide.md) · [1.4 and 1.5 Comments and README](1.4-1.5-comments-and-readme.md) |
 | 2 Speed and memory | [2.1 Compact storage](2.1-compact-storage.md) · [2.2 Worker pool](2.2-worker-pool.md) · [2.3 Eight bytes per face](2.3-eight-bytes-per-face.md) · [2.4 Culling](2.4-culling.md) · [2.5 Fixed tick](2.5-fixed-tick.md) · [2.7 Summary](2.7-phase-2-summary.md) |
 | 3 Multiplayer | [3.2 and 3.3 Checked packets, login](3.2-3.3-checked-packets-and-login.md) · [3.4 to 3.6 Other players](3.4-3.6-other-players.md) · [3.7 and 3.8 Saving, load test](3.7-3.8-saving-and-load-test.md) |
-| 4 The game | [4.1 and 4.2 Blocks and textures](4.1-4.2-block-table-and-textures.md) |
+| 4 The game | [4.1 and 4.2 Blocks and textures](4.1-4.2-block-table-and-textures.md) · [4.3 to 4.7 Menus, inventory, creatures](4.3-4.7-menus-inventory-mobs.md) |
 
 All measurements: [benchmarks.md](benchmarks.md)
 

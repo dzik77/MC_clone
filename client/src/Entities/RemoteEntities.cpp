@@ -75,6 +75,8 @@ void RemoteEntities::update(double now, float frameSeconds) {
         pose.id = id;
         pose.type = entity.type;
         pose.name = entity.name;
+        pose.heldItem = to.state.heldItem;
+        pose.isHurt = to.state.flags & EntityFlags::HURT;
         pose.position = from.state.position + step * progress;
         pose.headYaw = from.state.yaw() + angleBetween(from.state.yaw(), to.state.yaw()) * progress;
         pose.headPitch = glm::mix(from.state.pitch(), to.state.pitch(), progress);

@@ -11,24 +11,26 @@ namespace {
     constexpr float SKIN_SIZE = 64.0f;
     constexpr float PIXELS_PER_BLOCK = 16.0f;
     constexpr float MODEL_SCALE = 1.8f / 2.0f; // 32 pixels high, but a player is 1.8 blocks tall
-    constexpr const char* SKIN_PATH = "textures/skin_player.png";
 
     // The joints in pixels above the feet
     constexpr glm::vec3 NECK(0, 24, 0), SHOULDER(6, 22, 0), HIP(2, 12, 0);
     constexpr glm::vec3 MIRROR(-1, 1, 1);
+    constexpr glm::vec3 ANIMAL_NECK(0, 16, 7), FRONT_LEG(3, 9, 6), BACK_LEG(3, 9, -6);
 }
 
 void EntityRenderer::initialize() {
 
     shader.initialize("Shaders/vertexPlayer.glsl", "Shaders/fragmentPlayer.glsl");
 
-    // Boxes in pixels, measured from their joint. The model looks towards +z.
-    addBox(HEAD,      {8, 8, 8},  {-4, 0, -4},   {0, 0});
-    addBox(TORSO,     {8, 12, 4}, {-4, 12, -2},  {16, 16});
-    addBox(RIGHT_ARM, {4, 12, 4}, {-2, -10, -2}, {40, 16});
-    addBox(LEFT_ARM,  {4, 12, 4}, {-2, -10, -2}, {32, 48});
-    addBox(RIGHT_LEG, {4, 12, 4}, {-2, -12, -2}, {0, 16});
-    addBox(LEFT_LEG,  {4, 12, 4}, {-2, -12, -2}, {16, 48});
+    addHumanoidBoxes();
+    humanoid.indexCount = static_cast<GLsizei>(indices.size());
+    addGrazerBoxes();
+    grazer.firstIndex = humanoid.indexCount;
+    grazer.indexCount = static_cast<GLsizei>(indices.size()) - grazer.firstIndex;
+    ghoul = humanoid;
+    humanoid.skin = loadSkin("textures/skin_player.png");
+    ghoul.skin = loadSkin("textures/skin_ghoul.png");
+    grazer.skin = loadSkin("textures/skin_grazer.png");
 
     glCreateVertexArrays(1, &vertexArray);
     glCreateBuffers(1, &vertexBuffer);
@@ -45,26 +47,46 @@ void EntityRenderer::initialize() {
     glVertexArrayAttribFormat(vertexArray, 1, 2, GL_FLOAT, GL_FALSE, offsetof(Vertex, texCoords));
     glVertexArrayAttribIFormat(vertexArray, 2, 1, GL_INT, offsetof(Vertex, packed));
 
+}
+
+GLuint EntityRenderer::loadSkin(const char* path) {
     // The texture coordinates count from the top, so this image is not flipped like the block textures.
     stbi_set_flip_vertically_on_load(false);
     int width, height, channels;
-    unsigned char* pixels = stbi_load(SKIN_PATH, &width, &height, &channels, STBI_rgb_alpha);
+    unsigned char* pixels = stbi_load(path, &width, &height, &channels, STBI_rgb_alpha);
     stbi_set_flip_vertically_on_load(true);
-    if (!pixels) throw std::runtime_error(std::string("Failed to load texture: ") + SKIN_PATH);
+    if (!pixels) throw std::runtime_error(std::string("Failed to load texture: ") + path);
+    GLuint skin;
     glCreateTextures(GL_TEXTURE_2D, 1, &skin);
     glTextureStorage2D(skin, 1, GL_RGBA8, width, height);
     glTextureSubImage2D(skin, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     glTextureParameteri(skin, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTextureParameteri(skin, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     stbi_image_free(pixels);
+    return skin;
+}
 
+// Boxes in pixels, measured from their joint: size, corner, place in the skin. Models look towards +z.
+void EntityRenderer::addHumanoidBoxes() {
+    addBox(HEAD,      {8, 8, 8},  {-4, 0, -4},   {0, 0});
+    addBox(TORSO,     {8, 12, 4}, {-4, 12, -2},  {16, 16});
+    addBox(RIGHT_ARM, {4, 12, 4}, {-2, -10, -2}, {40, 16});
+    addBox(LEFT_ARM,  {4, 12, 4}, {-2, -10, -2}, {32, 48});
+    addBox(RIGHT_LEG, {4, 12, 4}, {-2, -12, -2}, {0, 16});
+    addBox(LEFT_LEG,  {4, 12, 4}, {-2, -12, -2}, {16, 48});
+}
+
+void EntityRenderer::addGrazerBoxes() {
+    addBox(HEAD,  {6, 6, 7},    {-3, -3, 0},  {0, 0});
+    addBox(TORSO, {10, 10, 16}, {-5, 8, -8},  {0, 14});
+    for (Part leg : {RIGHT_ARM, LEFT_ARM, RIGHT_LEG, LEFT_LEG}) addBox(leg, {3, 9, 3}, {-1.5f, -9, -1.5f}, {28, 0});
 }
 
 void EntityRenderer::clean() {
     glDeleteVertexArrays(1, &vertexArray);
     glDeleteBuffers(1, &vertexBuffer);
     glDeleteBuffers(1, &indexBuffer);
-    glDeleteTextures(1, &skin);
+    for (const Model& model : {humanoid, ghoul, grazer}) glDeleteTextures(1, &model.skin);
 }
 
 void EntityRenderer::addBox(Part part, glm::vec3 size, glm::vec3 origin, glm::vec2 uvOffset) {
@@ -125,30 +147,62 @@ std::array<glm::mat4, EntityRenderer::PART_COUNT> EntityRenderer::poseParts(cons
     const float idle = std::sin(pose.walkPhase * 0.3f) * 0.02f;
 
     std::array<glm::mat4, PART_COUNT> parts;
+    if (pose.type == EntityType::GRAZER) {
+        // Opposite legs move together.
+        parts[HEAD] = joint(ANIMAL_NECK) * glm::rotate(glm::mat4(1.0f), glm::radians(pose.bodyYaw - pose.headYaw), glm::vec3(0, 1, 0)) * swing(-glm::radians(pose.headPitch));
+        parts[TORSO] = glm::mat4(1.0f);
+        parts[RIGHT_ARM] = joint(FRONT_LEG * MIRROR) * swing(angle);
+        parts[LEFT_ARM] = joint(FRONT_LEG) * swing(-angle);
+        parts[RIGHT_LEG] = joint(BACK_LEG * MIRROR) * swing(-angle);
+        parts[LEFT_LEG] = joint(BACK_LEG) * swing(angle);
+        return parts;
+    }
     parts[HEAD] = joint(NECK) * glm::rotate(glm::mat4(1.0f), glm::radians(pose.bodyYaw - pose.headYaw), glm::vec3(0, 1, 0)) * swing(-glm::radians(pose.headPitch));
     parts[TORSO] = glm::mat4(1.0f);
     parts[RIGHT_ARM] = joint(SHOULDER * MIRROR) * swing(angle + idle);
     parts[LEFT_ARM] = joint(SHOULDER) * swing(-angle - idle);
+    if (pose.type == EntityType::GHOUL) { // reaches forward
+        parts[RIGHT_ARM] = joint(SHOULDER * MIRROR) * swing(-1.4f + idle * 3.0f + angle * 0.15f);
+        parts[LEFT_ARM] = joint(SHOULDER) * swing(-1.3f - idle * 3.0f - angle * 0.15f);
+    } else if (pose.heldItem != Item::NONE) {
+        parts[RIGHT_ARM] = joint(SHOULDER * MIRROR) * swing(angle * 0.6f + idle - 0.3f);
+    }
     parts[RIGHT_LEG] = joint(HIP * MIRROR) * swing(-angle);
     parts[LEFT_LEG] = joint(HIP) * swing(angle);
     return parts;
 }
 
-void EntityRenderer::draw(const std::vector<EntityPose>& poses, const glm::mat4& projection, const glm::mat4& view) const {
+glm::mat4 EntityRenderer::getBodyTransform(const EntityPose& pose) {
+    // A yaw of 0 looks towards +x, the model towards +z.
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position);
+    model = glm::rotate(model, glm::radians(90.0f - pose.bodyYaw), glm::vec3(0, 1, 0));
+    return pose.type == EntityType::GRAZER ? model : glm::scale(model, glm::vec3(MODEL_SCALE));
+}
+
+glm::mat4 EntityRenderer::getHandTransform(const EntityPose& pose, bool isFlat) {
+    glm::mat4 hand = getBodyTransform(pose) * poseParts(pose)[RIGHT_ARM];
+    hand = glm::translate(hand, glm::vec3(0.0f, -9.0f, 1.0f) / PIXELS_PER_BLOCK);
+    if (!isFlat) return glm::translate(glm::scale(hand, glm::vec3(0.36f)), glm::vec3(-0.5f, -0.6f, 0.0f));
+    // The lower left corner of the picture is the handle. It lies in the hand, the rest points forward.
+    hand = glm::rotate(hand, glm::radians(-90.0f), glm::vec3(0, 1, 0));
+    return glm::translate(glm::scale(hand, glm::vec3(0.8f)), glm::vec3(-0.15f, -0.2f, -0.5f));
+}
+
+void EntityRenderer::draw(const std::vector<EntityPose>& poses, const glm::mat4& projection, const glm::mat4& view, float brightness) const {
     if (poses.empty()) return;
     shader.use();
     shader.setMat4("projection", projection);
     shader.setMat4("view", view);
     shader.setInt("skin", 0);
-    glBindTextureUnit(0, skin);
     glBindVertexArray(vertexArray);
     for (const EntityPose& pose : poses) {
-        // A yaw of 0 looks towards +x, the model towards +z.
-        glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position);
-        model = glm::rotate(model, glm::radians(90.0f - pose.bodyYaw), glm::vec3(0, 1, 0));
-        shader.setMat4("model", glm::scale(model, glm::vec3(MODEL_SCALE)));
+        if (pose.type == EntityType::ITEM) continue; // see ItemRenderer
+        const Model& model = pose.type == EntityType::GRAZER ? grazer : pose.type == EntityType::GHOUL ? ghoul : humanoid;
+        glBindTextureUnit(0, model.skin);
+        shader.setMat4("model", getBodyTransform(pose));
+        shader.setVec3("tint", (pose.isHurt ? glm::vec3(1.0f, 0.45f, 0.45f) : glm::vec3(1.0f)) * brightness);
         const auto parts = poseParts(pose);
         glUniformMatrix4fv(glGetUniformLocation(shader.getID(), "partTransforms"), PART_COUNT, GL_FALSE, glm::value_ptr(parts[0]));
-        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_SHORT, nullptr);
+        glDrawElements(GL_TRIANGLES, model.indexCount, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(model.firstIndex * sizeof(uint16_t)));
     }
 }

@@ -42,24 +42,115 @@ void Player::move(uint8_t input) {
 
 }
 
-void Player::useHands(uint8_t input) {
+namespace {
+    // Distance along the ray to the box, or a negative number if it misses.
+    float distanceToBox(glm::vec3 origin, glm::vec3 direction, glm::vec3 low, glm::vec3 high) {
+        float enter = 0.0f, leave = 1e9f;
+        for (int axis = 0; axis < 3; axis++) {
+            if (std::abs(direction[axis]) < 1e-6f) {
+                if (origin[axis] < low[axis] || origin[axis] > high[axis]) return -1.0f;
+                continue;
+            }
+            const float a = (low[axis] - origin[axis]) / direction[axis], b = (high[axis] - origin[axis]) / direction[axis];
+            enter = std::max(enter, std::min(a, b));
+            leave = std::min(leave, std::max(a, b));
+        }
+        return enter <= leave ? enter : -1.0f;
+    }
+}
 
+void Player::useHands(uint8_t input, PlayerState& state, const std::vector<EntityPose>& entities) {
+
+    swing = std::max(0.0f, swing - 1.0f / 15.0f);
+    if (!(input & PlayerInput::BREAK)) isDigging = false;
     if (!(input & (PlayerInput::BREAK | PlayerInput::PLACE))) {
         ticksUntilAction = 0; // a new click always counts at once
         return;
     }
     if (ticksUntilAction-- > 0) return;
-    ticksUntilAction = TICKS_BETWEEN_ACTIONS - 1;
+    ticksUntilAction = 0;
 
-    const RaycastResult aim = raycast(getEyePosition(), camera.getFront(), PLAYER_REACH, *worldAccessor, RayStop::TARGETABLE);
-    if (!aim.hit) return;
+    const glm::vec3 eyes = getEyePosition(), front = camera.getFront();
+    const RaycastResult aim = raycast(eyes, front, PLAYER_REACH, *worldAccessor, RayStop::TARGETABLE);
+
     if (input & PlayerInput::BREAK) {
-        blockUpdates.push_back({glm::ivec3(aim.hitVoxel), Block::AIR});
-    } else {
-        const AABB placed{aim.placementVoxel, aim.placementVoxel + glm::vec3(1.0f)};
-        if (placed.intersects(boundingBox)) return;
-        blockUpdates.push_back({glm::ivec3(aim.placementVoxel), Block::STONE});
+        // An animal in front of the block is hit first.
+        float nearest = aim.hit ? std::max(0.0f, distanceToBox(eyes, front, aim.hitVoxel, aim.hitVoxel + glm::vec3(1.0f))) : PLAYER_REACH;
+        EntityId target = 0;
+        for (const EntityPose& entity : entities) {
+            if (entity.type != EntityType::GRAZER && entity.type != EntityType::GHOUL) continue;
+            const glm::vec2 size = sizeOf(entity.type);
+            const glm::vec3 half(size.x / 2, 0.0f, size.x / 2);
+            const float distance = distanceToBox(eyes, front, entity.position - half, entity.position + half + glm::vec3(0.0f, size.y, 0.0f));
+            if (distance < 0.0f || distance > nearest) continue;
+            nearest = distance;
+            target = entity.id;
+        }
+        if (target != 0) {
+            isDigging = false;
+            swing = 1.0f;
+            ticksUntilAction = 17; // the server allows an attack every 15 ticks
+            actions.push_back({HandAction::Kind::ATTACK, {}, Block::AIR, target});
+            return;
+        }
+        if (!aim.hit) {
+            isDigging = false;
+            return;
+        }
+        const glm::ivec3 position(aim.hitVoxel);
+        if (state.mode == GameMode::CREATIVE) {
+            breakBlock(position, state);
+            ticksUntilAction = TICKS_BETWEEN_ACTIONS - 1;
+            return;
+        }
+        // Survival: dig for as long as the block and the tool say.
+        if (!isDigging || position != digPosition || state.heldItem() != digTool) {
+            isDigging = true;
+            digPosition = position;
+            digTool = state.heldItem();
+            digTicks = 0;
+            digSeconds = secondsToBreak(worldAccessor->getBlockAt(position), digTool);
+            actions.push_back({HandAction::Kind::START_DIGGING, position});
+        }
+        if (swing <= 0.0f) swing = 1.0f;
+        digTicks++;
+        if (digSeconds < 0.0f || digTicks < digSeconds * 60.0f) return;
+        breakBlock(position, state);
+        isDigging = false;
+        ticksUntilAction = 5;
+        return;
     }
-    worldAccessor->updateBlock(blockUpdates.back().position, blockUpdates.back().block);
 
+    ticksUntilAction = TICKS_BETWEEN_ACTIONS - 1;
+    if (infoOf(state.heldItem()).food > 0) {
+        if (state.health >= 20 || state.mode == GameMode::CREATIVE) return;
+        ticksUntilAction = 30;
+        swing = 1.0f;
+        actions.push_back({HandAction::Kind::USE_ITEM});
+    } else if (aim.hit && isBlockItem(state.heldItem())) {
+        placeBlock(aim, state);
+    }
+
+}
+
+void Player::breakBlock(glm::ivec3 position, PlayerState&) {
+    swing = 1.0f;
+    actions.push_back({HandAction::Kind::BREAK, position});
+    worldAccessor->updateBlock(position, Block::AIR); // shown at once, the server puts it back if it disagrees
+}
+
+void Player::placeBlock(const RaycastResult& aim, PlayerState& state) {
+    const Block block = blockOf(state.heldItem());
+    // Grass gives way to the new block, everything else gets it on the side the player looks at.
+    const glm::vec3 place = isReplaceable(worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel))) ? aim.hitVoxel : aim.placementVoxel;
+    const glm::ivec3 position(place);
+    if (isSolid(block) && AABB{place, place + glm::vec3(1.0f)}.intersects(boundingBox)) return;
+    if (!isReplaceable(worldAccessor->getBlockAt(position))) return;
+    if (needsGround(block) && !isOpaque(worldAccessor->getBlockAt(position - glm::ivec3(0, 1, 0)))) return;
+    swing = 1.0f;
+    actions.push_back({HandAction::Kind::PLACE, position, block});
+    worldAccessor->updateBlock(position, block);
+    if (state.mode == GameMode::CREATIVE) return;
+    ItemStack& held = state.inventory.slots[state.selectedSlot];
+    if (--held.count == 0) held = {};
 }

@@ -21,7 +21,13 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Stawianie i niszczenie bloków synchronizowane między graczami
 - Logowanie z nazwą gracza i sprawdzaną wersją protokołu; serwer weryfikuje każdy pakiet
 - Inni gracze widoczni w świecie: animowana postać, płynny ruch, nazwa nad głową
-- Zapis świata i pozycji graczy na dysku (tylko zmienione chunki, co 10 sekund i przy zamykaniu)
+- Zwierzęta i potwory symulowane na serwerze
+- Zapis świata i graczy na dysku (tylko zmienione chunki, co 10 sekund i przy zamykaniu)
+
+**Rozgrywka**
+- Menu główne, gra jednoosobowa (serwer uruchamia się sam) i wieloosobowa, ustawienia, pauza
+- Tryb przetrwania i kreatywny; ekwipunek z 36 miejscami, crafting, narzędzia, zdrowie
+- Kopanie trwa zależnie od bloku i narzędzia, bloki wypadają jako przedmioty; o wszystkim decyduje serwer
 
 **Renderowanie**
 - 8 bajtów na ścianę bloku (pozycja, kierunek, tekstura, ambient occlusion, miejsce na światło); narożniki wylicza shader
@@ -82,8 +88,8 @@ Powstają dwa pliki wykonywalne: `build/server_app` i `build/client_app`. Shader
 
 ## Uruchamianie
 
-Najprościej (Linux): jedno polecenie buduje grę, uruchamia serwer i klienta, a na laptopie lub komputerze z dwiema
-kartami wybiera kartę NVIDIA:
+Najprościej (Linux): jedno polecenie buduje i uruchamia grę, a na laptopie lub komputerze z dwiema
+kartami wybiera kartę NVIDIA. Potem wystarczy wybrać „Singleplayer”:
 
 ```bash
 ./play.sh
@@ -94,11 +100,11 @@ Ręcznie, w osobnych terminalach:
 ```bash
 cd build
 ./server_app
-./client_app
+./client_app --host 127.0.0.1
 ```
 
-Klienta trzeba uruchamiać z katalogu, w którym leży, bo shadery i tekstury są ładowane ze ścieżek względnych. Klient
-ponawia próbę połączenia, dopóki serwer nie odpowie.
+Klienta trzeba uruchamiać z katalogu, w którym leży, bo shadery i tekstury są ładowane ze ścieżek względnych. Bez
+`--host` i `--port` klient pokazuje menu główne.
 
 | Opcja | Program | Znaczenie |
 |---|---|---|
@@ -107,10 +113,14 @@ ponawia próbę połączenia, dopóki serwer nie odpowie.
 | `--name Ola` | klient | Nazwa gracza (1–16 liter, cyfr lub `_`) |
 | `--vsync 0` | klient | Wyłącza synchronizację pionową |
 | `--fps-limit 120` | klient | Ogranicza liczbę klatek na sekundę |
+| `--data .` | klient | Folder ze światami i ustawieniami |
+| `--mode survival` | serwer | Tryb nowych graczy: `survival` lub `creative` |
+| `--creatures 1` | serwer | Zwierzęta i potwory |
+| `--time -1` | serwer | Zatrzymuje porę dnia (w tickach, doba to 72000) |
 | `--seed 67` | serwer | Ziarno nowego świata |
 | `--world world` | serwer | Folder z zapisem świata; pusty (`""`) wyłącza zapis |
 
-`play.sh` zapisuje świat w `worlds/default` i przekazuje swoje opcje klientowi, np. `./play.sh --name Ola`.
+`play.sh` trzyma światy w folderze `worlds/` i przekazuje swoje opcje klientowi, np. `./play.sh --name Ola`.
 
 Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 
@@ -121,13 +131,17 @@ Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 | `W` `A` `S` `D` | Ruch |
 | `Spacja` | Skok / w górę (wolna kamera) |
 | `Lewy Shift` | W dół (wolna kamera) |
-| Lewy przycisk myszy | Niszczenie bloku (oraz przechwycenie kursora) |
-| Prawy przycisk myszy | Stawianie bloku |
+| Lewy przycisk myszy | Kopanie, atak |
+| Prawy przycisk myszy | Stawianie bloku, jedzenie |
+| `1`–`9`, kółko myszy | Wybór przedmiotu |
+| `E` | Ekwipunek i crafting |
+| `Q` | Wyrzucenie przedmiotu |
+| `F3` | Informacje: FPS, pozycja, pora dnia |
 | `F5` | Przełączanie widoku: 1. osoba → 3. osoba z tyłu → 3. osoba z przodu |
 | `F2` | Wolna kamera (włącz/wyłącz) |
 | `P` | Włączanie/wyłączanie fizyki |
-| `F1` | Zwolnienie kursora myszy |
-| `Esc` | Wyjście |
+| `F1` | Ukrywa interfejs |
+| `Esc` | Pauza |
 
 ## Testy
 
@@ -154,6 +168,6 @@ Parametry świata są w `core/include/WorldConfig.hpp`, seed i poziom wody w `se
 - [GLM](https://github.com/g-truc/glm): matematyka
 - [ENet](https://github.com/lsalzman/enet): sieć UDP
 - [FastNoise2](https://github.com/Auburn/FastNoise2): szum do generowania terenu
-- [Dear ImGui](https://github.com/ocornut/imgui): interfejs debugowy
+- [Dear ImGui](https://github.com/ocornut/imgui): menu i interfejs
 - [stb_image](https://github.com/nothings/stb): wczytywanie tekstur
 - [unordered_dense](https://github.com/martinus/unordered_dense): szybkie hash mapy

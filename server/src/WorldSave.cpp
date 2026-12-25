@@ -18,7 +18,7 @@ namespace {
 
     constexpr uint32_t REGION_MAGIC = 0x5247434D; // "MCGR"
     constexpr uint32_t PLAYERS_MAGIC = 0x5047434D; // "MCGP"
-    constexpr uint16_t FORMAT_VERSION = 1;
+    constexpr uint16_t FORMAT_VERSION = 2;
 
     std::vector<uint8_t> readFile(const std::filesystem::path& file) {
         std::ifstream stream(file, std::ios::binary);
@@ -46,12 +46,13 @@ WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(
         std::ifstream file(settings);
         std::string key;
         int version = 0, savedSeed = 0;
-        file >> key >> version >> key >> savedSeed;
-        if (!file || version != FORMAT_VERSION) throw std::runtime_error("Cannot read " + settings.string());
+        file >> key >> version >> key >> savedSeed >> key >> worldTime;
+        if (!file || version != FORMAT_VERSION) {
+            throw std::runtime_error("The world in " + this->folder.string() + " was made by another version of the game (or world.txt is damaged).");
+        }
         this->seed = savedSeed;
     } else {
-        const std::string text = "version " + std::to_string(FORMAT_VERSION) + "\nseed " + std::to_string(seed) + "\n";
-        if (!writeFile(settings, {text.begin(), text.end()})) throw std::runtime_error("Cannot write to " + this->folder.string());
+        if (!writeFile(settings, packSettings())) throw std::runtime_error("Cannot write to " + this->folder.string());
     }
 
     std::vector<std::filesystem::path> files;
@@ -141,6 +142,7 @@ void WorldSave::saveChanges() {
     }
     if (havePlayersChanged) {
         havePlayersChanged = false;
+        writer.submit({0, 0}, [file = folder / "world.txt", bytes = packSettings()] { writeFile(file, bytes); }); // the time
         writer.submit({0, 0}, [this, file = folder / "players.dat", copy = players] {
             ByteWriter out;
             out.write(PLAYERS_MAGIC);
@@ -155,6 +157,11 @@ void WorldSave::saveChanges() {
             havePlayersFailed = true;
         });
     }
+}
+
+std::vector<uint8_t> WorldSave::packSettings() const {
+    const std::string text = "version " + std::to_string(FORMAT_VERSION) + "\nseed " + std::to_string(seed) + "\ntime " + std::to_string(worldTime) + "\n";
+    return {text.begin(), text.end()};
 }
 
 bool WorldSave::writeFile(const std::filesystem::path& file, const std::vector<uint8_t>& bytes) {

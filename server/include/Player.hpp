@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include <hash.hpp>
 #include <EntityState.hpp>
+#include <Inventory.hpp>
 #include <cstdint>
 #include <string>
 
@@ -16,6 +17,26 @@ struct Player {
     DimensionId dimension = 0;
     uint32_t lastProcessedInputSequenceID = 0;
     int packetsThisTick = 0;
+    uint8_t teleportCount = 0; // moves with another count are from before the last teleport
+
+    GameMode mode = GameMode::SURVIVAL;
+    Inventory inventory;
+    uint8_t selectedSlot = 0;
+    Item heldItem() const { return inventory.slots[selectedSlot].item; }
+
+    static constexpr float FULL_HEALTH = 20.0f;
+    float health = FULL_HEALTH;
+    bool isAlive() const { return health > 0.0f; }
+    uint32_t lastHurtTick = 0, lastAttackTick = 0;
+    float highestFall = 0.0f;  // where the current fall began
+    int ticksUnderWater = 0;
+    bool isNew = true;
+    bool hasInventoryChanged = true, hasStatusChanged = true; // sent at the end of the tick
+
+    // Digging takes time. The server remembers the start and checks the end.
+    glm::ivec3 digPosition{0};
+    uint32_t digStartTick = 0;
+    bool isDigging = false;
 
     // The entities this player has been told about
     ankerl::unordered_dense::set<EntityId> knownEntities;

@@ -33,3 +33,6 @@ Times are in milliseconds, lower is better.
 | 3.8 players, login, saving | RTX 5060 | 0.35 | 0.38 | 0.33 | 0.40 | 0.18 | 1.2 | 145 | 35 | 0.00 / 0.39 | 41 | 3829 |
 | 3.8 players, login, saving | integrated GPU | 1.28 | 1.31 | 1.20 | 1.51 | 0.21 | 1.2 | 122 | 35 | 0.00 / 0.39 | 41 | 3829 |
 | 3.8 players, login, saving | server, 16 bots | | | | | | | | | 0.04 / 0.72 | 59 | 3805 |
+| 4.7 Menus, inventory, creatures | RTX 5060 | 0.35 | 0.38 | 0.33 | 0.40 | 0.18 | 1.2 | 147 | 35 | 0.00 / 0.37 | 41 | 3832 |
+| 4.7 Menus, inventory, creatures | integrated GPU | 1.34 | 1.38 | 1.27 | 1.60 | 0.25 | 1.2 | 123 | 35 | 0.00 / 0.41 | 41 | 3832 |
+| 4.7 Menus, inventory, creatures | server, 16 bots | | | | | | | | | 0.11 / 0.77 | 48 | 3809 |

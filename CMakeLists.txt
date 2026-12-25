@@ -207,6 +207,9 @@ target_link_libraries(entities_test PRIVATE core_lib)
 add_executable(items_test tests/items_test.cpp)
 target_link_libraries(items_test PRIVATE core_lib)
 
-foreach(test items_test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
+add_executable(inventory_test tests/inventory_test.cpp)
+target_link_libraries(inventory_test PRIVATE core_lib)
+
+foreach(test inventory_test items_test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()

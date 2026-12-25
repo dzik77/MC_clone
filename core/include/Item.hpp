@@ -41,6 +41,7 @@ Item dropOf(Block block, Item tool);
 struct ItemStack {
     Item item = Item::NONE;
     uint8_t count = 0;
+    uint8_t unused = 0; // stacks are sent and saved byte for byte
     bool isEmpty() const { return count == 0; }
     bool operator==(const ItemStack&) const = default;
 };

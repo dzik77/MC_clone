@@ -72,7 +72,9 @@ def main():
             open(out / "bots.log", "w") as bot_log:
         try:
             server = subprocess.Popen(
-                [build / "server_app", "--port", str(port), "--world", args.world, "--metrics", out / "server.json", *args.server_args.split()],
+                [build / "server_app", "--port", str(port), "--world", args.world, *args.server_args.split(),
+                 # Defaults for a quiet, bright world. The first of two equal options counts.
+                 "--mode", "creative", "--creatures", "0", "--time", "18000", "--metrics", out / "server.json"],
                 cwd=build, stdin=subprocess.DEVNULL, stdout=server_log, stderr=subprocess.STDOUT)
             running.append((server, "server"))
             time.sleep(0.5)

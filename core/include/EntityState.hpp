@@ -1,4 +1,5 @@
 #pragma once
+#include <Item.hpp>
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <cmath>
@@ -9,10 +10,14 @@ using DimensionId = uint8_t; // 0 is the normal world; others follow in phase 7
 
 enum class EntityType : uint8_t {
     PLAYER = 0,
+    ITEM = 1,   // lies on the ground, heldItem says what it is
+    GRAZER = 2, // peaceful, eats grass
+    GHOUL = 3,  // comes out at night
 };
 
 namespace EntityFlags {
     constexpr uint8_t ON_GROUND = 1 << 0;
+    constexpr uint8_t HURT = 1 << 1; // has just lost health, drawn in red
 }
 
 // Where an entity is, 24 bytes. Sent 20 times per second for everything near a player.
@@ -21,7 +26,8 @@ struct EntityState {
     glm::vec3 position;
     int16_t packedYaw, packedPitch; // a full turn is 65536
     uint8_t flags;
-    uint8_t unused[3] = {};
+    uint8_t unused = 0;
+    Item heldItem = Item::NONE;
 
     // Turning on and on makes the angle grow without limit; only the part within one turn is sent.
     static int16_t packAngle(float degrees) {
@@ -32,3 +38,12 @@ struct EntityState {
     float pitch() const { return unpackAngle(packedPitch); }
 };
 static_assert(sizeof(EntityState) == 24, "EntityState has a hidden gap");
+
+// Width and height in blocks. The server moves entities with this box, the client aims at it.
+inline glm::vec2 sizeOf(EntityType type) {
+    switch (type) {
+        case EntityType::ITEM: return {0.25f, 0.25f};
+        case EntityType::GRAZER: return {0.9f, 1.3f};
+        default: return {0.6f, 1.8f};
+    }
+}

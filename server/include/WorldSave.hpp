@@ -1,5 +1,7 @@
 #pragma once
 #include <ColumnBlocks.hpp>
+#include <EntityState.hpp>
+#include <Inventory.hpp>
 #include <WorkerPool.hpp>
 #include <ankerl/unordered_dense.h>
 #include <filesystem>
@@ -15,7 +17,14 @@
 struct PlayerRecord {
     glm::vec3 position{0.0f};
     float yaw = 0.0f, pitch = 0.0f;
+    float health = 20.0f;
+    GameMode mode = GameMode::SURVIVAL;
+    DimensionId dimension = 0;
+    uint8_t selectedSlot = 0;
+    uint8_t unused = 0; // records are written byte for byte
+    Inventory inventory;
 };
+static_assert(sizeof(PlayerRecord) == 28 + 4 * Inventory::SLOTS);
 
 // Everything that cannot be made again from the seed: edited sections and players.
 //
@@ -36,6 +45,7 @@ class WorldSave {
         ~WorldSave();
 
         int getSeed() const { return seed; }
+        uint64_t worldTime = 3600; // in ticks, saved with the world. A new one begins in the early morning.
 
         void storeSection(glm::ivec2 column, int height, SectionPtr section);
         // Empty when the column looks the way the generator made it.
@@ -59,6 +69,7 @@ class WorldSave {
         void loadRegion(const std::filesystem::path& file);
         void loadPlayers();
         void lockFolder();
+        std::vector<uint8_t> packSettings() const;
         static bool writeFile(const std::filesystem::path& file, const std::vector<uint8_t>& bytes);
         static std::vector<uint8_t> packRegion(const Region& region);
 

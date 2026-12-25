@@ -159,6 +159,8 @@ constexpr bool isOpaque(Block block) { return BlockTable::FLAGS[static_cast<uint
 constexpr bool isReplaceable(Block block) { return BlockTable::FLAGS[static_cast<uint8_t>(block)] & BlockTable::REPLACEABLE; }
 constexpr bool isLiquid(Block block) { return block == Block::WATER || block == Block::LAVA; }
 // Something a player can aim at and break: plants too, but not water.
+// Plants and torches fall when the block below them is gone.
+constexpr bool needsGround(Block block) { return infoOf(block).shape == BlockShape::CROSS; }
 constexpr bool isTargetable(Block block) { return block != Block::AIR && !isLiquid(block); }
 
 constexpr Texture textureOf(Block block, Direction direction) {

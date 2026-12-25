@@ -18,6 +18,10 @@ int main(int argc, char** argv){
         options.port = static_cast<uint16_t>(commandLine.getInt("--port", options.port));
         options.seed = commandLine.getInt("--seed", options.seed);
         options.worldFolder = commandLine.getString("--world", "world");
+        options.defaultMode = commandLine.getString("--mode", "survival") == "creative" ? GameMode::CREATIVE : GameMode::SURVIVAL;
+        options.canChangeMode = commandLine.getInt("--change-mode", 1) != 0;
+        options.hasCreatures = commandLine.getInt("--creatures", 1) != 0;
+        options.fixedTime = commandLine.getInt("--time", -1);
         options.metricsFile = commandLine.getString("--metrics", "");
 
         Server server(options);

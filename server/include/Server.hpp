@@ -14,6 +14,7 @@
 #include <ankerl/unordered_dense.h>
 #include <Player.hpp>
 #include <PhysicsEngine.hpp>
+#include <Creatures.hpp>
 #include <chrono>
 #include <fstream>
 
@@ -24,6 +25,10 @@ struct ServerOptions {
     int loginSeconds = 10;          // who has not logged in by then is disconnected
     bool checksReach = true;        // tests switch it off to edit everywhere
     bool readsConsole = true;
+    GameMode defaultMode = GameMode::CREATIVE; // for players who are new in this world
+    bool canChangeMode = true;      // players may switch between survival and creative
+    bool hasCreatures = false;
+    int64_t fixedTime = -1;         // stops the sun, in ticks; negative lets it move
     std::string metricsFile; // written on shutdown, empty means none
 };
 
@@ -63,6 +68,12 @@ class Server{
         // Empty when the player may do this, otherwise the reason against it.
         std::string checkEdit(const Player& player, glm::ivec3 position, Block block) const;
         void editBlock(PlayerId authorId, glm::ivec3 position, Block block);
+        void changeBlock(glm::ivec3 position, Block block); // and tells everybody who can see it
+        void breakBlock(glm::ivec3 position, Item tool, bool dropsItems);
+        void handleInventoryPacket(PlayerId id, Player& player, const uint8_t* data, size_t length);
+        void attack(Player& player, EntityId target);
+        void hurtPlayer(Player& player, float damage);
+        void teleport(Player& player, glm::vec3 position, float yaw, float pitch);
         template <typename Packet>
         static void send(ENetPeer* peer, const Packet& packet) { sendBytes(peer, 0, &packet, sizeof(Packet), ENET_PACKET_FLAG_RELIABLE); }
         static void sendBytes(ENetPeer* peer, int channel, const void* data, size_t length, uint32_t flags);
@@ -83,6 +94,9 @@ class Server{
         void updateStreaming(PlayerId id, Player& player);
         void sendColumns();
         void sendEntities();
+        void updateCreatures();
+        void updatePlayer(Player& player);
+        void sendPlayerChanges(Player& player);
         void savePlayersAndWorld();
         void runConsoleCommands();
 
@@ -100,7 +114,10 @@ class Server{
         WorldSave save;
         World world{save}; // after save: stops before it
 
+        Creatures creatures;
+
         uint32_t currentTick = 0;
+        double getTime() const { return options.fixedTime >= 0 ? static_cast<double>(options.fixedTime) : static_cast<double>(save.worldTime); }
         static constexpr uint32_t TICKS_BETWEEN_ENTITY_STATES = 3;
         static constexpr uint32_t TICKS_BETWEEN_SAVES = 10 * TARGET_TPS;
         // Pieces of packets waiting for one player. A column is about three.

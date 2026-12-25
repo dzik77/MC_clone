@@ -1,4 +1,5 @@
 #pragma once
+#include <Game/PlayerState.hpp>
 #include <ColumnBlocks.hpp>
 #include <PacketType.hpp>
 #include <enet/enet.h>
@@ -47,10 +48,20 @@ class Networking {
 
         Networking() = default;
         ~Networking();
-        void initialize(Player& player, World& world, RemoteEntities& entities);
+        void initialize(Player& player, World& world, RemoteEntities& entities, PlayerState& state);
         void sendPlayerMovePacket(SavedClientState state);
         void sendPlaceBlockPacket(glm::ivec3 position, Block block);
         void sendDestroyBlockPacket(glm::ivec3 position);
+        void sendSelectSlot(int slot);
+        void sendMoveItems(int from, int to, int count);
+        void sendCraft(int recipe);
+        void sendTakeCreative(int slot, Item item);
+        void sendSetGameMode(GameMode mode);
+        void sendStartDigging(glm::ivec3 position);
+        void sendAttack(EntityId target);
+        void sendUseItem();
+        void sendDropItem(int slot, int count);
+        void sendRespawn();
         enum class LoginResult { ACCEPTED, REFUSED, NO_ANSWER };
         // Connects and logs in. Waits a few seconds for the server at most.
         LoginResult connectToServer(const std::string& host, uint16_t port, const std::string& name);
@@ -71,7 +82,7 @@ class Networking {
         };
 
         template <typename Packet>
-        void send(const Packet& packet, int channel, uint32_t flags);
+        void send(const Packet& packet, int channel = 0, uint32_t flags = ENET_PACKET_FLAG_RELIABLE);
         void receiveInBackground();
         static std::optional<Message> unpack(const ENetPacket& packet);
         void handleMessage(Message& message);
@@ -93,6 +104,9 @@ class Networking {
         Player* player = nullptr;
         World* world = nullptr;
         RemoteEntities* entities = nullptr;
+        PlayerState* state = nullptr;
+        uint8_t teleportCount = 0;
+        void handleTeleport(const TeleportPacket& teleport);
         int correctionCount = 0;
         uint32_t currentSequenceID = 1;
         uint32_t lastAnsweredSequenceID = 0;

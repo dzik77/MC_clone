@@ -571,11 +571,10 @@ def grain(rng, height, width, color, amount):
     return np.clip(np.array(color) + noise, 0, 255)
 
 
-def player_skin():
+def humanoid_skin(name, SKIN, HAIR, SHIRT, TROUSERS, SHOES, eyes, iris):
     """64x64: for each body part the six sides of its box unfolded, see EntityRenderer::addBox."""
     rng = np.random.default_rng(1)
     image = np.zeros((64, 64, 4), dtype=np.uint8)
-    SKIN, HAIR, SHIRT, TROUSERS, SHOES = (222, 172, 134), (92, 54, 38), (54, 118, 122), (62, 66, 92), (48, 42, 46)
 
     def paint(x, y, width, height, color, amount=5):
         image[y:y + height, x:x + width, :3] = grain(rng, height, width, color, amount)
@@ -592,9 +591,9 @@ def player_skin():
     paint(0, 8, 3, 5, HAIR, 8)
     paint(21, 8, 3, 5, HAIR, 8)
     for x in (9, 13):                   # eyes: white, then the iris
-        image[12, x:x + 2, :3] = (240, 240, 236)
-    image[12, 10, :3] = image[12, 13, :3] = (52, 78, 110)
-    image[14, 11:13, :3] = (168, 112, 88)
+        image[12, x:x + 2, :3] = eyes
+    image[12, 10, :3] = image[12, 13, :3] = iris
+    image[14, 11:13, :3] = np.array(SKIN) * 0.7
 
     box(16, 16, 8, 12, 4, SHIRT)
     paint(16, 30, 24, 2, (96, 70, 48), 4)  # belt
@@ -607,11 +606,41 @@ def player_skin():
         box(u, v, 4, 12, 4, TROUSERS)
         paint(u, v + 13, 16, 3, SHOES)
         paint(u + 8, v, 4, 4, SHOES)       # soles
-    Image.fromarray(image).save(OUT / "skin_player.png")
+    if name == "ghoul":                    # holes in the clothes, a wide dark mouth
+        for x, y in rng.integers((0, 16), (56, 64), (70, 2)):
+            if image[y, x, 3]:
+                image[y, x, :3] = np.array(SKIN) * rng.uniform(0.6, 0.9)
+        image[13:16, 10:14, :3] = (28, 20, 22)
+    Image.fromarray(image).save(OUT / f"skin_{name}.png")
+
+
+def grazer_skin():
+    """A calm animal with a woolly cream coat, brown patches and a dark face."""
+    rng = np.random.default_rng(3)
+    image = np.zeros((64, 64, 4), dtype=np.uint8)
+
+    def paint(x, y, width, height, color, amount=6):
+        image[y:y + height, x:x + width, :3] = grain(rng, height, width, color, amount)
+        image[y:y + height, x:x + width, 3] = 255
+
+    paint(0, 0, 26, 13, (92, 70, 58))              # head, 6x6x7
+    paint(7, 0, 12, 7, (226, 212, 186), 9)         # wool on top
+    image[9, 7, :3] = image[9, 12, :3] = (240, 236, 226)
+    image[9, 8, :3] = image[9, 11, :3] = (24, 18, 18)
+    paint(8, 11, 4, 2, (198, 150, 138), 4)         # nose
+    paint(0, 14, 52, 26, (226, 212, 186), 12)      # body, 10x10x16
+    for _ in range(9):                             # patches
+        x, y, w, h = rng.integers(0, 44), rng.integers(14, 34), rng.integers(3, 8), rng.integers(2, 6)
+        paint(x, y, w, h, (150, 104, 72), 10)
+    paint(28, 0, 12, 12, (92, 70, 58))             # legs, 3x9x3
+    paint(28, 10, 12, 2, (44, 36, 36), 3)          # hooves
+    Image.fromarray(image).save(OUT / "skin_grazer.png")
 
 
 def main():
-    player_skin()
+    humanoid_skin("player", (222, 172, 134), (92, 54, 38), (54, 118, 122), (62, 66, 92), (48, 42, 46), (240, 240, 236), (52, 78, 110))
+    humanoid_skin("ghoul", (134, 146, 128), (58, 62, 58), (78, 66, 60), (52, 50, 58), (38, 34, 34), (212, 196, 120), (120, 24, 20))
+    grazer_skin()
     folder = OUT / "tiles"
     folder.mkdir(exist_ok=True)
     listed = set(re.findall(r"\bX\((\w+)\)", (ROOT / "core/include/Textures.hpp").read_text())) - {"name"}

@@ -17,7 +17,11 @@ int main() {
         save.storeSection(negative, 0, column.sections[0]);
         save.storeSection(negative, 12, column.sections[12]);
         save.storeSection(positive, 12, column.sections[12]);
-        save.storePlayer("Ann", {{1.5f, 70.0f, -8.25f}, 90.0f, -10.0f});
+        PlayerRecord ann;
+        ann.position = {1.5f, 70.0f, -8.25f};
+        ann.inventory.add(Item::DIAMOND, 70);
+        save.storePlayer("Ann", ann);
+        save.worldTime = 777;
         save.saveChanges();
         // Edits after the save was started belong to the next one.
         column.set(1, 2, 4, Block::DIRT);
@@ -33,6 +37,7 @@ int main() {
         CHECK(save.getEdits(positive).size() == 1);
         CHECK(save.getEdits({0, 0}).empty());
         CHECK(save.findPlayer("Ann") && save.findPlayer("Ann")->position == glm::vec3(1.5f, 70.0f, -8.25f));
+        CHECK(save.findPlayer("Ann")->inventory.countOf(Item::DIAMOND) == 70 && save.worldTime == 777);
         CHECK(!save.findPlayer("Bob"));
     }
     const fs::path file = folder / "regions" / "-1.-2.region";

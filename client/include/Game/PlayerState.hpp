@@ -1,0 +1,17 @@
+#pragma once
+#include <Inventory.hpp>
+#include <DayTime.hpp>
+
+// What the server has told us about our own player and the world. Changes shown before the server has
+// confirmed them (a block taken out of the hand) are overwritten by its next message.
+struct PlayerState {
+    Inventory inventory;
+    int selectedSlot = 0;
+    GameMode mode = GameMode::SURVIVAL;
+    int health = 20;
+    double worldTime = DayTime::DAY_LENGTH / 4.0; // runs on by itself between the messages
+    bool hasInventory = false;                    // the first message also chooses the slot
+
+    Item heldItem() const { return inventory.slots[selectedSlot].item; }
+    bool isAlive() const { return health > 0; }
+};

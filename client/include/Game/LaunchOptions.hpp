@@ -13,6 +13,9 @@ struct LaunchOptions {
 
     // Test mode: a hidden window runs a scripted scenario and exits. Empty means normal play.
     std::string testScenario;
+    // Worlds and settings are kept here.
+    std::filesystem::path dataDirectory = ".";
+    bool connectsAtOnce = false; // a server was named, so the title screen is skipped
     std::filesystem::path outputDirectory = ".";
     int width = 800;
     int height = 600;
@@ -28,6 +31,8 @@ struct LaunchOptions {
         options.hasVsync = commandLine.getInt("--vsync", 1) != 0;
         options.fpsLimit = commandLine.getInt("--fps-limit", 0);
         options.testScenario = commandLine.getString("--test", "");
+        options.dataDirectory = commandLine.getString("--data", ".");
+        options.connectsAtOnce = commandLine.has("--host") || commandLine.has("--port");
         options.outputDirectory = commandLine.getString("--out", ".");
         if (options.isTest()) {
             options.width = 1280;

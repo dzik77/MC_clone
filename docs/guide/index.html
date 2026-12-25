@@ -112,7 +112,7 @@ instant. Both are built from the same shared code. This page describes the code 
 // Content. Change the text here; the code below only draws it.
 // `code` inside text becomes code. "links" are the ids of parts it talks to.
 // ---------------------------------------------------------------------------------------------
-const STATE = "phase 3 (players see each other, the world is saved)";
+const STATE = "phase 4 (menus, inventory, tools, first creatures)";
 
 const SIDES = {
   client: "Runs on each player's computer",
@@ -121,14 +121,20 @@ const SIDES = {
 };
 
 const PARTS = [
-  {id: "game", side: "client", name: "Game loop", links: ["player", "net", "world", "entities", "test"],
-   files: ["client/src/Game/Game.cpp"],
+  {id: "game", side: "client", name: "Game loop", links: ["player", "net", "world", "entities", "menus", "test"],
+   files: ["client/src/Game/Game.cpp", "client/src/Game/GameSession.cpp", "client/src/Game/GameView.cpp"],
    text: "Opens the window and repeats one frame until you quit. Keys, physics and moves belong to a tick, 60 per second; drawing happens as often as the monitor allows."},
   {id: "player", side: "client", name: "Player and cameras", links: ["physics", "net", "world"],
    files: ["client/src/Engine/Player.cpp", "client/include/Engine/Camera.hpp", "client/src/Engine/FreeCamera.cpp"],
-   text: "Turns keys and mouse into movement, breaks and places blocks through a ray cast."},
-  {id: "entities", side: "client", name: "Other players", links: ["net", "game"],
-   files: ["client/src/Entities/RemoteEntities.cpp", "client/src/Entities/EntityRenderer.cpp", "client/src/Entities/NameTags.cpp"],
+   text: "Turns keys and mouse into movement. Finds the block or creature in front of you with a ray cast, then digs, places, hits or eats."},
+  {id: "menus", side: "client", name: "Menus and inventory", links: ["game", "items", "localServer"],
+   files: ["client/src/UI/Menus.cpp", "client/src/UI/ItemIcons.cpp", "client/include/Game/PlayerState.hpp"],
+   text: "All screens, the hotbar and the hearts, made with Dear ImGui. Shows what the server last said about you; every click is only a wish sent to the server."},
+  {id: "localServer", side: "client", name: "Playing alone", links: ["menus", "serverLoop"],
+   files: ["client/src/Game/LocalServer.cpp"],
+   text: "Starts the normal server in the background when you choose Singleplayer, and stops it when you leave."},
+  {id: "entities", side: "client", name: "Other players and creatures", links: ["net", "game"],
+   files: ["client/src/Entities/RemoteEntities.cpp", "client/src/Entities/EntityRenderer.cpp", "client/src/Entities/ItemRenderer.cpp", "client/src/Entities/NameTags.cpp"],
    text: "Remembers the last positions of everybody near you and lets them glide from one to the next, 150 ms in the past. Draws the bodies with swinging arms and legs, and the names above them."},
   {id: "net", side: "client", name: "Networking", links: ["packets", "player", "world", "entities", "serverLoop"],
    files: ["client/src/Engine/Networking.cpp"],
@@ -152,6 +158,9 @@ const PARTS = [
   {id: "blocks", side: "core", name: "Blocks and chunk maths", links: ["meshing", "terrain"],
    files: ["core/include/Block.hpp", "core/include/Section.hpp", "core/include/WorldConfig.hpp", "core/include/ChunkMath.hpp"],
    text: "The list of blocks, how a section stores them in little memory, the size of the world, and the conversion between block and column positions. Block -1 belongs to column -1, which is easy to get wrong."},
+  {id: "items", side: "core", name: "Items and recipes", links: ["menus", "serverPackets", "blocks"],
+   files: ["core/include/Item.hpp", "core/include/Inventory.hpp", "core/src/Inventory.cpp"],
+   text: "What can be carried, how long a tool needs for a block, what falls out of it, and what can be made from what. Both sides use the same rules."},
   {id: "packets", side: "core", name: "Packets and compression", links: ["net", "serverPackets"],
    files: ["core/include/PacketType.hpp", "core/include/EntityState.hpp", "core/include/ByteStream.hpp", "core/include/ChunkCompression.hpp"],
    text: "The messages both sides understand. Chunks are compressed: a layer or a whole section made of one block is sent as a single byte."},
@@ -167,7 +176,10 @@ const PARTS = [
    text: "One tick, 60 times per second: decide which columns each player needs, send finished columns, and every third tick tell each player where the others are. The time between ticks is spent listening for packets."},
   {id: "serverPackets", side: "server", name: "Packet handling", links: ["packets", "physics", "serverWorld"],
    files: ["server/src/ServerPackets.cpp"],
-   text: "Lets players in by name. Checks the length and content of every packet, each move against the real world, and each block edit against the rules. Then tells everybody who can see it."},
+   text: "Lets players in by name. Checks the length and content of every packet, each move against the real world, and each edit, craft or attack against the rules. Then tells everybody who can see it."},
+  {id: "creatures", side: "server", name: "Creatures", links: ["physics", "serverLoop", "items"],
+   files: ["server/src/Creatures.cpp"],
+   text: "Animals, monsters and things lying on the ground. Each has a direction and a timer for its next idea, and moves with the same physics as players. They appear near players and disappear when nobody is close."},
   {id: "serverWorld", side: "server", name: "World", links: ["terrain", "serverLoop", "pool", "save"],
    files: ["server/src/World.cpp"],
    text: "Holds the loaded columns and knows who has each one and who still waits for it. A worker generates and compresses a missing column, and one finished packet goes to everybody."},
@@ -221,7 +233,10 @@ const LOCKS = [
   ["Server::commandMutex", "Typed console commands"],
 ];
 const CHANGES = [
-  ["Add a block", "`core/include/Block.hpp` (id and texture number) and the texture list in `client/include/Game/Game.hpp`"],
+  ["Add a block", "A line in the table in `core/include/Block.hpp`; a new picture also needs `core/include/Textures.hpp` and `tools/make_textures.py`"],
+  ["Add an item or a recipe", "`core/include/Item.hpp` and `core/src/Item.cpp`; recipes are the list in `core/src/Inventory.cpp`"],
+  ["Change what creatures do", "`Creatures::think` in `server/src/Creatures.cpp`"],
+  ["Change a menu", "`client/src/UI/Menus.cpp`, one function per screen"],
   ["Change hills, coasts or sea level", "The splines in `server/src/TerrainGenerator.cpp`, `waterLevel` in its header"],
   ["Use another world", "`./server_app --seed 123`"],
   ["See further", "`VIEW_RADIUS` in `core/include/WorldConfig.hpp`, then build client and server again"],
@@ -229,8 +244,8 @@ const CHANGES = [
   ["Change gravity", "`core/include/PhysicsEngine.hpp`"],
   ["Add a message between client and server", "`core/include/PacketType.hpp` (raise `PROTOCOL_VERSION`), then `ServerPackets.cpp` and `Networking.cpp`"],
   ["Change what players may do", "`Server::handleMove` and `Server::checkEdit` in `server/src/ServerPackets.cpp`"],
-  ["Draw another skin", "`player_skin` in `tools/make_textures.py`, then run it"],
-  ["Start with a fresh world", "Stop the server and move `worlds/default` away, or use `./server_app --world other`"],
+  ["Draw another skin", "`humanoid_skin` in `tools/make_textures.py`, then run it"],
+  ["Start with a fresh world", "Create one in the Singleplayer menu, or use `./server_app --world other`"],
   ["Change how the world is lit or coloured", "`client/Shaders/fragmentWorld.glsl`"],
   ["Check that everything still works", "`tools/check.sh`, and `tools/benchmark.py --dry-run test` for speed"],
 ];
@@ -250,7 +265,7 @@ const WORDS = [
   ["Authoritative server", "The server's version of the world is the true one. Clients only ask."],
   ["Block, section, column", "A section is 16×16×16 blocks. A column is 16 sections on top of each other, 256 blocks high."],
   ["Culling", "Skipping things that cannot be seen, for example behind the camera."],
-  ["Entity", "Anything that moves and is not a block: players now, animals later."],
+  ["Entity", "Anything that moves and is not a block: players, animals, monsters, things on the ground."],
   ["Fixed timestep", "The game moves in steps of equal length, however fast the picture is redrawn."],
   ["Fence", "A marker in the GPU's work queue. It tells the CPU when a piece of memory is no longer being read."],
   ["Greedy meshing", "Joining neighbouring equal faces into one larger face to save memory."],

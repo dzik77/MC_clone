@@ -9,6 +9,7 @@ uniform sampler2DArray textureArray;
 // Number of the last grey texture that is coloured like grass, leaves or water (see Textures.hpp)
 uniform ivec3 lastTinted;
 uniform vec3 grassTint, foliageTint, waterTint;
+uniform float brightness; // of the time of day
 
 void main() {
 
@@ -24,7 +25,7 @@ void main() {
         color.rgb *= waterTint;
     }
 
-    color.rgb *= 1.0 - AmbientOcclusion * 0.2;
+    color.rgb *= (1.0 - AmbientOcclusion * 0.2) * brightness;
     FragColor = color;
 
 }

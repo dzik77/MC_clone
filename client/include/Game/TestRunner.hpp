@@ -2,11 +2,13 @@
 #include <glad/glad.h>
 #include <Entities/RemoteEntities.hpp>
 #include <Game/LaunchOptions.hpp>
+#include <Inventory.hpp>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -95,6 +97,20 @@ class TestRunner {
         void addWait(double seconds);
         void addAction(const std::string& name, std::function<void()> action);
         void buildPlayersScenario();
+        void buildMenusScenario();
+        void buildSurvivalScenario();
+        void buildAnimalsScenario();
+        void buildMonstersScenario();
+        void addWaitFor(const std::string& name, double seconds, std::function<bool()> condition);
+        void addGive(std::vector<Item> items);
+        void addFall(float height);
+        std::shared_ptr<GameMode> addStartFlying();
+        void addWaitForCreature(EntityType type);
+        void addGoTo(EntityType type, float distance);
+        void addAttack(EntityType type);
+        const EntityPose* findCreature(EntityType type) const;
+        void lookAt(glm::vec3 target);
+        void lookAtCreature(EntityType type);
         void lookAtPlayer(const EntityPose& pose);
         void addCullingCheck(glm::vec3 position);
         void addBenchmark(const std::string& name, double seconds, float degreesPerSecond = 0.0f);

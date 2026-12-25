@@ -39,6 +39,14 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildMovementScenario();
     } else if (options.testScenario == "players") {
         buildPlayersScenario();
+    } else if (options.testScenario == "menus") {
+        buildMenusScenario();
+    } else if (options.testScenario == "survival") {
+        buildSurvivalScenario();
+    } else if (options.testScenario == "animals") {
+        buildAnimalsScenario();
+    } else if (options.testScenario == "monsters") {
+        buildMonstersScenario();
     } else {
         throw std::runtime_error("Unknown test scenario: " + options.testScenario);
     }
@@ -68,6 +76,7 @@ void TestRunner::buildSmokeScenario() {
     addScreenshot("hillside");
     addCullingCheck(glm::vec3(8.0f, 110.0f, 8.0f));
     addCullingCheck(glm::vec3(-70.3f, 75.5f, 40.7f)); // low, between the hills
+    addGive({Item::STONE_PICKAXE, itemOf(Block::STONE)});
     addReturnToStart(0.0f, -35.0f);
     addAction("aim", [this] {
         const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
@@ -82,6 +91,7 @@ void TestRunner::buildSmokeScenario() {
         if (world.getBlockAt(targetBlock) != Block::AIR) fail("The block was not broken");
     });
     addScreenshot("broken");
+    addAction("take the stone", [this] { game.selectSlot(1); });
     addAction("aim again", [this] {
         // On a slope the ray can leave the hole, so ask where the new block belongs.
         const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
@@ -256,6 +266,292 @@ void TestRunner::buildPlayersScenario() {
     addScreenshot("own_walk");
 }
 
+// Through all screens before and in the game, with a server that the game starts by itself.
+void TestRunner::buildMenusScenario() {
+    game.options.dataDirectory = options.outputDirectory;
+    std::filesystem::remove_all(options.outputDirectory / "worlds" / "Test world"); // from the last run
+    for (const auto& [screen, name] : {std::pair(Screen::TITLE, "title"), std::pair(Screen::WORLDS, "worlds"), std::pair(Screen::MULTIPLAYER, "multiplayer"), std::pair(Screen::SETTINGS, "settings")}) {
+        addAction(name, [this, screen] { game.menus.open(screen); });
+        addScreenshot(name);
+    }
+    addAction("join nobody", [this] { game.startConnecting("127.0.0.1", 9); });
+    addScreenshot("connecting");
+    addWaitFor("back at the title", 8.0, [this] { return game.menus.screen == Screen::TITLE; });
+    addAction("check message", [this] { if (game.menus.message.empty()) fail("Nobody says why the connection failed"); });
+    addScreenshot("no_server");
+
+    auto position = std::make_shared<glm::vec3>();
+    for (int visit = 0; visit < 2; visit++) {
+        addAction("play", [this, visit] { game.playWorld("Test world", visit == 0 ? "a word" : "", true); });
+        addWaitFor("in the world", 10.0, [this] { return game.isInWorld && game.menus.screen == Screen::NONE; });
+        addWait(1.5);
+        addAction("same place", [this, visit, position] {
+            if (visit == 0) *position = game.player.getPosition();
+            else if (glm::distance(*position, game.player.getPosition()) > 1.0f) fail("The world or the place was not saved");
+            game.menus.open(Screen::PAUSE);
+        });
+        addScreenshot(visit == 0 ? "pause" : "second_visit");
+        addAction("leave", [this] {
+            if (game.playerState.mode != GameMode::CREATIVE) fail("The new world is not creative");
+            game.leaveWorld("");
+            if (game.localServer.isRunning()) fail("The server goes on running");
+        });
+        addWait(0.2);
+    }
+    addAction("list", [this] { game.menus.open(Screen::WORLDS); });
+    addScreenshot("world_list");
+}
+
+// Digging, picking up, placing, crafting, falling, eating, dying and coming back.
+void TestRunner::buildSurvivalScenario() {
+    addWaitUntilLoaded();
+    addReturnToStart(0.0f, -50.0f);
+    addAction("turn", [this] { game.player.setRotation(findFreeDirection(), -50.0f); });
+    addScreenshot("hud");
+    auto drop = std::make_shared<Item>();
+    addAction("aim", [this, drop] {
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
+        if (!aim.hit) return fail("Nothing to dig");
+        targetBlock = glm::ivec3(aim.hitVoxel);
+        const IWorldAccessor& blocks = game.world;
+        *drop = dropOf(blocks.getBlockAt(targetBlock), Item::NONE);
+    });
+    steps.push_back({"dig", [this] {
+        const IWorldAccessor& blocks = game.world;
+        input = PlayerInput::BREAK;
+        const bool isGone = blocks.getBlockAt(targetBlock) == Block::AIR;
+        if (game.player.getDigProgress() > 0.5f && pendingScreenshot.empty() && !metrics.count("dig_seconds")) {
+            pendingScreenshot = "digging";
+            metrics["dig_seconds"] = 0.0;
+        }
+        if (isGone) {
+            input = 0;
+            metrics["dig_seconds"] = secondsInStep();
+            if (secondsInStep() < 0.3) fail("Digging by hand takes no time");
+        }
+        if (secondsInStep() > 5.0) fail("The block does not break");
+        return isGone;
+    }});
+    addWait(0.1);
+    addScreenshot("dropped");
+    addWaitFor("pick up", 4.0, [this, drop] { return game.playerState.inventory.countOf(*drop) == 1; });
+    addAction("select", [this, drop] { for (int i = 0; i < Inventory::HOTBAR; i++) if (game.playerState.inventory.slots[i].item == *drop) game.selectSlot(i); });
+    addReturnToStart(0.0f, -45.0f);
+    addAction("turn", [this] { game.player.setRotation(findFreeDirection(), -45.0f); });
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWait(0.4);
+    addAction("check placed", [this, drop] { if (game.playerState.inventory.countOf(*drop) != 0) fail("The placed block is still in the hand"); });
+
+    addGive({itemOf(Block::OAK_LOG), itemOf(Block::CRAFTING_TABLE), Item::IRON_PICKAXE, Item::COOKED_MEAT, itemOf(Block::TORCH), itemOf(Block::COBBLESTONE)});
+    addAction("creative inventory", [this] { game.networking.sendSetGameMode(GameMode::CREATIVE); });
+    addWait(0.3);
+    addAction("open", [this] { game.menus.open(Screen::INVENTORY); });
+    addScreenshot("inventory_creative");
+    addAction("survival inventory", [this] { game.networking.sendSetGameMode(GameMode::SURVIVAL); });
+    addWait(0.3);
+    addAction("craft planks", [this] { game.networking.sendCraft(0); });
+    addWaitFor("planks", 2.0, [this] { return game.playerState.inventory.countOf(itemOf(Block::OAK_PLANKS)) == 4 && game.playerState.inventory.countOf(itemOf(Block::OAK_LOG)) == 63; });
+    addAction("split a stack", [this] {
+        game.menus.clickSlot(0, true, false);  // takes half of the logs
+        game.menus.clickSlot(20, false, false);
+    });
+    addWait(0.3);
+    addAction("check split", [this] { if (game.playerState.inventory.slots[0].count != 31 || game.playerState.inventory.slots[20].count != 32) fail("Splitting a stack went wrong"); });
+    addScreenshot("inventory_survival");
+    addAction("close", [this] {
+        game.menus.open(Screen::NONE);
+        game.selectSlot(2);
+    });
+    addScreenshot("pickaxe");
+    addAction("look from outside", [this] { game.viewMode = Game::ViewMode::ThirdPersonFront; });
+    addWait(0.3);
+    addScreenshot("pickaxe_outside");
+    addAction("back", [this] { game.viewMode = Game::ViewMode::FirstPerson; });
+
+    addFall(9.0f);
+    addWaitFor("hurt", 4.0, [this] { return game.playerState.health < 20; });
+    addAction("take the meat", [this] {
+        metrics["health_after_fall"] = game.playerState.health;
+        game.selectSlot(3);
+    });
+    addScreenshot("hurt");
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWait(0.3);
+    addAction("eaten", [this] { if (game.playerState.health <= metrics["health_after_fall"]) fail("Eating does not help"); });
+    addFall(60.0f);
+    addWaitFor("dead", 8.0, [this] { return game.menus.screen == Screen::DEAD; });
+    addScreenshot("dead");
+    addAction("wake up", [this] { game.networking.sendRespawn(); });
+    addWaitFor("alive", 3.0, [this] { return game.playerState.isAlive() && game.menus.screen == Screen::NONE; });
+    addWait(0.5);
+    addAction("check place", [this] {
+        if (glm::distance(game.player.getPosition(), playerStart) > 4.0f) fail("Woke up in the wrong place");
+        correctionsBefore = game.networking.getCorrectionCount();
+    });
+    addHoldInput(PlayerInput::FORWARD, 0.5);
+    addAction("no corrections", [this] { expectNoCorrections(); });
+}
+
+void TestRunner::buildAnimalsScenario() {
+    addWaitUntilLoaded();
+    addGive({Item::IRON_SWORD});
+    addWaitForCreature(EntityType::GRAZER);
+    addGoTo(EntityType::GRAZER, 2.6f);
+    addScreenshot("animal");
+    addAttack(EntityType::GRAZER);
+    addWaitFor("meat", 6.0, [this] {
+        // Walks to where it lies
+        for (const EntityPose& pose : game.entities.getPoses()) if (pose.type == EntityType::ITEM) lookAt(pose.position);
+        input = PlayerInput::FORWARD;
+        return game.playerState.inventory.countOf(Item::RAW_MEAT) > 0;
+    });
+    addAction("stand", [this] { input = 0; });
+}
+
+void TestRunner::buildMonstersScenario() {
+    addWaitUntilLoaded();
+    addScreenshot("night");
+    addGive({Item::DIAMOND_SWORD});
+    addWaitForCreature(EntityType::GHOUL);
+    addGoTo(EntityType::GHOUL, 4.0f);
+    addScreenshot("monster");
+    addWaitFor("bitten", 10.0, [this] {
+        lookAtCreature(EntityType::GHOUL);
+        return game.playerState.health < 20;
+    });
+    addScreenshot("bitten");
+    addAttack(EntityType::GHOUL);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building blocks for creatures and items
+// ---------------------------------------------------------------------------------------------
+
+void TestRunner::addWaitFor(const std::string& name, double seconds, std::function<bool()> condition) {
+    steps.push_back({name, [this, name, seconds, condition] {
+        if (condition()) return true;
+        if (secondsInStep() > seconds) fail("Waited too long: " + name);
+        return false;
+    }});
+}
+
+// Fills the first slots of the hotbar, by a short visit to creative mode.
+void TestRunner::addGive(std::vector<Item> items) {
+    auto before = std::make_shared<GameMode>();
+    addAction("creative", [this, before] {
+        *before = game.playerState.mode;
+        game.networking.sendSetGameMode(GameMode::CREATIVE);
+    });
+    addAction("take", [this, items] { for (size_t i = 0; i < items.size(); i++) game.networking.sendTakeCreative(static_cast<int>(i), items[i]); });
+    addAction("mode back", [this, before] {
+        game.networking.sendSetGameMode(*before);
+        game.selectSlot(0);
+    });
+    addWaitFor("items", 3.0, [this, items] { return game.playerState.inventory.slots[items.size() - 1].item == items.back(); });
+    addWait(0.2);
+}
+
+// In survival the way down through the sky would be a deadly fall. Returns the mode to go back to.
+std::shared_ptr<GameMode> TestRunner::addStartFlying() {
+    auto before = std::make_shared<GameMode>();
+    addAction("creative for the flight", [this, before] {
+        *before = game.playerState.mode;
+        game.networking.sendSetGameMode(GameMode::CREATIVE);
+    });
+    return before;
+}
+
+// Lets go of the player high above the start.
+void TestRunner::addFall(float height) {
+    addAction("go up", [this, height] {
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(playerStart + glm::vec3(0.0f, height + PLAYER_EYE_HEIGHT, 0.0f));
+    });
+    addWait(0.2);
+    addAction("let go", [this] { game.freeCameraMode = false; });
+}
+
+const EntityPose* TestRunner::findCreature(EntityType type) const {
+    const EntityPose* nearest = nullptr;
+    for (const EntityPose& pose : game.entities.getPoses()) {
+        if (pose.type != type) continue;
+        if (!nearest || glm::distance(pose.position, game.player.getPosition()) < glm::distance(nearest->position, game.player.getPosition())) nearest = &pose;
+    }
+    return nearest;
+}
+
+void TestRunner::lookAt(glm::vec3 target) {
+    const glm::vec3 way = glm::normalize(target - game.player.getEyePosition());
+    game.player.setRotation(glm::degrees(std::atan2(way.z, way.x)), glm::degrees(std::asin(way.y)));
+}
+
+void TestRunner::lookAtCreature(EntityType type) {
+    if (const EntityPose* creature = findCreature(type)) lookAt(creature->position + glm::vec3(0.0f, sizeOf(type).y * 0.6f, 0.0f));
+}
+
+void TestRunner::addWaitForCreature(EntityType type) {
+    addWaitFor("a creature appears", 40.0, [this, type] { return findCreature(type) != nullptr; });
+}
+
+// Through the sky to a place next to the nearest creature, where there is room to stand.
+void TestRunner::addGoTo(EntityType type, float distance) {
+    auto target = std::make_shared<glm::vec3>();
+    const std::shared_ptr<GameMode> before = addStartFlying();
+    for (int leg = 0; leg < 3; leg++) {
+        addAction("go to a creature", [this, type, distance, target, leg] {
+            const float HIGH = 160.0f; // creatures further away than 128 blocks from everybody disappear
+            const EntityPose* creature = findCreature(type);
+            if (!creature) return fail("The creature is gone");
+            glm::vec3 position = game.player.getPosition();
+            if (leg == 1) {
+                const IWorldAccessor& blocks = game.world;
+                for (int turn = 0; turn < 12; turn++) {
+                    const float angle = turn * 0.5236f;
+                    *target = creature->position + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * distance;
+                    target->y = HIGH;
+                    while (!isSolid(blocks.getBlockAt(glm::floor(*target)))) target->y -= 1.0f;
+                    target->y = std::floor(target->y) + 1.02f;
+                    if (std::abs(target->y - creature->position.y) < 1.6f) break;
+                }
+            }
+            position = leg == 0 ? glm::vec3(position.x, HIGH, position.z) : glm::vec3(target->x, leg == 1 ? HIGH : target->y, target->z);
+            game.freeCameraMode = true;
+            game.freeCamera.setPosition(position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f));
+        });
+        addWait(0.1);
+    }
+    addAction("stand", [this, type, before] {
+        game.freeCameraMode = false;
+        game.networking.sendSetGameMode(*before);
+        lookAtCreature(type);
+    });
+    addWait(0.1);
+    addAction("look", [this, type] { lookAtCreature(type); });
+}
+
+// Runs after the nearest creature and hits it until it is dead.
+void TestRunner::addAttack(EntityType type) {
+    auto target = std::make_shared<EntityId>(0);
+    addAction("choose", [this, type, target] { if (const EntityPose* creature = findCreature(type)) *target = creature->id; });
+    addWaitFor("fight", 20.0, [this, type, target] {
+        for (const EntityPose& pose : game.entities.getPoses()) {
+            if (pose.id != *target) continue;
+            lookAt(pose.position + glm::vec3(0.0f, sizeOf(type).y * 0.6f, 0.0f));
+            input = PlayerInput::BREAK | (glm::distance(pose.position, game.player.getPosition()) > 1.8f ? PlayerInput::FORWARD : 0);
+            const glm::vec3 velocity = game.player.getVelocity();
+            if (glm::length(glm::vec2(velocity.x, velocity.z)) < 0.5f && secondsInStep() > 0.2) input |= PlayerInput::JUMP;
+            if (pose.isHurt && !metrics.count("hits")) {
+                metrics["hits"] = 1;
+                pendingScreenshot = "hit";
+            }
+            return false;
+        }
+        input = 0;
+        return true;
+    });
+    addAction("was hit", [this] { if (!metrics.count("hits")) fail("No hit was seen"); });
+}
+
 // Puts the free camera a few steps in front of the player, where no block is in the way.
 void TestRunner::lookAtPlayer(const EntityPose& pose) {
     const glm::vec3 target = pose.position + glm::vec3(0.0f, 1.1f, 0.0f);
@@ -309,6 +605,7 @@ void TestRunner::addCamera(glm::vec3 position, float yaw, float pitch) {
 // The server checks every move for collisions, so a jump back through a hill would be refused. Goes
 // up, across and down instead, like the free camera could.
 void TestRunner::addReturnToStart(float yaw, float pitch) {
+    const std::shared_ptr<GameMode> before = addStartFlying();
     for (int leg = 0; leg < 3; leg++) {
         addAction("return to start", [this, leg] {
             constexpr float HIGH = 250.0f;
@@ -320,8 +617,9 @@ void TestRunner::addReturnToStart(float yaw, float pitch) {
         });
         addWait(0.2); // the server has to receive at least one move from here
     }
-    addAction("stand at start", [this, yaw, pitch] {
+    addAction("stand at start", [this, yaw, pitch, before] {
         game.freeCameraMode = false;
+        game.networking.sendSetGameMode(*before);
         game.player.setRotation(yaw, pitch);
     });
     addWait(0.5);
@@ -352,12 +650,9 @@ float TestRunner::findFreeDirection() const {
 
 void TestRunner::addScreenshot(const std::string& name) {
     steps.push_back({"screenshot " + name, [this, name] {
-        // Let one full frame pass so changes made by the step before are visible.
-        if (isFirstFrameOfStep) {
-            pendingScreenshot = name;
-            return false;
-        }
-        return true;
+        // Let a few frames pass so changes made by the step before are visible. Menus need two to find their size.
+        if (frameIndex - stepFirstFrame == 3) pendingScreenshot = name;
+        return frameIndex - stepFirstFrame > 3;
     }});
 }
 

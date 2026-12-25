@@ -21,6 +21,10 @@ namespace {
         ENetPeer* peer = nullptr;
         std::string name;
         uint16_t version;
+        InventoryStatePacket items;
+        PlayerStatusPacket status;
+        TeleportPacket teleport;
+        int teleports = 0;
         bool isLoggedIn = false, isDisconnected = false;
         std::string refusal;
         LoginAcceptedPacket login;
@@ -52,12 +56,14 @@ namespace {
         void sendBytes(const std::vector<uint8_t>& bytes, int channel) {
             enet_peer_send(peer, channel, enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE));
         }
+        uint8_t teleportCount = 0;
         void moveTo(glm::vec3 position, uint32_t sequence) {
             PlayerMovePacket packet;
             packet.sequenceID = sequence;
             packet.position = position;
             packet.yaw = 90.0f;
             packet.pitch = 10.0f;
+            packet.teleportCount = teleportCount;
             enet_peer_send(peer, 1, enet_packet_create(&packet, sizeof(packet), ENET_PACKET_FLAG_RELIABLE));
         }
 
@@ -83,6 +89,13 @@ namespace {
                     CHECK(length == sizeof(login));
                     std::memcpy(static_cast<void*>(&login), data, sizeof(login));
                     isLoggedIn = true;
+                } else if (const auto newItems = readPacket<InventoryStatePacket>(data, length); newItems && newItems->type == PacketType::InventoryState) {
+                    std::memcpy(static_cast<void*>(&items), data, sizeof(items));
+                } else if (static_cast<PacketType>(data[0]) == PacketType::PlayerStatus && length == sizeof(status)) {
+                    std::memcpy(static_cast<void*>(&status), data, sizeof(status));
+                } else if (static_cast<PacketType>(data[0]) == PacketType::Teleport && length == sizeof(teleport)) {
+                    std::memcpy(static_cast<void*>(&teleport), data, sizeof(teleport));
+                    teleports++;
                 } else if (static_cast<PacketType>(data[0]) == PacketType::ServerAuthoritativeState) {
                     std::memcpy(static_cast<void*>(&lastAnswer), data, sizeof(lastAnswer));
                 } else {
@@ -94,7 +107,7 @@ namespace {
                         in.read<EntityType>();
                         entityNames[id] = in.readString();
                     }
-                    if (type == PacketType::EntityDespawn) entityNames.erase(in.read<EntityId>());
+                    if (type == PacketType::EntityDespawn) entityNames.erase(readPacket<EntityDespawnPacket>(data, length)->id);
                     if (type == PacketType::EntityStates) {
                         in.read<DimensionId>();
                         in.read<uint32_t>();
@@ -121,6 +134,9 @@ namespace {
             const glm::ivec3 local = ChunkMath::localPosition(position);
             return it->second.get(local.x, local.y, local.z);
         }
+
+        template <typename Packet>
+        void send(const Packet& packet) { enet_peer_send(peer, 0, enet_packet_create(&packet, sizeof(packet), ENET_PACKET_FLAG_RELIABLE)); }
 
         void destroy(glm::ivec3 position) {
             DestroyBlockPacket packet;
@@ -160,10 +176,12 @@ namespace {
 
 void testStreamingAndEdits();
 void testRulesAndLogin();
+void testSurvival();
 
 int main() {
     testStreamingAndEdits();
     testRulesAndLogin();
+    testSurvival();
     return testResult();
 }
 
@@ -235,10 +253,19 @@ void testRulesAndLogin() {
             for (int i = 0; i < 5000; i++) {
                 std::vector<uint8_t> bytes(random() % 40);
                 for (uint8_t& byte : bytes) byte = static_cast<uint8_t>(random());
-                if (!bytes.empty()) bytes[0] = static_cast<uint8_t>(random() % 18);
+                if (!bytes.empty()) bytes[0] = static_cast<uint8_t>(random() % 40);
                 bob.sendBytes(bytes, static_cast<int>(random() % 2));
                 if (i % 100 == 0) waitFor({&ann, &bob}, [] { return true; });
             }
+            // Who leaves disappears for the others.
+            EntityId leaver = 0;
+            {
+                TestClient leaving("Leaver");
+                CHECK(waitFor({&ann, &bob, &leaving}, [&] { return leaving.isLoggedIn && ann.entityNames.contains(leaving.login.playerId); }));
+                leaver = leaving.login.playerId;
+            }
+            CHECK(waitFor({&ann, &bob}, [&] { return !ann.entityNames.contains(leaver); }));
+
             TestClient late("Late");
             CHECK(waitFor({&ann, &bob, &late}, [&] { return late.isLoggedIn; }));
 
@@ -343,4 +370,92 @@ void testStreamingAndEdits() {
 
     server.stop();
     serverThread.join();
+}
+
+// In survival the server decides how long digging takes, what is in the hands, and who is hurt.
+void testSurvival() {
+
+    ServerOptions options;
+    options.port = PORT;
+    options.readsConsole = false;
+    options.defaultMode = GameMode::SURVIVAL;
+    options.canChangeMode = false;
+    Server server(options);
+    std::thread serverThread([&server] { server.run(); });
+    {
+        TestClient ann("Ann");
+        CHECK(waitFor({&ann}, [&] { return ann.isLoggedIn && ann.columns.contains(ChunkMath::columnOf(ann.login.position)) && ann.status.health == 20; }));
+        // The first moves go down until the player stands.
+        uint32_t sequence = 1;
+        glm::vec3 start = ann.login.position;
+        glm::ivec3 ground = glm::ivec3(glm::floor(start)) - glm::ivec3(0, 1, 0);
+        while (!isSolid(ann.get(ground))) ground.y--;
+        start.y = ground.y + 1.0f;
+        ann.moveTo(start, sequence++);
+        const Block block = ann.get(ground);
+        const Item drop = dropOf(block, Item::NONE);
+        CHECK(drop != Item::NONE);
+
+        const auto breakAfter = [&](double seconds, bool announces) {
+            if (announces) {
+                StartDiggingPacket dig;
+                dig.position = ground;
+                ann.send(dig);
+            }
+            talkFor({&ann}, std::chrono::milliseconds(static_cast<int>(seconds * 1000)));
+            const int before = ann.updatesReceived;
+            ann.destroy(ground);
+            CHECK(waitFor({&ann}, [&] { return ann.updatesReceived > before; }));
+            return ann.get(ground) == Block::AIR;
+        };
+        CHECK(!breakAfter(0.0, false));  // without digging
+        CHECK(!breakAfter(0.1, true));   // too fast
+        CHECK(breakAfter(secondsToBreak(block, Item::NONE) + 0.05, true));
+        start.y -= 1.0f; // into the hole, where the item lies
+        ann.moveTo(start, sequence++);
+        CHECK(waitFor({&ann}, [&] { return ann.items.inventory.countOf(drop) == 1; }));
+
+        // Only what is in the hand can be placed, and it is gone afterwards.
+        ann.place(ground, Block::DIAMOND_BLOCK);
+        talkFor({&ann}, std::chrono::milliseconds(100));
+        CHECK(ann.get(ground) == Block::AIR);
+        TakeCreativePacket gift; // not allowed here
+        gift.slot = 1;
+        gift.item = Item::DIAMOND;
+        ann.send(gift);
+        SetGameModePacket creative;
+        creative.mode = GameMode::CREATIVE;
+        ann.send(creative);
+        CraftPacket craft;
+        craft.recipe = 0;
+        ann.send(craft);
+        talkFor({&ann}, std::chrono::milliseconds(100));
+        CHECK(ann.status.mode == GameMode::SURVIVAL && ann.items.inventory.countOf(Item::DIAMOND) == 0 && ann.items.inventory.countOf(drop) == 1);
+
+        // Falling from high up hurts, from very high up it kills. The dead come back at the start.
+        const auto fallFrom = [&](float height) {
+            const glm::vec3 low = ann.teleports ? ann.teleport.position : start;
+            const float step = height / 12.0f; // the server reads 100 packets per tick at most
+            for (float y = step; y < height; y += step) ann.moveTo(low + glm::vec3(0.0f, y, 0.0f), sequence++);
+            for (float y = height; y > -2.0f * step; y -= step) ann.moveTo(low + glm::vec3(0.0f, y, 0.0f), sequence++);
+        };
+        fallFrom(10.0f);
+        CHECK(waitFor({&ann}, [&] { return ann.status.health < 20; }));
+        CHECK(ann.status.health >= 8);
+        fallFrom(60.0f);
+        CHECK(waitFor({&ann}, [&] { return ann.status.health == 0; }));
+        ann.send(RespawnPacket{});
+        CHECK(waitFor({&ann}, [&] { return ann.teleports == 1 && ann.status.health == 20; }));
+
+        // A move from before the teleport is ignored, one that knows about it counts.
+        ann.moveTo(ann.teleport.position + glm::vec3(0.0f, 1.0f, 0.0f), sequence++);
+        talkFor({&ann}, std::chrono::milliseconds(100));
+        CHECK(ann.lastAnswer.lastProcessedInputSequenceID < sequence - 1);
+        ann.teleportCount = ann.teleport.teleportCount;
+        ann.moveTo(ann.teleport.position + glm::vec3(0.0f, 1.0f, 0.0f), sequence++);
+        CHECK(waitFor({&ann}, [&] { return ann.lastAnswer.lastProcessedInputSequenceID == sequence - 1; }));
+    }
+    server.stop();
+    serverThread.join();
+
 }

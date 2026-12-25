@@ -44,6 +44,11 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 3.8 Load test
 - [x] 4.1 One table for blocks and items
 - [x] 4.2 Own textures
+- [x] 4.3 Title screen, settings, pause, local server
+- [x] 4.4 HUD
+- [x] 4.5 Inventory
+- [x] 4.6 Tools, digging time, drops, recipes
+- [x] 4.7 First creatures
 
 ## Parked
 

@@ -15,6 +15,8 @@ struct EntityPose {
     float bodyYaw = 0.0f;     // the body follows the head with a delay
     float walkPhase = 0.0f;   // grows with the distance walked, swings arms and legs
     float walkAmount = 0.0f;  // 0 standing, 1 walking
+    Item heldItem = Item::NONE; // or the item itself, when it lies on the ground
+    bool isHurt = false;
 };
 
 // Moves the body behind the head and swings the limbs. Shared by the other players and your own
