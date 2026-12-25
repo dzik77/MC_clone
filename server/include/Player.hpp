@@ -3,6 +3,7 @@
 #include <enet/enet.h>
 #include <glm/glm.hpp>
 #include <hash.hpp>
+#include <Dimension.hpp>
 #include <EntityState.hpp>
 #include <Inventory.hpp>
 #include <cstdint>
@@ -14,7 +15,9 @@ struct Player {
     glm::vec3 position{0.0f};
     float yaw = 0.0f, pitch = 0.0f;
     bool onGround = false;
-    DimensionId dimension = 0;
+    DimensionId dimension = Dimension::NORMAL;
+    glm::vec3 wayBack{0.0f}; // see PlayerRecord
+    Creepiness creepiness = Creepiness::RARE;
     uint32_t lastProcessedInputSequenceID = 0;
     int packetsThisTick = 0, movesThisTick = 0;
     uint8_t teleportCount = 0; // moves with another count are from before the last teleport

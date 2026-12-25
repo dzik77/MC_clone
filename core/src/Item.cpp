@@ -66,7 +66,7 @@ const ItemInfo& infoOf(Item item) {
 }
 
 bool isKnownItem(Item item) {
-    if (isBlockItem(item)) return isKnownBlock(blockOf(item)) && isTargetable(blockOf(item));
+    if (isBlockItem(item)) return isKnownBlock(blockOf(item)) && isTargetable(blockOf(item)) && !isPortal(blockOf(item));
     return item >= Item::STICK && item < Item::END;
 }
 
@@ -86,6 +86,7 @@ Item dropOf(Block block, Item tool) {
     const BlockInfo& info = infoOf(block);
     const ItemInfo& held = infoOf(tool);
     if (info.toolLevel > 0 && (held.tool != info.tool || held.toolLevel < info.toolLevel)) return Item::NONE;
+    if (isPortal(block)) return Item::NONE;
     switch (block) {
         case Block::STONE: return itemOf(Block::COBBLESTONE);
         case Block::GRASS:

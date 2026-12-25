@@ -97,6 +97,7 @@ class Game{
         void startConnecting(const std::string& host, uint16_t port);
         void updateSession();
         void leaveWorld(const std::string& reason);
+        void enterWorld(); // after the login
         void applySettings();
         void updateCursor(); // free in menus, captured in the game
         void selectSlot(int slot);
@@ -109,6 +110,8 @@ class Game{
         SceneData scene;
         SceneRenderer::RainMap rainMap;
         double nextRainMap = 0.0;
+        glm::vec2 darkPlace{0.0f};  // where the Lamplighter is or was, and how far it is dark around it
+        float darkRadius = 0.0f;
         float skyAround = 1.0f;     // how open the sky is around the camera, changes slowly
         bool isTimeFrozen = false;  // tests compare pictures, then nothing may move by itself
         double shownSeconds = 0.0;  // moves water and clouds

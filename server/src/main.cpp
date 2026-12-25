@@ -22,6 +22,9 @@ int main(int argc, char** argv){
         options.defaultMode = commandLine.getString("--mode", "survival") == "creative" ? GameMode::CREATIVE : GameMode::SURVIVAL;
         options.canChangeMode = commandLine.getInt("--change-mode", 1) != 0;
         options.hasCreatures = commandLine.getInt("--creatures", 1) != 0;
+        options.hasStrangers = commandLine.getInt("--strangers", 1) != 0;
+        options.strangerRate = commandLine.getInt("--stranger-rate", 1);
+        options.startDimension = static_cast<DimensionId>(std::clamp(commandLine.getInt("--dimension", 0), 0, Dimension::COUNT - 1));
         options.fixedTime = commandLine.getInt("--time", -1);
         options.fixedRain = std::min(100, commandLine.getInt("--weather", -1));
         options.bindAddress = commandLine.getString("--bind", "");

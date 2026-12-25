@@ -21,7 +21,7 @@ int main() {
         // Every drop is something that can be carried.
         const Item drop = dropOf(block, Item::DIAMOND_PICKAXE);
         CHECK(drop == Item::NONE || isKnownItem(drop));
-        CHECK(isKnownItem(itemOf(block)) == !isLiquid(block));
+        CHECK(isKnownItem(itemOf(block)) == (!isLiquid(block) && !isPortal(block)));
     }
     CHECK(!isKnownBlock(Block::COUNT) && !isKnownItem(Item::NONE) && !isKnownItem(Item::END) && !isKnownItem(static_cast<Item>(200)));
     for (int i = static_cast<int>(Item::STICK); i < static_cast<int>(Item::END); i++) {

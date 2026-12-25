@@ -3,6 +3,12 @@
 #include <PacketType.hpp>
 #include <algorithm>
 
+World::World(WorldSave& save, DimensionId dimension, std::optional<glm::ivec2> spawn)
+    : save(save), dimension(dimension), terrain(dimension == Dimension::NORMAL ? std::make_unique<const TerrainGenerator>(save.getSeed()) : nullptr),
+      quietPlace(terrain ? nullptr : createQuietPlace(dimension, save.getSeed())),
+      generator(terrain ? static_cast<const ColumnGenerator&>(*terrain) : *quietPlace), spawnPlace(spawn),
+      workers(terrain ? WorkerPool::defaultThreadCount() : 2) {} // the quiet places are small and quickly made
+
 World::~World() {
     workers.stop(); // afterwards nothing is added to finished any more
     for (FinishedColumn& result : finished) releasePacket(result.packet);
@@ -51,7 +57,7 @@ void World::startJob(glm::ivec2 position, LoadedColumn& column) {
     column.jobId = nextJobId++;
     // The edits are looked up here, because the save belongs to the main thread.
     WorldSave::EditedSections edits;
-    if (!column.isGenerated) edits = save.getEdits(position);
+    if (!column.isGenerated) edits = save.getEdits(dimension, position);
     workers.submit(position, [this, position, jobId = column.jobId, isGenerated = column.isGenerated, blocks = column.blocks, climate = column.climate, edits = std::move(edits)]() mutable {
         if (!isGenerated) {
             const auto fresh = generator.generate(position);
@@ -105,6 +111,7 @@ void World::deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& se
 }
 
 void World::requestFarTile(FarTerrain::Id id, PlayerId player) {
+    if (!terrain) return; // there is no horizon
     const bool isNew = !farTiles.contains(id);
     FarTileEntry& tile = farTiles[id];
     tile.lastUsed = ++farTileCounter;
@@ -113,7 +120,7 @@ void World::requestFarTile(FarTerrain::Id id, PlayerId player) {
     if (!isNew) return;
     const glm::ivec2 middle = (id.origin() + FarTerrain::sizeOf(id.level) / 2) / WorldConfig::CHUNK_SIZE;
     workers.submitKept(middle, [this, id] {
-        const std::vector<uint8_t> bytes = FarTerrain::encode(*generator.generateFar(id));
+        const std::vector<uint8_t> bytes = FarTerrain::encode(*terrain->generateFar(id));
         ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE);
         packet->referenceCount = 1; // as in createPacket
         std::lock_guard<std::mutex> lock(finishedMutex);
@@ -194,7 +201,7 @@ glm::vec3 World::getSpawn() {
         // Friendly, flat land close to the middle, found with the cheap first step of the generator.
         for (const glm::ivec2& column : ChunkMath::columnsInRadius(80)) {
             const glm::ivec2 corner = column * WorldConfig::CHUNK_SIZE;
-            const auto land = generator.sampleLand(corner.x + MIDDLE, corner.y + MIDDLE, 1, 1)[0];
+            const auto land = terrain->sampleLand(corner.x + MIDDLE, corner.y + MIDDLE, 1, 1)[0];
             const bool isFriendly = land.biome == Biome::PLAINS || land.biome == Biome::FOREST || land.biome == Biome::BIRCH_FOREST || land.biome == Biome::SAVANNA;
             if (!isFriendly || land.mountain > 0.05f || land.height > WorldConfig::SEA_LEVEL + 25) continue;
             // On grass, not in a tree, and with hardly a slope around. Without the changes of players:
@@ -217,12 +224,38 @@ glm::vec3 World::getSpawn() {
     return {block.x + 0.5f, top + 1, block.z + 0.5f};
 }
 
+glm::vec3 World::findArrival(glm::vec2 near) const {
+    constexpr int FLOOR = Dimension::QUIET_FLOOR, SIZE = WorldConfig::CHUNK_SIZE;
+    const glm::ivec2 middle = ChunkMath::columnOf(glm::vec3(near.x, 0.0f, near.y));
+    float nearest = 1e9f;
+    glm::vec3 best(middle.x * SIZE + 4.5f, FLOOR + 1, middle.y * SIZE + 4.5f);
+    for (const glm::ivec2& offset : ChunkMath::columnsInRadius(4)) {
+        const ColumnBlocks blocks = copyColumn(middle + offset);
+        for (int z = 1; z < SIZE - 1; z++) for (int x = 1; x < SIZE - 1; x++) {
+            const glm::vec2 place(glm::vec2((middle + offset) * SIZE + glm::ivec2(x, z)) + 0.5f);
+            const float distance = glm::distance(place, near);
+            if (distance >= nearest) continue;
+            bool isFree = true, hasDoor = false;
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                isFree = isFree && isSolid(blocks.get(x + dx, FLOOR, z + dz));
+                for (int y = 1; y <= 2; y++) isFree = isFree && blocks.get(x + dx, FLOOR + y, z + dz) == Block::AIR;
+            }
+            for (int dz = 0; dz < SIZE; dz++) for (int dx = 0; dx < SIZE; dx++) hasDoor = hasDoor || isPortal(blocks.get(dx, FLOOR + 1, dz));
+            if (!isFree || hasDoor) continue;
+            nearest = distance;
+            best = glm::vec3(place.x, FLOOR + 1, place.y);
+        }
+        if (nearest < SIZE) break; // the other columns are further away
+    }
+    return best;
+}
+
 // The blocks of any column, loaded or not, with everything players have changed.
 ColumnBlocks World::copyColumn(glm::ivec2 position) const {
     auto it = columns.find(position);
     if (it != columns.end() && it->second.isGenerated) return it->second.blocks;
     ColumnBlocks blocks = std::move(generator.generate(position)->blocks);
-    for (const auto& [height, section] : save.getEdits(position)) blocks.sections[height] = section;
+    for (const auto& [height, section] : save.getEdits(dimension, position)) blocks.sections[height] = section;
     return blocks;
 }
 
@@ -259,7 +292,7 @@ void World::updateBlock(glm::ivec3 position, Block block) {
     const glm::ivec3 local = ChunkMath::localPosition(position);
     column.blocks.set(local.x, local.y, local.z, block);
     const int height = position.y / WorldConfig::CHUNK_SIZE;
-    save.storeSection(columnPosition, height, column.blocks.sections[height]);
+    save.storeSection(dimension, columnPosition, height, column.blocks.sections[height]);
 
     // The packet is out of date now. Players who still wait need a new one with the edit in it; for
     // everybody else it is made when the next player asks for the column.

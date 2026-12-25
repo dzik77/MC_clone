@@ -24,7 +24,10 @@
     X(wooden_pickaxe) X(stone_pickaxe) X(iron_pickaxe) X(diamond_pickaxe) \
     X(wooden_axe) X(stone_axe) X(iron_axe) X(diamond_axe) \
     X(wooden_shovel) X(stone_shovel) X(iron_shovel) X(diamond_shovel) \
-    X(wooden_sword) X(stone_sword) X(iron_sword) X(diamond_sword)
+    X(wooden_sword) X(stone_sword) X(iron_sword) X(diamond_sword) \
+    X(strange_stone) X(daylight) X(cold_light) X(door_frame) X(exit_sign) \
+    X(office_wall) X(office_wall_base) X(carpet) X(stained_carpet) X(ceiling_tile) X(light_panel) X(dead_panel) \
+    X(pool_tile) X(pool_trim) X(pool_light) X(asphalt) X(pavement) X(siding) X(roof_tiles) X(lit_window)
 
 #define ALL_TEXTURES(X) GRASS_TINTED_TEXTURES(X) FOLIAGE_TINTED_TEXTURES(X) WATER_TINTED_TEXTURES(X) PLAIN_TEXTURES(X)
 

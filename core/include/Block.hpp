@@ -16,6 +16,11 @@ enum class Block : uint8_t {
     GLASS, BRICKS, STONE_BRICKS, MOSSY_COBBLESTONE, CRAFTING_TABLE, BOOKSHELF, LAMP, TORCH, CACTUS,
     TALL_GRASS, FERN, DEAD_BUSH, POPPY, BUTTERCUP, BLUEBELL, DAISY, MUSHROOM, REEDS,
     IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK,
+    // Of the quiet places, see Dimension.hpp
+    STRANGE_STONE, DAYLIGHT_DOOR, COLD_DOOR, DOOR_FRAME, EXIT_SIGN,
+    OFFICE_WALL, OFFICE_WALL_BASE, CARPET, STAINED_CARPET, CEILING_TILE, LIGHT_PANEL, DEAD_PANEL,
+    POOL_TILE, POOL_TRIM, POOL_LIGHT,
+    ASPHALT, PAVEMENT, SIDING, ROOF_TILES, LIT_WINDOW,
     COUNT
 };
 
@@ -134,6 +139,30 @@ namespace BlockTable {
         set(IRON_BLOCK, cube("Block of iron", 12.0f, PICKAXE, 2, T::iron_block));
         set(GOLD_BLOCK, cube("Block of gold", 9.0f, PICKAXE, 3, T::gold_block));
         set(DIAMOND_BLOCK, cube("Block of diamond", 15.0f, PICKAXE, 3, T::diamond_block));
+
+        // Nobody can break the quiet places. STRANGE_STONE looks nearly like stone, but it stops nobody.
+        const auto fixed = [](const char* name, Texture all) { return cube(name, -1.0f, NONE, 0, all); };
+        const auto open = [](BlockInfo info) { info.isSolid = false; return info; };
+        set(STRANGE_STONE, open(seeThrough(fixed("Strange stone", T::strange_stone))));
+        set(DAYLIGHT_DOOR, shining(open(seeThrough(fixed("Daylight", T::daylight))), 13));
+        set(COLD_DOOR, shining(open(seeThrough(fixed("Cold light", T::cold_light))), 9));
+        set(DOOR_FRAME, fixed("Door frame", T::door_frame));
+        set(EXIT_SIGN, shining(fixed("Exit sign", T::exit_sign), 7));
+        set(OFFICE_WALL, fixed("Wallpaper", T::office_wall));
+        set(OFFICE_WALL_BASE, cube("Wallpaper with skirting", -1.0f, NONE, 0, T::office_wall_base, T::office_wall, T::office_wall));
+        set(CARPET, fixed("Carpet", T::carpet));
+        set(STAINED_CARPET, fixed("Stained carpet", T::stained_carpet));
+        set(CEILING_TILE, fixed("Ceiling tile", T::ceiling_tile));
+        set(LIGHT_PANEL, shining(fixed("Light panel", T::light_panel), 14));
+        set(DEAD_PANEL, fixed("Dead light panel", T::dead_panel));
+        set(POOL_TILE, fixed("White tiles", T::pool_tile));
+        set(POOL_TRIM, fixed("Blue tiles", T::pool_trim));
+        set(POOL_LIGHT, shining(fixed("Pool light", T::pool_light), 14));
+        set(ASPHALT, fixed("Asphalt", T::asphalt));
+        set(PAVEMENT, fixed("Pavement", T::pavement));
+        set(SIDING, fixed("Siding", T::siding));
+        set(ROOF_TILES, fixed("Roof tiles", T::roof_tiles));
+        set(LIT_WINDOW, shining(fixed("Lit window", T::lit_window), 10));
         return table;
     }
 
@@ -163,6 +192,9 @@ constexpr bool isLeaves(Block block) { return block >= Block::OAK_LEAVES && bloc
 constexpr bool needsGround(Block block) { return infoOf(block).shape == BlockShape::CROSS; }
 // Something a player can aim at and break: plants too, but not water.
 constexpr bool isTargetable(Block block) { return block != Block::AIR && !isLiquid(block); }
+
+// Whoever steps into one of these is somewhere else.
+constexpr bool isPortal(Block block) { return block == Block::STRANGE_STONE || block == Block::DAYLIGHT_DOOR || block == Block::COLD_DOOR; }
 
 constexpr Texture textureOf(Block block, Direction direction) {
     const BlockInfo& info = infoOf(block);

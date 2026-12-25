@@ -112,7 +112,7 @@ instant. Both are built from the same shared code. This page describes the code 
 // Content. Change the text here; the code below only draws it.
 // `code` inside text becomes code. "links" are the ids of parts it talks to.
 // ---------------------------------------------------------------------------------------------
-const STATE = "phase 6 (new world, light, weather, land up to the horizon)";
+const STATE = "phase 7 (new world, land up to the horizon, the quiet places)";
 
 const SIDES = {
   client: "Runs on each player's computer",
@@ -151,6 +151,9 @@ const PARTS = [
   {id: "far", side: "client", name: "Land far away", links: ["world", "renderer", "terrain", "net"],
    files: ["client/src/WorldGeneration/FarTerrainRenderer.cpp", "client/Shaders/vertexFar.glsl", "core/include/FarTerrain.hpp"],
    text: "Draws a coarse copy of the land from the edge of the real blocks up to 1536 blocks away. Asks the server for tiles, large ones first, and swaps each for four finer ones when it comes near."},
+  {id: "quiet", side: "server", name: "The quiet places", links: ["terrain"],
+   files: ["server/src/QuietPlaces.cpp", "server/include/QuietMaze.hpp", "core/include/Dimension.hpp"],
+   text: "Offices, pools and a street, each a world of its own. Rooms are connected so that every one can be reached, and a door home is never too far away."},
   {id: "scene", side: "client", name: "Sky, weather and light", links: ["game", "meshing"],
    files: ["client/src/Engine/SceneRenderer.cpp", "client/src/WorldGeneration/SectionLight.cpp", "client/Shaders/scene.glsl", "core/include/Weather.hpp"],
    text: "Sun, stars, clouds, fog and rain follow from the time alone. The light of lamps and sky is worked out together with each mesh and never saved."},
@@ -246,6 +249,7 @@ const CHANGES = [
   ["Change hills, coasts or sea level", "The splines in `server/src/TerrainGenerator.cpp`, `SEA_LEVEL` in `core/include/WorldConfig.hpp`"],
   ["Use another world", "`./server_app --seed 123`"],
   ["See further", "`RADIUS` in `core/include/FarTerrain.hpp` for the coarse land, `VIEW_RADIUS` in `core/include/WorldConfig.hpp` for real blocks, then build client and server again"],
+  ["Change the quiet places", "`server/src/QuietPlaces.cpp` for the rooms, `SceneData::setQuietPlace` for light and fog, `Creatures::thinkStranger` for who lives there"],
   ["Change a biome", "`chooseGround`, `treeDensity` and `chooseTree` in `server/src/TerrainGenerator.cpp`"],
   ["Change the sky or the fog", "`client/Shaders/fragmentSky.glsl`, `Game::updateScene` in `GameView.cpp`"],
   ["Change walking speed or jump height", "`client/include/Engine/Player.hpp`"],
@@ -280,6 +284,7 @@ const WORDS = [
   ["Indirect drawing", "The draw commands are data in a buffer. One call can then draw thousands of meshes."],
   ["Interpolation", "Drawing something between two known positions, so that 20 positions per second look smooth."],
   ["Level of detail (LOD)", "The further away something is, the coarser it is drawn. Here the land is made of pillars 2, 4 and 8 blocks wide."],
+  ["Dimension", "A world of its own with its own rules. The normal one is number 0, the quiet places are 1 to 3."],
   ["Reversed depth", "Near is 1 and far is 0. Together with floats this keeps surfaces apart even 1500 blocks away."],
   ["Mesh", "The triangles that show the surface of something."],
   ["Noise", "Random numbers that change smoothly from place to place. The basis of all terrain."],

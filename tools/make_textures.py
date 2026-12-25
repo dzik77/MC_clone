@@ -563,6 +563,144 @@ def bone(rng):
 
 
 # ------------------------------------------------------------------------------------------------
+# The quiet places
+# ------------------------------------------------------------------------------------------------
+
+@tile
+def strange_stone(rng):
+    """The stone of the caves, but mirrored and a little too smooth."""
+    image = TILES["stone"]().astype(float)[:, ::-1]
+    image[..., :3] = image[..., :3] * 0.8 + image[..., :3].mean((0, 1)) * 0.2 + np.array([4, -1, 5])
+    return image
+
+
+def glowing_door(rng, colors):
+    x = np.abs(np.mgrid[0:16, 0:16][1] - 7.5) / 8
+    return palette(np.clip(1.0 - x * 0.75 + rng.random((16, 16)) * 0.08, 0, 0.999), colors)
+
+
+add("daylight", lambda rng: glowing_door(rng, ["f2cf8a", "f8dfa6", "fdeec6", "fff9e6"]))
+add("cold_light", lambda rng: glowing_door(rng, ["7fa9b8", "9cc6d0", "c0e0e4", "e6f6f6"]))
+add("door_frame", lambda rng: palette(np.repeat(rng.random((1, 16)), 16, 0) * 0.6 + rng.random((16, 16)) * 0.3, ["4c4338", "574d40", "62574a"]))
+
+
+@tile
+def exit_sign(rng):
+    """A green sign with a running arrow, no letters."""
+    image = flat("1f7a4a")
+    image[[0, 15], :, :3] = image[:, [0, 15], :3] = hexcolor("d8e6da")
+    image[7:9, 3:11, :3] = hexcolor("effff2")
+    for i in range(4):
+        image[4 + i, 8 + i, :3] = image[11 - i, 8 + i, :3] = hexcolor("effff2")
+        image[4 + i, 9 + i, :3] = image[11 - i, 9 + i, :3] = hexcolor("effff2")
+    return image
+
+
+def wallpaper(rng):
+    """Faded stripes with a small mark that repeats."""
+    image = palette(rng.random((16, 16)) * 0.35 + 0.3 + 0.2 * smooth_noise(rng, 8), ["b8a24f", "c2ad59", "cbb765", "d2bf70"])
+    image[:, 0::8, :3] -= 12
+    image[:, 1::8, :3] -= 6
+    for x, y in ((4, 3), (12, 11)):
+        image[y, x - 1:x + 2, :3] -= 14
+        image[y - 1:y + 2, x, :3] -= 14
+    return image
+
+
+add("office_wall", wallpaper)
+
+
+@tile
+def office_wall_base(rng):
+    image = wallpaper(rng)
+    image[12:, :, :3] = hexcolor("8a7442") + rng.integers(-4, 5, (4, 16, 1))
+    image[12, :, :3] = hexcolor("a68e58")
+    return image
+
+
+def carpet_tile(rng, colors):
+    return palette(rng.random((16, 16)) * 0.8 + 0.2 * smooth_noise(rng, 4), colors)
+
+
+add("carpet", lambda rng: carpet_tile(rng, ["8f7d45", "98864c", "a08e53", "a8965a"]))
+add("stained_carpet", lambda rng: carpet_tile(rng, ["6a5a34", "74633a", "7e6c40", "8a7846"]))
+
+
+def ceiling(rng):
+    image = palette(rng.random((16, 16)) * 0.5 + 0.4, ["c2ba98", "ccc4a2", "d4ccab"])
+    for x, y in rng.integers(1, 15, (14, 2)):
+        image[y, x, :3] = hexcolor("a49c7c")
+    image[0, :, :3] = image[:, 0, :3] = hexcolor("948c70")
+    return image
+
+
+add("ceiling_tile", ceiling)
+
+
+def panel(rng, colors, frame):
+    y = np.mgrid[0:16, 0:16][0]
+    tubes = 1 - np.minimum(np.abs(y - 4.5), np.abs(y - 10.5)) / 5
+    image = palette(np.clip(tubes * 0.9 + rng.random((16, 16)) * 0.06, 0, 0.999), colors)
+    image[[0, 15], :, :3] = image[:, [0, 15], :3] = hexcolor(frame)
+    return image
+
+
+add("light_panel", lambda rng: panel(rng, ["ece6c0", "f6f1d2", "fdfae6", "ffffff"], "a8a080"))
+add("dead_panel", lambda rng: panel(rng, ["6e6a58", "7a7663", "86826e", "908c78"], "5a5646"))
+
+
+def tiled(rng, colors, gap):
+    """Small square tiles, 4x4 in one block."""
+    image = palette(np.kron(rng.random((4, 4)), np.ones((4, 4))) * 0.8 + rng.random((16, 16)) * 0.15, colors)
+    image[3::4, :, :3] = image[:, 3::4, :3] = hexcolor(gap)
+    return image
+
+
+add("pool_tile", lambda rng: tiled(rng, ["dfe8e6", "e6eeec", "edf3f1", "f3f8f6"], "bccbc9"))
+add("pool_trim", lambda rng: tiled(rng, ["3f8fa0", "4a9cac", "56a9b7", "66b6c2"], "a9c4c6"))
+
+
+@tile
+def pool_light(rng):
+    y, x = np.mgrid[0:16, 0:16] - 7.5
+    image = palette(np.clip(1 - np.hypot(x, y) / 13 + rng.random((16, 16)) * 0.05, 0, 0.999), ["a6e4e0", "c4f0ec", "e2faf7", "ffffff"])
+    image[[0, 15], :, :3] = image[:, [0, 15], :3] = hexcolor("b4c6c6")
+    return image
+
+
+add("asphalt", lambda rng: palette(rng.random((16, 16)), ["34353a", "3a3b40", "404147", "4b4c52"]))
+
+
+@tile
+def pavement(rng):
+    image = palette(rng.random((16, 16)) * 0.6 + 0.3 * smooth_noise(rng, 8), ["84837f", "8e8d89", "979691"])
+    image[15, :, :3] = image[:, 15, :3] = hexcolor("696864")
+    return image
+
+
+@tile
+def siding(rng):
+    """Boards that lie over each other, all painted in the same colour."""
+    y = np.mgrid[0:16, 0:16][0]
+    image = palette(rng.random((16, 16)) * 0.3 + 0.35, ["b9bdb4", "c2c6bd", "cbcfc6"])
+    image[y % 4 == 3, :3] = hexcolor("8d9189")
+    image[y % 4 == 0, :3] += 8
+    return image
+
+
+add("roof_tiles", lambda rng: masonry(rng, ["4a3c42", "54444a", "5e4d53"], "33292e", 4, 8))
+
+
+@tile
+def lit_window(rng):
+    y, x = np.mgrid[0:16, 0:16]
+    image = palette(np.clip(0.9 - y / 26 + rng.random((16, 16)) * 0.08, 0, 0.999), ["d89a48", "ecb45e", "f8cf7e", "ffe6a4"])
+    image[(x < 3) | (x > 12), :3] *= 0.86          # curtains
+    image[[0, 7, 15], :, :3] = image[:, [0, 7, 15], :3] = hexcolor("e6e4da")
+    return image
+
+
+# ------------------------------------------------------------------------------------------------
 # The skin of the players
 # ------------------------------------------------------------------------------------------------
 
@@ -641,6 +779,10 @@ def main():
     humanoid_skin("player", (222, 172, 134), (92, 54, 38), (54, 118, 122), (62, 66, 92), (48, 42, 46), (240, 240, 236), (52, 78, 110))
     humanoid_skin("ghoul", (134, 146, 128), (58, 62, 58), (78, 66, 60), (52, 50, 58), (38, 34, 34), (212, 196, 120), (120, 24, 20))
     grazer_skin()
+    # The Watcher has no face, the Lamplighter only two dull points where eyes would be.
+    dark = (20, 19, 23)
+    humanoid_skin("watcher", dark, dark, (24, 23, 28), dark, dark, dark, dark)
+    humanoid_skin("lamplighter", (58, 54, 48), (30, 28, 28), (38, 35, 34), (32, 30, 31), (24, 22, 23), (58, 54, 48), (214, 178, 96))
     folder = OUT / "tiles"
     folder.mkdir(exist_ok=True)
     listed = set(re.findall(r"\bX\((\w+)\)", (ROOT / "core/include/Textures.hpp").read_text())) - {"name"}

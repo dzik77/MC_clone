@@ -27,7 +27,9 @@ void EntityRenderer::initialize() {
     addGrazerBoxes();
     grazer.firstIndex = humanoid.indexCount;
     grazer.indexCount = static_cast<GLsizei>(indices.size()) - grazer.firstIndex;
-    ghoul = humanoid;
+    ghoul = watcher = lamplighter = humanoid;
+    watcher.skin = loadSkin("textures/skin_watcher.png");
+    lamplighter.skin = loadSkin("textures/skin_lamplighter.png");
     humanoid.skin = loadSkin("textures/skin_player.png");
     ghoul.skin = loadSkin("textures/skin_ghoul.png");
     grazer.skin = loadSkin("textures/skin_grazer.png");
@@ -86,7 +88,7 @@ void EntityRenderer::clean() {
     glDeleteVertexArrays(1, &vertexArray);
     glDeleteBuffers(1, &vertexBuffer);
     glDeleteBuffers(1, &indexBuffer);
-    for (const Model& model : {humanoid, ghoul, grazer}) glDeleteTextures(1, &model.skin);
+    for (const Model& model : {humanoid, ghoul, grazer, watcher, lamplighter}) glDeleteTextures(1, &model.skin);
 }
 
 void EntityRenderer::addBox(Part part, glm::vec3 size, glm::vec3 origin, glm::vec2 uvOffset) {
@@ -176,7 +178,11 @@ glm::mat4 EntityRenderer::getBodyTransform(const EntityPose& pose) {
     // A yaw of 0 looks towards +x, the model towards +z.
     glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position);
     model = glm::rotate(model, glm::radians(90.0f - pose.bodyYaw), glm::vec3(0, 1, 0));
-    return pose.type == EntityType::GRAZER ? model : glm::scale(model, glm::vec3(MODEL_SCALE));
+    if (pose.type == EntityType::GRAZER) return model;
+    // The strangers have the shape of people, but not their proportions.
+    if (pose.type == EntityType::WATCHER) return glm::scale(model, glm::vec3(0.72f, 1.35f, 0.72f));
+    if (pose.type == EntityType::LAMPLIGHTER) return glm::scale(model, glm::vec3(0.95f, 1.45f, 0.8f));
+    return glm::scale(model, glm::vec3(MODEL_SCALE));
 }
 
 glm::mat4 EntityRenderer::getHandTransform(const EntityPose& pose, bool isFlat) {
@@ -188,6 +194,16 @@ glm::mat4 EntityRenderer::getHandTransform(const EntityPose& pose, bool isFlat) 
     return glm::translate(glm::scale(hand, glm::vec3(0.8f)), glm::vec3(-0.15f, -0.2f, -0.5f));
 }
 
+const EntityRenderer::Model& EntityRenderer::modelOf(EntityType type) const {
+    switch (type) {
+        case EntityType::GRAZER: return grazer;
+        case EntityType::GHOUL: return ghoul;
+        case EntityType::WATCHER: return watcher;
+        case EntityType::LAMPLIGHTER: return lamplighter;
+        default: return humanoid;
+    }
+}
+
 void EntityRenderer::draw(const std::vector<EntityPose>& poses) const {
     if (poses.empty()) return;
     shader.use();
@@ -195,7 +211,7 @@ void EntityRenderer::draw(const std::vector<EntityPose>& poses) const {
     glBindVertexArray(vertexArray);
     for (const EntityPose& pose : poses) {
         if (pose.type == EntityType::ITEM) continue; // see ItemRenderer
-        const Model& model = pose.type == EntityType::GRAZER ? grazer : pose.type == EntityType::GHOUL ? ghoul : humanoid;
+        const Model& model = modelOf(pose.type);
         glBindTextureUnit(0, model.skin);
         shader.setMat4("model", getBodyTransform(pose));
         shader.setVec3("tint", pose.isHurt ? glm::vec3(1.0f, 0.45f, 0.45f) : glm::vec3(1.0f));

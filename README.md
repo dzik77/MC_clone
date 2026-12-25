@@ -10,6 +10,7 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Poziom morza `y = 128`, wysokość świata 512 bloków (kolumny chunków 16×512×16)
 - Drzewa i rośliny zależne od biomu, rozmieszczane deterministycznie z seeda
 - Dzień i noc, chmury, deszcz i śnieg, wspólne dla wszystkich graczy
+- Trzy „ciche miejsca” (nieskończone biura, baseny, ulica o zmierzchu) z własnymi zasadami, światłem i zapisem
 - Generowanie i kompresja terenu w puli wątków dopasowanej do procesora, najpierw najbliżej graczy
 - Oszczędne przechowywanie bloków: paleta i 0, 4 lub 8 bitów na blok
 

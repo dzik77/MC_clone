@@ -32,7 +32,8 @@ void Game::updateScene(const glm::mat4& view, float seconds) {
 
     if (!isTimeFrozen) shownSeconds += seconds;
     const glm::vec3 camera(glm::inverse(view)[3]);
-    const float rain = std::max(playerState.shownRain, 0.0f);
+    const bool isQuiet = Dimension::isQuiet(playerState.dimension);
+    const float rain = isQuiet ? 0.0f : std::max(playerState.shownRain, 0.0f);
     scene.viewProjection = projection * view;
     scene.directionOfPixel = glm::inverse(projection * glm::mat4(glm::mat3(view)));
     scene.cameraPosition = glm::vec4(camera, static_cast<float>(std::fmod(shownSeconds, 3600.0)));
@@ -46,6 +47,20 @@ void Game::updateScene(const glm::mat4& view, float seconds) {
     const World::LocalClimate climate = world.getClimateAt(camera);
     const float swampAir = climate.biome == Biome::SWAMP ? 0.0025f : 0.0f;
     scene.fog = glm::vec4(VIEW * 0.72f, VIEW * 0.96f, (0.00022f + 0.0045f * rain + swampAir) * skyAround, 0.0f);
+
+    scene.lamps = glm::vec4(0.0f);
+    if (isQuiet) {
+        scene.setQuietPlace(playerState.dimension);
+        // Around the Lamplighter all lights go out. When it is gone, they slowly come back.
+        const std::vector<EntityPose>& poses = entities.getPoses();
+        const auto lamplighter = std::find_if(poses.begin(), poses.end(), [](const EntityPose& pose) { return pose.type == EntityType::LAMPLIGHTER; });
+        if (lamplighter != poses.end()) darkPlace = {lamplighter->position.x, lamplighter->position.z};
+        darkRadius = std::clamp(darkRadius + (lamplighter != poses.end() ? seconds : -seconds) * 8.0f, 0.0f, 30.0f);
+        const bool doesFlicker = settings.creepiness > 0 && playerState.dimension == Dimension::OFFICES;
+        scene.lamps = glm::vec4(darkPlace, darkRadius, doesFlicker ? 1.0f : 0.0f);
+    } else {
+        darkRadius = 0.0f;
+    }
 
     const Block block = static_cast<const IWorldAccessor&>(world).getBlockAt(glm::floor(camera));
     scene.inside = glm::vec4(0.0f);
@@ -119,7 +134,7 @@ void Game::drawWorld(float seconds) {
 
     shaderWorld.use();
     world.renderTransparent();
-    if (playerState.shownRain > 0.0f && scene.inside.w == 0.0f) {
+    if (!Dimension::isQuiet(playerState.dimension) && playerState.shownRain > 0.0f && scene.inside.w == 0.0f) {
         updateRainMap(camera);
         sceneRenderer.drawRain(playerState.shownRain);
     }
@@ -127,7 +142,8 @@ void Game::drawWorld(float seconds) {
 
     if (!freeCameraMode && showsHud) drawOutline();
     if (!freeCameraMode && showsHud && viewMode == ViewMode::FirstPerson) drawHeldItem();
-    screenBuffer.present();
+    if (Dimension::isQuiet(playerState.dimension)) screenBuffer.presentFaded(scene.cameraPosition.w);
+    else screenBuffer.present();
     if (showsEntities) drawNameTags(entities.getPoses(), projection * view, camera, world);
 #ifdef DEBUG
     world.renderDebugWindow(player.getPosition());

@@ -13,5 +13,5 @@ uniform vec2 light; // from the sky and from lamps, 0 to 1
 void main() {
     vec4 color = texture(skin, TexCoords);
     if (color.a < 0.5) discard;
-    FragColor = vec4(addFog(color.rgb * Shade * tint * lightColor(light.x, light.y), WorldPosition), 1.0);
+    FragColor = vec4(addFog(color.rgb * Shade * tint * lightColor(light.x, light.y * lampsAt(WorldPosition)), WorldPosition), 1.0);
 }

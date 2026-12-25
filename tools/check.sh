@@ -2,8 +2,8 @@
 # The gate every step has to pass: build, unit tests, and the smoke test on both GPUs.
 # A failed build stops it at once, so old binaries are never tested by mistake.
 #
-#   tools/check.sh           about 20 seconds
-#   tools/check.sh --asan    also the sanitizer build with its own smoke test, about a minute
+#   tools/check.sh           about a minute
+#   tools/check.sh --asan    also the sanitizer build with its own smoke test
 #   tools/check.sh --compare <folder>   also compare the pictures with an earlier run
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -36,39 +36,53 @@ grep "warning:" "$logs/build.log" | grep -v -E "_deps|deps/|fastsimd" | sort -u 
 report build $code "$logs/build.log"
 [ $code -eq 0 ] || exit 1
 
-# These do not depend on each other. The sanitizer build runs with low priority next to them.
-ctest --test-dir build-release -j 8 --output-on-failure > "$logs/ctest.log" 2>&1 & unit=$!
-tools/play_test.py smoke --out test-output/smoke-nvidia > "$logs/nvidia.log" 2>&1 & nvidia=$!
-tools/play_test.py smoke --gpu integrated --bots 4 --out test-output/smoke-integrated > "$logs/integrated.log" 2>&1 & integrated=$!
-tools/play_test.py movement --out test-output/movement > "$logs/movement.log" 2>&1 & movement=$!
-tools/play_test.py players --bots 6 --out test-output/players > "$logs/players.log" 2>&1 & players=$!
-tools/play_test.py menus --out test-output/menus > "$logs/menus.log" 2>&1 & menus=$!
-tools/play_test.py survival --server-args "--mode survival" --out test-output/survival > "$logs/survival.log" 2>&1 & survival=$!
-tools/play_test.py animals --server-args "--mode survival --creatures 1" --out test-output/animals > "$logs/animals.log" 2>&1 & animals=$!
-tools/play_test.py monsters --server-args "--mode survival --creatures 1 --time 54000" --out test-output/monsters > "$logs/monsters.log" 2>&1 & monsters=$!
-tools/play_test.py light --out test-output/light > "$logs/light.log" 2>&1 & light=$!
-tools/play_test.py swim --server-args "--spawn-x -64 --spawn-z -64" --out test-output/swim > "$logs/swim.log" 2>&1 & swim=$!
-tools/play_test.py look --server-args "--spawn-x 320 --spawn-z 592 --weather 100 --time 35300" --out test-output/weather > "$logs/weather.log" 2>&1 & weather=$!
-tools/play_test.py travel --out test-output/travel > "$logs/travel.log" 2>&1 & travel=$!
-if $with_asan; then
-    (nice bash -c "$(declare -f build); build build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined" \
+# Runs one check in the background and remembers it. finish waits for all of them and reports.
+names=() pids=() files=()
+start() { # name, log, command...
+    local name=$1 log=$logs/$2.log; shift 2
+    "$@" > "$log" 2>&1 &
+    names+=("$name") pids+=($!) files+=("$log")
+}
+play() { # name, scenario, folder, further options
+    local name=$1 scenario=$2 folder=$3; shift 3
+    start "$name" "$folder" tools/play_test.py "$scenario" --out "test-output/$folder" "$@"
+}
+finish() {
+    for i in "${!pids[@]}"; do wait "${pids[$i]}"; report "${names[$i]}" $? "${files[$i]}"; done
+    names=() pids=() files=()
+}
+sanitizers() {
+    build build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined \
         && ctest --test-dir build-asan -j 8 --output-on-failure \
         && tools/play_test.py smoke --build build-asan --gpu integrated --bots 2 --out test-output/asan \
-        && ! grep -hE "ERROR: AddressSanitizer|runtime error" test-output/asan/*.log) > "$logs/asan.log" 2>&1 & asan=$!
-fi
-wait $unit; report "unit tests" $? "$logs/ctest.log"
-wait $nvidia; report "smoke on NVIDIA" $? "$logs/nvidia.log"
-wait $integrated; report "smoke on the integrated GPU with 4 bots" $? "$logs/integrated.log"
-wait $movement; report "movement at different frame rates" $? "$logs/movement.log"
-wait $players; report "other players" $? "$logs/players.log"
-wait $menus; report "menus" $? "$logs/menus.log"
-wait $survival; report "survival" $? "$logs/survival.log"
-wait $animals; report "animals" $? "$logs/animals.log"
-wait $monsters; report "monsters" $? "$logs/monsters.log"
-wait $light; report "light in a cave" $? "$logs/light.log"
-wait $swim; report "swimming" $? "$logs/swim.log"
-wait $weather; report "snow at sunset" $? "$logs/weather.log"
-wait $travel; report "a long flight" $? "$logs/travel.log"
-if $with_asan; then wait $asan; report "sanitizers" $? "$logs/asan.log"; fi
+        && ! grep -hE "ERROR: AddressSanitizer|runtime error" test-output/asan/*.log
+}
+
+# First those that measure how smoothly something moves. With twenty games running at once they would
+# only measure how busy the computer is.
+play "movement at different frame rates" movement movement
+play "other players" players players --bots 6
+play "a long flight" travel travel
+finish
+
+# The others do not depend on each other or on time.
+start "unit tests" ctest ctest --test-dir build-release -j 8 --output-on-failure
+play "smoke on NVIDIA" smoke smoke-nvidia
+play "smoke on the integrated GPU with 4 bots" smoke smoke-integrated --gpu integrated --bots 4
+play "menus" menus menus
+play "survival" survival survival --server-args "--mode survival"
+play "animals" animals animals --server-args "--mode survival --creatures 1"
+play "monsters" monsters monsters --server-args "--mode survival --creatures 1 --time 54000"
+play "light in a cave" light light
+play "swimming" swim swim --server-args "--spawn-x -64 --spawn-z -64"
+play "snow at sunset" look weather --server-args "--spawn-x 320 --spawn-z 592 --weather 100 --time 35300"
+play "through a door in the forest" quiet quiet-door --server-args "--spawn-x 320 --spawn-z 150 --strangers 0"
+play "the offices" quiet quiet-offices --server-args "--dimension 1 --spawn-x -30 --spawn-z -70 --strangers 0"
+play "the pools" quiet quiet-pools --server-args "--dimension 2 --spawn-x 8 --spawn-z 8 --strangers 0"
+play "the street" quiet quiet-street --server-args "--dimension 3 --spawn-x 8 --spawn-z 8 --strangers 0"
+play "strangers" strangers strangers --server-args "--dimension 1 --spawn-x -30 --spawn-z -70 --stranger-rate 70"
+play "the night of the animals" oddnight oddnight --server-args "--creatures 1 --time 342500"
+if $with_asan; then start "sanitizers" asan nice bash -c "$(declare -f build sanitizers); sanitizers"; fi
+finish
 [ -z "$compare" ] || tools/compare_images.py "$compare" test-output/smoke-nvidia
 exit $failures

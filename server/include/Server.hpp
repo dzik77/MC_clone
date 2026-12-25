@@ -30,6 +30,9 @@ struct ServerOptions {
     GameMode defaultMode = GameMode::CREATIVE; // for players who are new in this world
     bool canChangeMode = true;      // players may switch between survival and creative
     bool hasCreatures = false;
+    bool hasStrangers = false;      // something may be there in the quiet places
+    int strangerRate = 1;           // how many times as often, for tests
+    DimensionId startDimension = Dimension::NORMAL; // of players who are new in this world
     int64_t fixedTime = -1;         // stops the sun, in ticks; negative lets it move
     int fixedRain = -1;             // 0 to 100 percent keeps the weather as it is; negative lets it change
     std::optional<glm::ivec2> spawn; // x and z where new players start, empty means a friendly place
@@ -72,12 +75,14 @@ class Server{
         // Empty when the player may do this, otherwise the reason against it.
         std::string checkEdit(const Player& player, glm::ivec3 position, Block block) const;
         void editBlock(PlayerId authorId, glm::ivec3 position, Block block);
-        void changeBlock(glm::ivec3 position, Block block); // and tells everybody who can see it
-        void breakBlock(glm::ivec3 position, Item tool, bool dropsItems);
+        void changeBlock(DimensionId dimension, glm::ivec3 position, Block block); // and tells everybody who can see it
+        void breakBlock(DimensionId dimension, glm::ivec3 position, Item tool, bool dropsItems);
         void handleInventoryPacket(PlayerId id, Player& player, const uint8_t* data, size_t length);
         void attack(Player& player, EntityId target);
         void hurtPlayer(Player& player, float damage);
-        void teleport(Player& player, glm::vec3 position, float yaw, float pitch);
+        void teleport(PlayerId id, Player& player, DimensionId dimension, glm::vec3 position, float yaw, float pitch);
+        void usePortal(PlayerId id, Player& player);
+        void leaveColumns(PlayerId id, Player& player);
         template <typename Packet>
         static void send(ENetPeer* peer, const Packet& packet) { sendBytes(peer, 0, &packet, sizeof(Packet), ENET_PACKET_FLAG_RELIABLE); }
         static void sendBytes(ENetPeer* peer, int channel, const void* data, size_t length, uint32_t flags);
@@ -99,7 +104,7 @@ class Server{
         void sendColumns();
         void sendEntities();
         void updateCreatures();
-        void updatePlayer(Player& player);
+        void updatePlayer(PlayerId id, Player& player);
         void sendPlayerChanges(Player& player);
         void savePlayersAndWorld();
         void runConsoleCommands();
@@ -116,7 +121,12 @@ class Server{
         static constexpr int MAX_COLUMNS_REQUESTED_PER_TICK = 50; // per player
         const std::vector<glm::ivec2> streamOffsets = ChunkMath::columnsInRadius(WorldConfig::STREAM_RADIUS);
         WorldSave save;
-        World world{save, options.spawn}; // after save: stops before it
+        // After save: they stop before it. The quiet places begin to exist when the first player enters.
+        std::array<std::unique_ptr<World>, Dimension::COUNT> worlds;
+        World& worldOf(DimensionId dimension);
+        std::array<World*, Dimension::COUNT> getWorlds() const { return {worlds[0].get(), worlds[1].get(), worlds[2].get(), worlds[3].get()}; }
+        World& worldOf(const Player& player) { return worldOf(player.dimension); }
+        const World& worldOf(const Player& player) const { return *worlds[player.dimension]; }
 
         Creatures creatures;
 

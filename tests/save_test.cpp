@@ -14,10 +14,10 @@ int main() {
     const glm::ivec2 negative(-1, -33), positive(40, 5);
     {
         WorldSave save(folder, 123);
-        CHECK(save.getEdits(negative).empty());
-        save.storeSection(negative, 0, column.sections[0]);
-        save.storeSection(negative, 12, column.sections[12]);
-        save.storeSection(positive, 12, column.sections[12]);
+        CHECK(save.getEdits(Dimension::NORMAL, negative).empty());
+        save.storeSection(Dimension::NORMAL, negative, 0, column.sections[0]);
+        save.storeSection(Dimension::NORMAL, negative, 12, column.sections[12]);
+        save.storeSection(Dimension::NORMAL, positive, 12, column.sections[12]);
         PlayerRecord ann;
         ann.position = {1.5f, 70.0f, -8.25f};
         ann.inventory.add(Item::DIAMOND, 70);
@@ -35,17 +35,17 @@ int main() {
         save.saveChanges();
         // Edits after the save was started belong to the next one.
         column.set(1, 2, 4, Block::DIRT);
-        save.storeSection(negative, 0, column.sections[0]);
+        save.storeSection(Dimension::NORMAL, negative, 0, column.sections[0]);
     }
     {
         WorldSave save(folder, 999);
         CHECK(save.getSeed() == 123); // the world keeps its seed
-        const auto edits = save.getEdits(negative);
+        const auto edits = save.getEdits(Dimension::NORMAL, negative);
         CHECK(edits.size() == 2);
         CHECK(edits.at(0)->get(1, 2, 3) == Block::STONE && edits.at(0)->get(1, 2, 4) == Block::DIRT);
         CHECK(edits.at(12)->get(15, 8, 0) == Block::OAK_LOG);
-        CHECK(save.getEdits(positive).size() == 1);
-        CHECK(save.getEdits({0, 0}).empty());
+        CHECK(save.getEdits(Dimension::NORMAL, positive).size() == 1);
+        CHECK(save.getEdits(Dimension::NORMAL, {0, 0}).empty());
         CHECK(save.findPlayer("Ann") && save.findPlayer("Ann")->position == glm::vec3(1.5f, 70.0f, -8.25f));
         CHECK(save.findPlayer("Ann")->inventory.countOf(Item::DIAMOND) == 70 && save.worldTime == 777);
         CHECK(!save.findPlayer("Bob"));
@@ -65,7 +65,7 @@ int main() {
         // A write that fails is tried again. A folder in the way makes it fail.
         const fs::path blocked = folder / "regions" / "3.3.region";
         fs::create_directories(blocked / "something");
-        save.storeSection({100, 100}, 2, column.sections[0]);
+        save.storeSection(Dimension::NORMAL, {100, 100}, 2, column.sections[0]);
         save.saveChanges();
         save.waitUntilWritten();
         CHECK(fs::is_directory(blocked));
@@ -79,16 +79,16 @@ int main() {
     std::ofstream(folder / "players.dat", std::ios::binary) << "nonsense";
     {
         WorldSave save(folder, 1);
-        CHECK(save.getEdits(negative).empty());
-        CHECK(save.getEdits(positive).size() == 1); // the other region is not affected
+        CHECK(save.getEdits(Dimension::NORMAL, negative).empty());
+        CHECK(save.getEdits(Dimension::NORMAL, positive).size() == 1); // the other region is not affected
         CHECK(!save.findPlayer("Ann"));
-        save.storeSection(negative, 3, column.sections[0]);
+        save.storeSection(Dimension::NORMAL, negative, 3, column.sections[0]);
     }
     CHECK(fs::exists(file.string() + ".damaged") && fs::exists(file));
     fs::remove_all(folder); // made by this test
 
     WorldSave memoryOnly("", 5);
-    memoryOnly.storeSection({0, 0}, 1, column.sections[0]);
-    CHECK(memoryOnly.getEdits({0, 0}).size() == 1);
+    memoryOnly.storeSection(Dimension::NORMAL, {0, 0}, 1, column.sections[0]);
+    CHECK(memoryOnly.getEdits(Dimension::NORMAL, {0, 0}).size() == 1);
     return testResult();
 }

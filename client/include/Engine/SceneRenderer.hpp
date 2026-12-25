@@ -1,4 +1,5 @@
 #pragma once
+#include <Dimension.hpp>
 #include <Engine/Shaders.hpp>
 #include <glm/glm.hpp>
 #include <array>
@@ -8,10 +9,12 @@
 // same order, they are explained there.
 struct SceneData {
     glm::mat4 viewProjection{1.0f}, directionOfPixel{1.0f};
-    glm::vec4 cameraPosition{0.0f}, skyLight{1.0f, 1.0f, 1.0f, 0.0f}, lampLight{1.0f}, zenith{0.0f}, horizon{0.0f}, sunDirection{0.0f}, fog{0.0f}, inside{0.0f};
+    glm::vec4 cameraPosition{0.0f}, skyLight{1.0f, 1.0f, 1.0f, 0.0f}, lampLight{1.0f}, zenith{0.0f}, horizon{0.0f}, sunDirection{0.0f}, fog{0.0f}, inside{0.0f}, lamps{0.0f};
 
     // The sky and its light at a time of day. How much it rains goes from 0 to 1.
     void setSky(double worldTime, float rain);
+    // One of the quiet places: no sun, no weather, always the same hour
+    void setQuietPlace(DimensionId dimension);
     // The light on a surface, with the same result as lightColor in scene.glsl
     glm::vec3 lightColor(float sky, float lamps) const;
 };

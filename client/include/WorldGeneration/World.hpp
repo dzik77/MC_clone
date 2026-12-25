@@ -1,5 +1,6 @@
 #pragma once
 #include <ChunkMath.hpp>
+#include <Dimension.hpp>
 #include <Engine/Networking.hpp>
 #include <IWorldAccesor.hpp>
 #include <WorkerPool.hpp>
@@ -65,6 +66,8 @@ class World : public IWorldAccessor {
         size_t getColumnCount() const { return columns.size(); }
         // Forgets everything, before entering another world.
         void clear();
+        // The same, and the world is another place from now on. How far one can see depends on it.
+        void enter(DimensionId dimension);
         uint64_t getFacesDrawn() const { return renderer.getFacesDrawn() + far.getFacesDrawn(); }
         double getLongestSearch() const { return renderer.getLongestSearch(); }
         void setCullingEnabled(bool isEnabled) { renderer.isCullingEnabled = isEnabled; }
@@ -86,7 +89,7 @@ class World : public IWorldAccessor {
         void uploadFinishedMeshes();
 
         // Columns in view relative to the player, nearest first
-        const std::vector<glm::ivec2> viewOffsets = ChunkMath::columnsInRadius(WorldConfig::VIEW_RADIUS);
+        std::vector<glm::ivec2> viewOffsets = ChunkMath::columnsInRadius(WorldConfig::VIEW_RADIUS);
 
         WorldRenderer renderer; // declared before the columns: they give their GPU memory back when destroyed
         FarTerrainRenderer far;
@@ -96,6 +99,7 @@ class World : public IWorldAccessor {
         glm::mat4 lastViewProjection{1.0f};
         glm::vec3 lastCamera{0.0f};
         ColumnMap columns;
+        int firstValidTimestamp = 1; // older meshes belong to a world that was cleared
         int nextTimestamp = 1; // grows with every mesh job, so that old results can be told from new ones
         void forgetLight(glm::ivec2 column); // after a change there
         bool hasUnloaded = false;

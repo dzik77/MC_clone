@@ -63,6 +63,9 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 6.1 Distant terrain
 - [x] 6.2 No gaps, reversed depth
 - [x] 6.3 Benchmark: 0.70 ms at radius 96, baseline 0.89 ms at radius 32
+- [x] 7.1 Dimensions, 7.2 offices, 7.3 ways in and out, 7.4 strangers, 7.5 pools, 7.6 street, 7.7 small things, 7.8 look
+- [ ] Benchmark of phase 7 (the first one was measured while the reviewer used the GPU), then tag `night-phase-7`
+- [ ] Findings of the review of phase 6
 
 ## Parked
 
@@ -70,7 +73,7 @@ Nothing yet.
 
 ## How to work on this
 
-- Gate for every step: `tools/check.sh --asan` (25 s). Add `--compare <folder>` with an earlier copy of
+- Gate for every step: `tools/check.sh --asan` (100 s). Add `--compare <folder>` with an earlier copy of
   `test-output/smoke-nvidia` when the picture must not change.
 - Speed: `tools/benchmark.py "<step>"` (50 s, run it alone). `--skip-integrated` except once per phase.
 - Commit with `git add -A . ':!deps/FastNoise2'`: the edit in that submodule belongs to the owner.

@@ -1,9 +1,11 @@
 #pragma once
 #include <ColumnBlocks.hpp>
+#include <Dimension.hpp>
 #include <EntityState.hpp>
 #include <Inventory.hpp>
 #include <WorkerPool.hpp>
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <filesystem>
 #include <glm/glm.hpp>
 #include <hash.hpp>
@@ -22,9 +24,10 @@ struct PlayerRecord {
     DimensionId dimension = 0;
     uint8_t selectedSlot = 0;
     uint8_t unused = 0; // records are written byte for byte
+    glm::vec3 wayBack{0.0f}; // where in the normal world the player left it. All zero means nowhere.
     Inventory inventory;
 };
-static_assert(sizeof(PlayerRecord) == 28 + 4 * Inventory::SLOTS);
+static_assert(sizeof(PlayerRecord) == 40 + 4 * Inventory::SLOTS);
 
 // Something lying on the ground.
 struct ItemRecord {
@@ -58,9 +61,9 @@ class WorldSave {
         int getSeed() const { return seed; }
         uint64_t worldTime = 3600; // in ticks, saved with the world. A new one begins in the early morning.
 
-        void storeSection(glm::ivec2 column, int height, SectionPtr section);
+        void storeSection(DimensionId dimension, glm::ivec2 column, int height, SectionPtr section);
         // Empty when the column looks the way the generator made it.
-        EditedSections getEdits(glm::ivec2 column) const;
+        EditedSections getEdits(DimensionId dimension, glm::ivec2 column) const;
 
         void storePlayer(const std::string& name, const PlayerRecord& record);
         std::optional<PlayerRecord> findPlayer(const std::string& name) const;
@@ -81,7 +84,9 @@ class WorldSave {
             bool hasChanged = false;
         };
         static glm::ivec2 regionOf(glm::ivec2 column) { return {column.x >> 5, column.y >> 5}; }
-        void loadRegion(const std::filesystem::path& file);
+        using Regions = ankerl::unordered_dense::map<glm::ivec2, Region, IVec2Hash>;
+        std::filesystem::path folderOf(DimensionId dimension) const;
+        void loadRegion(Regions& regions, const std::filesystem::path& file);
         void loadPlayers();
         void lockFolder();
         std::vector<uint8_t> packSettings() const;
@@ -90,14 +95,14 @@ class WorldSave {
 
         std::filesystem::path folder;
         int seed;
-        ankerl::unordered_dense::map<glm::ivec2, Region, IVec2Hash> regions;
+        std::array<Regions, Dimension::COUNT> regions;
         std::map<std::string, PlayerRecord> players;
         std::vector<ItemRecord> items;
         bool havePlayersChanged = false;
         int lockFile = -1;
 
         std::mutex failedMutex; // protects the two below, which the writer thread fills
-        std::vector<glm::ivec2> failedRegions;
+        std::vector<std::pair<DimensionId, glm::ivec2>> failedRegions;
         bool havePlayersFailed = false;
 
         WorkerPool writer{1}; // one thread, so files are written in the order they changed

@@ -3,6 +3,8 @@
 #include <WorldSave.hpp>
 #include <World.hpp>
 #include <ByteStream.hpp>
+#include <ColumnGenerator.hpp>
+#include <Dimension.hpp>
 #include <ChunkCompression.hpp>
 #include <ChunkMath.hpp>
 #include <Server.hpp>
@@ -190,6 +192,7 @@ namespace {
 
 void testStreamingAndEdits();
 void testRulesAndLogin();
+void testQuietPlaces();
 void testSurvival();
 
 // Building next to the spawn must not send everybody somewhere else after a restart.
@@ -200,7 +203,7 @@ void testSpawnStays() {
         glm::vec3 before;
         {
             WorldSave save(place, seed);
-            World world(save, std::nullopt);
+            World world(save, Dimension::NORMAL);
             before = world.getSpawn();
             const glm::ivec3 side = glm::ivec3(glm::floor(before)) + glm::ivec3(2, 0, 0);
             world.subscribe(ChunkMath::columnOf(side), 1);
@@ -212,7 +215,7 @@ void testSpawnStays() {
             CHECK(static_cast<const IWorldAccessor&>(world).getBlockAt(side) == Block::COBBLESTONE);
         }
         WorldSave save(place, seed);
-        World world(save, std::nullopt);
+        World world(save, Dimension::NORMAL);
         CHECK(world.getSpawn() == before);
     }
     std::filesystem::remove_all(folder);
@@ -223,7 +226,95 @@ int main() {
     testStreamingAndEdits();
     testRulesAndLogin();
     testSurvival();
+    testQuietPlaces();
     return testResult();
+}
+
+// Two players go through the same door at the same moment, meet behind it, and come home the same way.
+void testQuietPlaces() {
+
+    const auto folder = std::filesystem::temp_directory_path() / ("mc-quiet-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const glm::vec3 door(328.5f, 174.0f, 152.5f); // in a forest of seed 67, found by quiet_test
+    const glm::vec3 home(300.5f, 200.0f, 150.5f);
+    ServerOptions options;
+    options.port = PORT;
+    options.readsConsole = false;
+    options.worldFolder = folder.string();
+    options.seed = 67;
+    options.defaultMode = GameMode::CREATIVE;
+    const std::vector<std::string> names = {"Ann", "Bob"};
+    const auto standAt = [&](DimensionId dimension, glm::vec3 position) {
+        WorldSave save(folder, 67);
+        for (size_t i = 0; i < names.size(); i++) {
+            PlayerRecord record = save.findPlayer(names[i]).value_or(PlayerRecord{});
+            CHECK(i > 0 || dimension == Dimension::NORMAL || record.dimension == dimension); // saved where they were
+            record.mode = GameMode::CREATIVE;
+            record.dimension = dimension;
+            record.position = position + glm::vec3(0.0f, 0.0f, i == 0 ? 1.2f : -1.2f);
+            if (dimension == Dimension::NORMAL) record.wayBack = home;
+            CHECK(dimension == Dimension::NORMAL || record.wayBack == home);
+            save.storePlayer(names[i], record);
+        }
+    };
+    const auto walkThrough = [&](glm::vec3 through, DimensionId target, const std::function<void(TestClient&, TestClient&)>& then) {
+        Server server(options);
+        std::thread serverThread([&server] { server.run(); });
+        {
+            TestClient ann("Ann"), bob("Bob");
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.columnsReceived > 100 && bob.columnsReceived > 100; }));
+            CHECK(ann.login.dimension != target && ann.get(glm::floor(through)) != Block::AIR);
+            ann.columns.clear();
+            bob.columns.clear();
+            for (uint32_t step = 1; step <= 4; step++) {
+                const float left = 1.2f * (1.0f - step / 4.0f);
+                ann.moveTo(through + glm::vec3(0.0f, 0.0f, left), step);
+                bob.moveTo(through - glm::vec3(0.0f, 0.0f, left), step);
+                talkFor({&ann, &bob}, std::chrono::milliseconds(50));
+            }
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.teleports == 1 && bob.teleports == 1 && ann.columnsReceived > 100 && bob.columnsReceived > 100; }));
+            CHECK(ann.teleport.dimension == target && bob.teleport.dimension == target);
+            CHECK(glm::distance(ann.teleport.position, bob.teleport.position) < 3.0f);
+            ann.teleportCount = ann.teleport.teleportCount;
+            bob.teleportCount = bob.teleport.teleportCount;
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.get(glm::floor(ann.teleport.position - glm::vec3(0.0f, 0.5f, 0.0f))) != Block::AIR || target == Dimension::NORMAL; }));
+            then(ann, bob);
+        }
+        server.stop();
+        serverThread.join();
+    };
+
+    standAt(Dimension::NORMAL, door);
+    glm::ivec3 torch(0);
+    walkThrough(door, Dimension::OFFICES, [&](TestClient& ann, TestClient& bob) {
+        // They see each other, and an edit of one reaches the other.
+        CHECK(waitFor({&ann, &bob}, [&] { return ann.entityNames.contains(bob.login.playerId) && bob.entityNames.contains(ann.login.playerId); }));
+        torch = glm::ivec3(glm::floor(ann.teleport.position)) + glm::ivec3(1, 1, 0);
+        CHECK(ann.get(torch) == Block::AIR);
+        ann.place(torch, Block::STONE);
+        CHECK(waitFor({&ann, &bob}, [&] { return bob.get(torch) == Block::STONE; }));
+    });
+
+    // The next evening they stand next to a way out.
+    const auto offices = createQuietPlace(Dimension::OFFICES, 67);
+    glm::vec3 exit(0.0f);
+    for (const glm::ivec2& column : ChunkMath::columnsInRadius(20)) {
+        const auto blocks = offices->generate(column);
+        for (int z = 0; z < 16 && exit.y == 0.0f; z++) for (int x = 0; x < 16; x++) {
+            if (blocks->blocks.get(x, Dimension::QUIET_FLOOR + 1, z) == Block::DAYLIGHT_DOOR) exit = glm::vec3(column.x * 16 + x + 0.5f, Dimension::QUIET_FLOOR + 1, column.y * 16 + z + 0.5f);
+        }
+    }
+    CHECK(exit.y > 0.0f);
+    std::cout << "a way out is at " << exit.x << " " << exit.z << std::endl;
+    standAt(Dimension::OFFICES, exit);
+    walkThrough(exit, Dimension::NORMAL, [&](TestClient& ann, TestClient&) { CHECK(glm::distance(ann.teleport.position, home) < 0.1f); });
+    {
+        const WorldSave save(folder, 67);
+        const auto edits = save.getEdits(Dimension::OFFICES, ChunkMath::columnOf(torch));
+        CHECK(edits.size() == 1 && save.getEdits(Dimension::NORMAL, ChunkMath::columnOf(torch)).empty());
+        CHECK(save.findPlayer("Ann")->dimension == Dimension::NORMAL);
+    }
+    std::filesystem::remove_all(folder); // made by this test
+
 }
 
 // Who may join, what a player may do, and what happens to nonsense.
@@ -284,7 +375,7 @@ void testRulesAndLogin() {
             CHECK(ann.get(edited) == Block::STONE);                              // and the author learns the truth
             CHECK(!placeAndSee(feet + glm::ivec3(20, 1, 0), Block::STONE));      // too far
             CHECK(!placeAndSee(feet, Block::STONE));                             // players stand here
-            CHECK(!placeAndSee(edited + glm::ivec3(0, 1, 0), static_cast<Block>(77)));
+            CHECK(!placeAndSee(edited + glm::ivec3(0, 1, 0), static_cast<Block>(200)));
 
             // The lowest layer cannot be broken, and extreme coordinates do no harm.
             for (glm::ivec3 position : {glm::ivec3(feet.x, 0, feet.z), glm::ivec3(std::numeric_limits<int>::min(), 70, 5), glm::ivec3(std::numeric_limits<int>::max(), 70, std::numeric_limits<int>::min())}) ann.destroy(position);

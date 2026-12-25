@@ -88,6 +88,7 @@ Networking::LoginResult Networking::connectToServer(const std::string& host, uin
             if (const auto accepted = readPacket<LoginAcceptedPacket>(data, length); accepted && accepted->type == PacketType::LoginAccepted) {
                 player->setPosition(accepted->position);
                 player->setRotation(accepted->yaw, accepted->pitch);
+                state->dimension = std::min<DimensionId>(accepted->dimension, Dimension::COUNT - 1); // Game enters it
                 result = LoginResult::ACCEPTED;
             } else if (length > 0 && static_cast<PacketType>(data[0]) == PacketType::LoginRejected) {
                 ByteReader in(data, length);
@@ -224,6 +225,12 @@ void Networking::sendFarTileRequest(FarTerrain::Id id) {
     packet.level = static_cast<uint8_t>(id.level);
     packet.x = id.position.x;
     packet.z = id.position.y;
+    send(packet);
+}
+
+void Networking::sendCreepiness(Creepiness creepiness) {
+    SetCreepinessPacket packet;
+    packet.creepiness = creepiness;
     send(packet);
 }
 
@@ -382,7 +389,8 @@ void Networking::handleEntities(const Message& message) {
             break;
         }
         case PacketType::EntityStates: {
-            in.read<DimensionId>(); // there is only one so far
+            // These packets may overtake or follow a teleport. What is said about another place is of no use.
+            if (in.read<DimensionId>() != state->dimension) break;
             const uint32_t tick = in.read<uint32_t>();
             if (in.hasFailed()) break;
             entities->synchronizeClock(tick, secondsSinceStart());
@@ -400,6 +408,12 @@ void Networking::handleEntities(const Message& message) {
 
 void Networking::handleTeleport(const TeleportPacket& teleport) {
     teleportCount = teleport.teleportCount;
+    if (teleport.dimension != state->dimension && teleport.dimension < Dimension::COUNT) {
+        // Everything known so far is about the place we have left. The server sends the new one from here on.
+        state->dimension = teleport.dimension;
+        world->enter(teleport.dimension);
+        entities->clear();
+    }
     player->setPosition(teleport.position);
     player->setRotation(teleport.yaw, teleport.pitch);
     player->restoreMotion(glm::vec3(0.0f), false);

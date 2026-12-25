@@ -24,6 +24,30 @@ void SceneData::setSky(double worldTime, float rain) {
 
 }
 
+void SceneData::setQuietPlace(DimensionId dimension) {
+    sunDirection = glm::vec4(1.0f, 0.04f, 0.0f, 0.0f);
+    switch (dimension) {
+        case Dimension::OFFICES: // old lamps, and the air is thick
+            zenith = horizon = glm::vec4(0.230f, 0.205f, 0.125f, 0.0f);
+            skyLight = glm::vec4(0.0f);
+            lampLight = glm::vec4(1.0f, 0.95f, 0.74f, lampLight.w + 0.10f);
+            fog = glm::vec4(30.0f, 84.0f, 0.016f, 0.0f);
+            break;
+        case Dimension::POOLS: // damp and bright
+            zenith = horizon = glm::vec4(0.34f, 0.47f, 0.47f, 0.0f);
+            skyLight = glm::vec4(0.0f);
+            lampLight = glm::vec4(0.88f, 1.0f, 0.98f, lampLight.w + 0.14f);
+            fog = glm::vec4(40.0f, 100.0f, 0.010f, 0.0f);
+            break;
+        default: // the sun has just gone, and it stays that way
+            zenith = glm::vec4(0.085f, 0.090f, 0.190f, 0.0f);
+            horizon = glm::vec4(0.330f, 0.250f, 0.330f, 0.55f);
+            skyLight = glm::vec4(0.30f, 0.29f, 0.42f, 0.0f);
+            fog = glm::vec4(60.0f, 160.0f, 0.007f, 0.0f);
+            break;
+    }
+}
+
 glm::vec3 SceneData::lightColor(float sky, float lamps) const {
     const glm::vec3 fromSky = glm::vec3(skyLight) * std::pow(sky, 1.7f), fromLamps = glm::vec3(lampLight) * std::pow(lamps, 1.7f);
     return glm::vec3(lampLight.w) + (1.0f - lampLight.w) * (fromSky + fromLamps * (1.0f - fromSky));

@@ -9,7 +9,13 @@ void Game::connectAndWait() {
         std::cout << networking.getProblem() << std::endl;
         if (attempt == 3) throw std::runtime_error(networking.getProblem());
     }
+    enterWorld();
+}
+
+void Game::enterWorld() {
     isInWorld = true;
+    world.enter(playerState.dimension);
+    networking.sendCreepiness(static_cast<Creepiness>(settings.creepiness));
 }
 
 void Game::playWorld(const std::string& name, const std::string& seed, bool isCreative) {
@@ -33,7 +39,7 @@ void Game::updateSession() {
     }
     if (login.valid() && login.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         if (login.get() != Networking::LoginResult::ACCEPTED) return leaveWorld(localProblem.empty() ? networking.getProblem() : localProblem);
-        isInWorld = true;
+        enterWorld();
         freeCameraMode = false;
         physics = true;
         viewMode = ViewMode::FirstPerson;
@@ -72,6 +78,7 @@ void Game::applySettings() {
     if (options.isTest()) settings.hasVsync = false;
     glfwSwapInterval(settings.hasVsync ? 1 : 0);
     updateProjection();
+    networking.sendCreepiness(static_cast<Creepiness>(settings.creepiness)); // only if there is a server
     menus.applyStyle();
 }
 

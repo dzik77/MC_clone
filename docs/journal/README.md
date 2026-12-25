@@ -7,7 +7,7 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 - **Play**: `./play.sh`, then Singleplayer. Your name can be typed into the title screen.
 - **Understand the code**: open [the guide](../guide/index.html) in a browser
 - **What each step did**: the list below, one page per step
-- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-6`
+- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-7`
 
 ## Before you play
 
@@ -28,6 +28,7 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 | 4 The game | [4.1 and 4.2 Blocks and textures](4.1-4.2-block-table-and-textures.md) · [4.3 to 4.7 Menus, inventory, creatures](4.3-4.7-menus-inventory-mobs.md) |
 | 5 A new world | [5.1 to 5.6 Land, biomes, caves](5.1-5.6-new-world.md) · [5.4 to 5.8 Light, water, sky, weather](5.4-5.8-light-water-weather.md) |
 | 6 Distance | [6.1 and 6.2 Land up to the horizon](6.1-6.2-land-to-the-horizon.md) |
+| 7 The quiet places | [Offices, pools, street, strangers](7-the-quiet-places.md) |
 
 All measurements: [benchmarks.md](benchmarks.md)
 
@@ -36,6 +37,9 @@ All measurements: [benchmarks.md](benchmarks.md)
 Nothing so far.
 
 ## Good to know
+
+- At 03:22 I ran a build in your folder `build/` by mistake (mine is `build-release/`). It set the folder up again and rebuilt a few
+  object files. No program in it was replaced, and your next build there would have done the same.
 
 - Only the 02:15 wakeup existed. The ones for 04:45, 07:20 and 07:45 were missing. The plan said to note that and carry on.
 - GitHub says the repository moved to `dzik77/MC_clone`. The old address still works, so I did not change it.

@@ -93,6 +93,14 @@ class TestRunner {
         // Building blocks for scenarios
         void addWaitUntilLoaded();
         // Places are relative to where the player starts and to the ground there.
+        // The quiet places: ways along the floor, from the player to the nearest place that fits
+        using Fits = std::function<bool(glm::ivec3 place, int steps)>;
+        std::vector<glm::vec3> findWay(const Fits& fits) const;
+        void addWalk(const std::string& name, Fits fits);
+        void buildQuietScenario();
+        void buildStrangersScenario();
+        void buildOddNightScenario();
+        void addEnterForestDoor();
         glm::vec3 aboveGround(glm::vec3 offset) const;
         void addCamera(glm::vec3 position, float yaw, float pitch);
         void addReturnToStart(float yaw, float pitch);

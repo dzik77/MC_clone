@@ -11,7 +11,31 @@ layout(std140, binding = 0) uniform Scene {
     vec4 sunDirection;       // w: 1 if there is a sky at all
     vec4 fog;                // from, to, then how thick it is close by
     vec4 inside;             // colour of the water or lava the camera is in. w: how thick, 0 means in the air
+    vec4 lamps;              // only in the quiet places. x, y: where the lights go out, z: how far, w: 1 if some flicker
 };
+
+float randomOf(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+
+// How bright the lamps of one room are, 0 to 1. The rooms of the offices are 8 blocks long.
+float lampsOfRoom(vec2 room) {
+    float bright = 1.0, chance = randomOf(room);
+    if (lamps.w > 0.0 && chance < 0.07) {
+        // Slow noise: a lamp needs about a second to go out and come back. Never faster, no flashes.
+        float time = cameraPosition.w * 0.8 + chance * 9000.0;
+        float noise = mix(randomOf(vec2(floor(time), chance)), randomOf(vec2(floor(time) + 1.0, chance)), smoothstep(0.0, 1.0, fract(time)));
+        bright = 0.12 + 0.88 * smoothstep(0.25, 0.55, noise);
+    }
+    if (lamps.z > 0.0) bright *= smoothstep(lamps.z * 0.45, lamps.z, distance((room + 0.5) * 8.0, lamps.xy));
+    return bright;
+}
+
+// The same for any place. Between the middles of two rooms it goes smoothly from one to the other. The
+// light in the meshes stays as it is, so nothing has to be built again when a lamp flickers.
+float lampsAt(vec3 position) {
+    if (lamps.w == 0.0 && lamps.z == 0.0) return 1.0;
+    vec2 place = position.xz / 8.0 - 0.5, room = floor(place), between = smoothstep(0.25, 0.75, place - room);
+    return mix(mix(lampsOfRoom(room), lampsOfRoom(room + vec2(1, 0)), between.x), mix(lampsOfRoom(room + vec2(0, 1)), lampsOfRoom(room + 1.0), between.x), between.y);
+}
 
 // 0 to 1 from the light level. Falls quickly near a lamp and slowly in the dark.
 float brightnessOf(float level) { return pow(level, 1.7); }

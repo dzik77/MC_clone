@@ -65,6 +65,7 @@ class Networking {
         void sendDropItem(int slot, int count);
         void stopConnecting() { isStopping = true; } // from another thread than connectToServer
         void sendRespawn();
+        void sendCreepiness(Creepiness creepiness);
         void sendFarTileRequest(FarTerrain::Id id);
         enum class LoginResult { ACCEPTED, REFUSED, NO_ANSWER };
         // Connects and logs in. Waits a few seconds for the server at most.

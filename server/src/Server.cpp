@@ -8,6 +8,7 @@
 #include <utility>
 
 Server::Server(const ServerOptions& options) : options(options), save(options.worldFolder, options.seed) {
+    worlds[Dimension::NORMAL] = std::make_unique<World>(save, Dimension::NORMAL, options.spawn);
     if (enet_initialize() != 0) {
         throw std::runtime_error("Failed to initialize ENet");
     }
@@ -35,6 +36,11 @@ Server::~Server() {
     enet_deinitialize();
 }
 
+World& Server::worldOf(DimensionId dimension) {
+    if (!worlds[dimension]) worlds[dimension] = std::make_unique<World>(save, dimension);
+    return *worlds[dimension];
+}
+
 void Server::run() {
 
     for (const ItemRecord& record : save.getItems()) {
@@ -43,7 +49,7 @@ void Server::run() {
         creatures.find(id)->stack = {record.item, record.count};
         creatures.find(id)->age = record.age;
     }
-    world.getSpawn(); // finding it takes a moment, better now than when the first player waits
+    worlds[Dimension::NORMAL]->getSpawn(); // finding it takes a moment, better now than when the first player waits
     if (options.readsConsole) consoleThread = std::thread(&Server::consoleInput, this);
 
     using Clock = std::chrono::steady_clock;
@@ -64,8 +70,8 @@ void Server::run() {
         }
         sendColumns();
         save.worldTime++;
-        for (auto& [id, player] : players) updatePlayer(player);
-        if (options.hasCreatures || !creatures.getAll().empty()) updateCreatures();
+        for (auto& [id, player] : players) updatePlayer(id, player);
+        if (options.hasCreatures || options.hasStrangers || !creatures.getAll().empty()) updateCreatures();
         for (auto& [id, player] : players) sendPlayerChanges(player);
         if (currentTick % TICKS_BETWEEN_ENTITY_STATES == 0) sendEntities();
         dropSilentConnections();
@@ -150,7 +156,7 @@ void Server::handleEvent(ENetEvent& event) {
 
 namespace {
     PlayerRecord recordOf(const Player& player) {
-        return {player.position, player.yaw, player.pitch, player.health, player.mode, player.dimension, player.selectedSlot, 0, player.inventory};
+        return {player.position, player.yaw, player.pitch, player.health, player.mode, player.dimension, player.selectedSlot, 0, player.wayBack, player.inventory};
     }
 }
 
@@ -163,6 +169,8 @@ void Server::addPlayer(ENetPeer* peer, const std::string& name) {
     player.name = name;
     const auto record = save.findPlayer(name);
     if (record && isInsideWorld(record->position) && record->position.y >= 0.0f) {
+        player.dimension = record->dimension;
+        player.wayBack = record->wayBack;
         player.position = record->position;
         player.yaw = record->yaw;
         player.pitch = record->pitch;
@@ -171,7 +179,9 @@ void Server::addPlayer(ENetPeer* peer, const std::string& name) {
         player.inventory = record->inventory;
         player.selectedSlot = std::min<uint8_t>(record->selectedSlot, Inventory::HOTBAR - 1);
     } else {
-        player.position = world.getSpawn();
+        player.position = worlds[Dimension::NORMAL]->getSpawn();
+        player.dimension = options.startDimension;
+        if (Dimension::isQuiet(player.dimension)) player.position = worldOf(player).findArrival({player.position.x, player.position.z});
         player.mode = options.defaultMode;
     }
     player.highestFall = player.position.y;
@@ -193,15 +203,43 @@ void Server::removePlayer(ENetPeer* peer) {
     auto it = players.find(id);
     if (it == players.end()) return;
     Player& player = it->second;
-    for (const glm::ivec2& position : player.loadedChunkColumns) world.unsubscribe(position, id);
+    leaveColumns(id, player);
     save.storePlayer(player.name, recordOf(player));
     std::cout << player.name << " left (" << players.size() - 1 << " online)" << std::endl;
     players.erase(it); // the next sendEntities tells the others
 }
 
+void Server::leaveColumns(PlayerId id, Player& player) {
+    for (const glm::ivec2& position : player.loadedChunkColumns) worldOf(player).unsubscribe(position, id);
+    player.loadedChunkColumns.clear();
+    player.isStreaming = false;
+}
+
+// Doors and walls one can walk into. They lead to the same x and z in the other dimension, so players who
+// use the same door meet again behind it. Coming home leads back to where the player left.
+void Server::usePortal(PlayerId id, Player& player) {
+    const World& world = worldOf(player);
+    const Block feet = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, 0.3f, 0.0f)));
+    if (!isPortal(feet)) {
+        // The last place without a door near it: nobody should come home in the middle of one.
+        if (player.dimension != Dimension::NORMAL || !player.onGround || currentTick % 30 != 0) return;
+        const glm::ivec3 middle = glm::floor(player.position);
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = 0; y <= 1; y++) if (isPortal(world.getBlockAt(middle + glm::ivec3(x, y, z)))) return;
+        player.wayBack = player.position;
+        return;
+    }
+    const DimensionId target = Dimension::behind(player.dimension, feet);
+    std::cout << player.name << " walks from place " << static_cast<int>(player.dimension) << " to " << static_cast<int>(target) << std::endl;
+    if (target != Dimension::NORMAL) return teleport(id, player, target, worldOf(target).findArrival({player.position.x, player.position.z}), player.yaw, player.pitch);
+    const bool knowsWay = player.wayBack != glm::vec3(0.0f);
+    teleport(id, player, target, knowsWay ? player.wayBack : worldOf(target).getSpawn(), player.yaw + 180.0f, 0.0f);
+}
+
 // Health: falling, lava, drowning, and slow healing.
-void Server::updatePlayer(Player& player) {
+void Server::updatePlayer(PlayerId id, Player& player) {
     if (!player.isAlive()) return;
+    usePortal(id, player);
+    const World& world = worldOf(player);
     const Block atFeet = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, 0.1f, 0.0f)));
     const Block atEyes = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f)));
     if (player.mode == GameMode::CREATIVE || isLiquid(atFeet)) player.highestFall = player.position.y;
@@ -231,7 +269,14 @@ void Server::hurtPlayer(Player& player, float damage) {
 }
 
 // The client has to follow. Until it has, its moves still start from the old place and are ignored.
-void Server::teleport(Player& player, glm::vec3 position, float yaw, float pitch) {
+void Server::teleport(PlayerId id, Player& player, DimensionId dimension, glm::vec3 position, float yaw, float pitch) {
+    if (dimension != player.dimension) {
+        // The client forgets everything around it by itself when the dimension changes. All columns that
+        // were sent before this packet arrive before it, and all others after it.
+        leaveColumns(id, player);
+        player.dimension = dimension;
+        player.knownEntities.clear();
+    }
     player.position = position;
     player.highestFall = position.y;
     player.yaw = yaw;
@@ -270,12 +315,23 @@ void Server::sendPlayerChanges(Player& player) {
 
 void Server::updateCreatures() {
     std::vector<PlayerSight> sights;
-    for (const auto& [id, player] : players) sights.push_back({id, player.dimension, player.position, player.isAlive() && player.mode == GameMode::SURVIVAL});
+    for (auto& [id, player] : players) {
+        sights.push_back({id, player.dimension, player.position, player.isAlive() && player.mode == GameMode::SURVIVAL, player.isAlive(), player.yaw, player.pitch, player.creepiness, player.name});
+    }
     const bool isNight = DayTime::isNight(getTime());
-    if (options.hasCreatures && currentTick % (2 * TARGET_TPS) == 0) creatures.spawnNear(sights, world, isNight, nextEntityId);
+    const uint32_t day = static_cast<uint32_t>(getTime() / DayTime::DAY_LENGTH);
+    if (options.hasCreatures && currentTick % (2 * TARGET_TPS) == 0) creatures.spawnNear(sights, *worlds[Dimension::NORMAL], isNight && !Creatures::isOddNight(isNight, day), nextEntityId);
+    if (options.hasStrangers && currentTick % TARGET_TPS == 0) creatures.spawnStrangers(sights, getWorlds(), options.strangerRate, nextEntityId);
 
-    const CreatureEvents events = creatures.update(sights, world, isNight, nextEntityId);
+    const CreatureEvents events = creatures.update(sights, getWorlds(), isNight, day, nextEntityId);
     for (const auto& hit : events.hits) hurtPlayer(players.at(hit.player), hit.damage);
+    for (PlayerId id : events.lost) {
+        // Not hurt, but somewhere else in the same place
+        Player& player = players.at(id);
+        const float angle = static_cast<float>(nextEntityId % 360) * 0.0174533f;
+        const glm::vec2 far = glm::vec2(player.position.x, player.position.z) + glm::vec2(std::cos(angle), std::sin(angle)) * 220.0f;
+        teleport(id, player, player.dimension, worldOf(player).findArrival(far), player.yaw, 0.0f);
+    }
     for (const auto& touch : events.touches) {
         Player& player = players.at(touch.player);
         Creature* item = creatures.find(touch.item);
@@ -318,6 +374,7 @@ void Server::sendEntities() {
         EntityType type;
         const std::string* name;
         DimensionId dimension;
+        bool isStranger = false;
     };
     ankerl::unordered_dense::map<EntityId, Visible> entities;
     for (const auto& [id, player] : players) {
@@ -333,7 +390,7 @@ void Server::sendEntities() {
         uint8_t flags = creature.body.onGround ? EntityFlags::ON_GROUND : 0;
         if (creature.hurtTicks > 160) flags |= EntityFlags::HURT;
         entities[id] = {{id, creature.body.position, EntityState::packAngle(creature.yaw), EntityState::packAngle(creature.pitch), flags, 0, creature.stack.item},
-                        creature.type, &NO_NAME, creature.dimension};
+                        creature.type == EntityType::DOUBLE ? EntityType::PLAYER : creature.type, creature.name.empty() ? &NO_NAME : &creature.name, creature.dimension, creature.isStranger()};
     }
 
     // Must stay below the size of one network packet: ENet sends larger ones reliably, and then an old
@@ -342,6 +399,7 @@ void Server::sendEntities() {
     for (auto& [viewerId, viewer] : players) {
         auto isVisible = [&](EntityId id) {
             auto it = entities.find(id);
+            if (it != entities.end() && viewer.creepiness == Creepiness::OFF && it->second.isStranger) return false;
             return it != entities.end() && id != viewerId && it->second.dimension == viewer.dimension
                 && glm::distance(it->second.state.position, viewer.position) <= ENTITY_VIEW_DISTANCE;
         };
@@ -389,6 +447,7 @@ void Server::sendEntities() {
 void Server::updateStreaming(PlayerId id, Player& player) {
 
     const glm::ivec2 center = ChunkMath::columnOf(player.position);
+    const int radius = Dimension::streamRadius(player.dimension);
     if (center != player.streamCenter || !player.isStreaming) {
         player.streamCenter = center;
         player.nextStreamOffset = 0;
@@ -397,41 +456,46 @@ void Server::updateStreaming(PlayerId id, Player& player) {
         std::vector<glm::ivec2> outOfReach;
         for (const glm::ivec2& position : player.loadedChunkColumns) {
             const glm::ivec2 distance = position - center;
-            constexpr int RADIUS = WorldConfig::STREAM_RADIUS;
-            if (distance.x * distance.x + distance.y * distance.y > RADIUS * RADIUS) outOfReach.push_back(position);
+            if (distance.x * distance.x + distance.y * distance.y > radius * radius) outOfReach.push_back(position);
         }
         for (const glm::ivec2& position : outOfReach) {
             player.loadedChunkColumns.erase(position);
-            world.unsubscribe(position, id);
+            worldOf(player).unsubscribe(position, id);
             sendUnloadChunkColumnPacket(player.peer, position);
         }
     }
 
     for (int requested = 0; requested < MAX_COLUMNS_REQUESTED_PER_TICK && player.nextStreamOffset < streamOffsets.size(); player.nextStreamOffset++) {
-        const glm::ivec2 position = center + streamOffsets[player.nextStreamOffset];
+        const glm::ivec2 offset = streamOffsets[player.nextStreamOffset];
+        if (offset.x * offset.x + offset.y * offset.y > radius * radius) break; // sorted from near to far
+        const glm::ivec2 position = center + offset;
         if (!player.loadedChunkColumns.insert(position).second) continue;
-        world.subscribe(position, id);
+        worldOf(player).subscribe(position, id);
         requested++;
     }
 
 }
 
 void Server::sendColumns() {
-    std::vector<glm::ivec2> playerColumns;
-    for (const auto& [id, player] : players) playerColumns.push_back(player.streamCenter);
-    world.setPlayerColumns(std::move(playerColumns));
+    for (DimensionId dimension = 0; dimension < Dimension::COUNT; dimension++) {
+        if (!worlds[dimension]) continue;
+        World& world = *worlds[dimension];
+        std::vector<glm::ivec2> playerColumns;
+        for (const auto& [id, player] : players) if (player.dimension == dimension) playerColumns.push_back(player.streamCenter);
+        world.setPlayerColumns(std::move(playerColumns));
 
-    world.deliverFinished([this](PlayerId id, ENetPacket* packet) {
-        if (enet_peer_send(players.at(id).peer, 0, packet) < 0) {
-            std::cerr << "Warning: could not send a column of " << packet->dataLength << " bytes" << std::endl;
-        }
-        columnsSent++;
-        columnBytesSent += packet->dataLength;
-    });
-    world.deliverFarTiles([this](PlayerId id, ENetPacket* packet) {
-        const auto it = players.find(id); // may have left in the meantime
-        if (it != players.end()) enet_peer_send(it->second.peer, 0, packet);
-    });
+        world.deliverFinished([this](PlayerId id, ENetPacket* packet) {
+            if (enet_peer_send(players.at(id).peer, 0, packet) < 0) {
+                std::cerr << "Warning: could not send a column of " << packet->dataLength << " bytes" << std::endl;
+            }
+            columnsSent++;
+            columnBytesSent += packet->dataLength;
+        });
+        world.deliverFarTiles([this, dimension](PlayerId id, ENetPacket* packet) {
+            const auto it = players.find(id); // may have left in the meantime
+            if (it != players.end() && it->second.dimension == dimension) enet_peer_send(it->second.peer, 0, packet);
+        });
+    }
 }
 
 void Server::runConsoleCommands() {

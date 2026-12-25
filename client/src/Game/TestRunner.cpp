@@ -2,7 +2,9 @@
 #include <Game/Game.hpp>
 #include <ProcessStats.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <deque>
 #include <fstream>
 #include <iostream>
 #include <thread>
@@ -51,6 +53,12 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildSwimScenario();
     } else if (options.testScenario == "travel") {
         buildTravelScenario();
+    } else if (options.testScenario == "quiet") {
+        buildQuietScenario();
+    } else if (options.testScenario == "strangers") {
+        buildStrangersScenario();
+    } else if (options.testScenario == "oddnight") {
+        buildOddNightScenario();
     } else if (options.testScenario == "animals") {
         buildAnimalsScenario();
     } else if (options.testScenario == "monsters") {
@@ -245,6 +253,169 @@ void TestRunner::buildTravelScenario() {
 }
 
 // Needs a start in the water. Sinks slowly, comes up again, stays on top and swims without corrections.
+// Walks through one of the quiet places and takes pictures. If the test begins in the normal world, it
+// first goes through a door in the forest next to the start. In the end it looks for the way home.
+void TestRunner::buildQuietScenario() {
+
+    addWaitUntilLoaded();
+    addEnterForestDoor();
+    addWaitUntilLoaded();
+    addAction("look around", [this] {
+        if (!Dimension::isQuiet(game.playerState.dimension)) fail("This is still the normal world");
+        metrics["dimension"] = game.playerState.dimension;
+        correctionsBefore = game.networking.getCorrectionCount();
+    });
+    addScreenshot("arrival");
+    for (int leg = 0; leg < 6; leg++) {
+        // Always further away from where the walk began, so that it does not go in circles
+        addWalk("walk " + std::to_string(leg), [this, leg](glm::ivec3 place, int steps) {
+            const glm::vec2 way(place.x - playerStart.x, place.z - playerStart.z);
+            return steps > 18 + leg * 3 && (way.x + way.y * 0.3f) * (leg < 4 ? 1.0f : -1.0f) > 0.0f + (leg < 4 ? leg * 14.0f : -40.0f);
+        });
+        addWaitUntilLoaded();
+        addScreenshot("walk" + std::to_string(leg));
+    }
+    addAction("no corrections", [this] {
+        expectNoCorrections();
+        cavePosition = game.freeCamera.getPosition();
+    });
+    addCullingCheck(glm::vec3(0.0f), true);
+    addAction("own eyes", [this] { game.freeCameraMode = false; });
+    addAction("look for the way home", [this] { metrics["knows_exit"] = !findWay([this](glm::ivec3 place, int) { return static_cast<const IWorldAccessor&>(game.world).getBlockAt(place) == Block::DAYLIGHT_DOOR; }).empty(); });
+    const auto isHome = [this](glm::ivec3 place, int) { return static_cast<const IWorldAccessor&>(game.world).getBlockAt(place) == Block::DAYLIGHT_DOOR; };
+    addWalk("way home", isHome);
+    addWaitFor("home again", 5.0, [this] { return metrics["knows_exit"] == 0.0 || game.playerState.dimension == Dimension::NORMAL; });
+    addWaitUntilLoaded();
+    addScreenshot("end");
+
+}
+
+// Waits in the offices for the three strangers, one after the other, and looks at them. The server is
+// told to send them often.
+void TestRunner::buildStrangersScenario() {
+    addWaitUntilLoaded();
+    addAction("want everything", [this] { game.networking.sendCreepiness(Creepiness::NORMAL); });
+    auto seen = std::make_shared<std::map<std::string, bool>>();
+    auto since = std::make_shared<double>(0.0);
+    steps.push_back({"meet strangers", [this, seen, since] {
+        const auto kindOf = [](const EntityPose& pose) -> std::string {
+            if (pose.type == EntityType::WATCHER) return "watcher";
+            if (pose.type == EntityType::LAMPLIGHTER) return "lamplighter";
+            return pose.type == EntityType::PLAYER ? "double" : "";
+        };
+        const std::vector<EntityPose>& poses = game.entities.getPoses();
+        if (poses.empty()) {
+            *since = secondsInStep();
+            game.networking.sendCreepiness(Creepiness::NORMAL);
+        }
+        // One that is known already, or does not show itself, makes room for the next.
+        const bool isKnown = !poses.empty() && (*seen)[kindOf(poses[0])], isSlow = !poses.empty() && poses[0].type == EntityType::LAMPLIGHTER;
+        if (secondsInStep() - *since > (isKnown ? 0.5 : isSlow ? 32.0 : 6.0)) game.networking.sendCreepiness(Creepiness::OFF);
+        for (const EntityPose& pose : poses) {
+            const std::string kind = kindOf(pose);
+            if (kind.empty()) continue;
+            const glm::vec3 eyes = game.player.getEyePosition(), way = pose.position + glm::vec3(0.0f, 1.5f, 0.0f) - eyes;
+            const bool isVisible = !raycast(eyes, glm::normalize(way), glm::length(way), game.world).hit;
+            metrics["met_" + kind] = 1;
+            if (kind == "double" && metrics["wrong_letters"] == 0.0) {
+                if (pose.name.size() != options.playerName.size()) fail("The double is called " + pose.name);
+                for (size_t i = 0; i < pose.name.size(); i++) metrics["wrong_letters"] += pose.name[i] != options.playerName[i];
+            }
+            // The Lamplighter comes through the walls, so a picture of it has to wait until it is close.
+            if ((*seen)[kind] || !isVisible || (kind == "lamplighter" && glm::length(way) > 14.0f) || !pendingScreenshot.empty()) continue;
+            lookAt(pose.position + glm::vec3(0.0f, 1.4f, 0.0f));
+            if (secondsInStep() < 0.2) continue;
+            pendingScreenshot = kind;
+            (*seen)[kind] = true;
+        }
+        if (seen->size() == 3 && std::all_of(seen->begin(), seen->end(), [](const auto& entry) { return entry.second; })) return true;
+        if (secondsInStep() < 100.0) return false;
+        for (const char* kind : {"watcher", "lamplighter", "double"}) if (metrics[std::string("met_") + kind] == 0.0) fail(std::string("Never met: ") + kind);
+        return true;
+    }});
+    addAction("names", [this] { if (metrics["wrong_letters"] != 1.0) fail("The double's name has the wrong number of wrong letters"); });
+    addAction("turn it off", [this] { game.networking.sendCreepiness(Creepiness::OFF); });
+    addWaitFor("nobody there", 3.0, [this] { return game.entities.getPoses().empty(); });
+    addScreenshot("alone");
+}
+
+void TestRunner::addEnterForestDoor() {
+    auto door = std::make_shared<glm::vec3>(0.0f);
+    addAction("find the door", [this, door] {
+        if (Dimension::isQuiet(game.playerState.dimension)) return;
+        const IWorldAccessor& blocks = game.world;
+        const glm::ivec3 middle = glm::floor(playerStart);
+        for (int x = -40; x <= 40; x++) for (int z = -40; z <= 40; z++) for (int y = 30; y >= -30; y--) {
+            if (blocks.getBlockAt(middle + glm::ivec3(x, y, z)) == Block::COLD_DOOR) *door = glm::vec3(middle + glm::ivec3(x, y, z)) + glm::vec3(0.5f, 0.0f, 0.5f);
+        }
+        if (door->y == 0.0f) return fail("There is no door near the start");
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(playerStart + glm::vec3(0.0f, 60.0f, 0.0f));
+    });
+    const std::array<glm::vec3, 3> way = {glm::vec3(0.0f, 60.0f, 2.0f), glm::vec3(0.0f, 0.5f, 2.0f), glm::vec3(0.0f, 0.1f, 0.0f)};
+    for (size_t i = 0; i < way.size(); i++) {
+        addWait(0.3);
+        addAction("to the door", [this, door, position = way[i], i] {
+            if (Dimension::isQuiet(game.playerState.dimension)) return;
+            game.freeCamera.setPosition(*door + position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f));
+            game.freeCamera.setRotation(-90.0f, -5.0f);
+            if (i == 1) pendingScreenshot = "door";
+        });
+    }
+    addWaitFor("another place", 5.0, [this] { return Dimension::isQuiet(game.playerState.dimension); });
+}
+
+std::vector<glm::vec3> TestRunner::findWay(const Fits& fits) const {
+    const IWorldAccessor& blocks = game.world;
+    glm::ivec3 start = glm::floor(game.player.getPosition() + glm::vec3(0.0f, 0.1f, 0.0f));
+    start.y = Dimension::QUIET_FLOOR + 1;
+    std::map<std::pair<int, int>, std::pair<int, int>> cameFrom{{{start.x, start.z}, {start.x, start.z}}};
+    std::deque<std::pair<glm::ivec3, int>> open{{start, 0}};
+    while (!open.empty()) {
+        const auto [place, steps] = open.front();
+        open.pop_front();
+        if (fits(place, steps)) {
+            std::vector<glm::vec3> way;
+            for (std::pair<int, int> at{place.x, place.z}; at != cameFrom.at(at); at = cameFrom.at(at)) way.push_back(glm::vec3(at.first + 0.5f, place.y, at.second + 0.5f));
+            std::reverse(way.begin(), way.end());
+            return way;
+        }
+        for (const glm::ivec3 side : {glm::ivec3(1, 0, 0), glm::ivec3(0, 0, 1), glm::ivec3(-1, 0, 0), glm::ivec3(0, 0, -1)}) {
+            const glm::ivec3 next = place + side;
+            const Block below = blocks.getBlockAt(next - glm::ivec3(0, 1, 0)), feet = blocks.getBlockAt(next);
+            if (below == Block::AIR || isSolid(feet) || isSolid(blocks.getBlockAt(next + glm::ivec3(0, 1, 0)))) continue;
+            // Only the last step may lead into a door
+            if ((isPortal(feet) && !fits(next, steps + 1)) || !cameFrom.insert({{next.x, next.z}, {place.x, place.z}}).second) continue;
+            open.push_back({next, steps + 1});
+        }
+    }
+    return {};
+}
+
+void TestRunner::addWalk(const std::string& name, Fits fits) {
+    auto way = std::make_shared<std::vector<glm::vec3>>();
+    steps.push_back({name, [this, fits, way] {
+        constexpr double PLACES_PER_SECOND = 9.0;
+        if (isFirstFrameOfStep) {
+            *way = findWay(fits);
+            if (way->empty()) return true; // nothing like that is near
+            game.freeCameraMode = true;
+        }
+        if (!game.freeCameraMode) return true; // a door was at the end
+        const double progress = secondsInStep() * PLACES_PER_SECOND;
+        const size_t next = static_cast<size_t>(progress);
+        if (next + 1 >= way->size()) {
+            game.freeCamera.setPosition(way->back() + glm::vec3(0.0f, PLAYER_EYE_HEIGHT + 0.01f, 0.0f));
+            return secondsInStep() * PLACES_PER_SECOND > static_cast<double>(way->size()) + 2.0;
+        }
+        const glm::vec3 position = glm::mix((*way)[next], (*way)[next + 1], static_cast<float>(progress - next));
+        const glm::vec3 ahead = (*way)[std::min(next + 5, way->size() - 1)] - position;
+        game.freeCamera.setPosition(position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT + 0.01f, 0.0f));
+        if (glm::length(ahead) > 1.0f) game.freeCamera.setRotation(glm::degrees(std::atan2(ahead.z, ahead.x)), -4.0f);
+        return false;
+    }});
+}
+
 void TestRunner::buildSwimScenario() {
     addWaitUntilLoaded();
     addAction("look", [this] {
@@ -564,6 +735,25 @@ void TestRunner::buildSurvivalScenario() {
     });
     addHoldInput(PlayerInput::FORWARD, 0.5);
     addAction("no corrections", [this] { expectNoCorrections(); });
+}
+
+// One of the nights in which all animals look the same way
+void TestRunner::buildOddNightScenario() {
+    addWaitUntilLoaded();
+    const auto count = [this] { return std::count_if(game.entities.getPoses().begin(), game.entities.getPoses().end(), [](const EntityPose& pose) { return pose.type == EntityType::GRAZER; }); };
+    addWaitFor("a few animals", 40.0, [count] { return count() >= 6; });
+    addWait(2.0);
+    addGoTo(EntityType::GRAZER, 6.0f);
+    addAction("same direction", [this, count] {
+        metrics["animals"] = static_cast<double>(count());
+        const EntityPose* first = findCreature(EntityType::GRAZER);
+        if (!first) return fail("The animals are gone");
+        for (const EntityPose& pose : game.entities.getPoses()) {
+            if (pose.type == EntityType::GRAZER && std::abs(std::remainder(pose.headYaw - first->headYaw, 360.0f)) > 2.0f) fail("One animal looks somewhere else");
+        }
+        lookAt(first->position + glm::vec3(0.0f, 0.8f, 0.0f));
+    });
+    addScreenshot("oddnight");
 }
 
 void TestRunner::buildAnimalsScenario() {

@@ -13,8 +13,18 @@ void World::clear() {
     lightCache.clear();
     far.clear();
     farRequests.clear();
+    // A worker may still be busy with a section of the old world and deliver it later.
+    firstValidTimestamp = nextTimestamp;
     std::lock_guard<std::mutex> lock(finishedMutex);
     finished.clear();
+}
+
+void World::enter(DimensionId dimension) {
+    clear();
+    // Two columns less than the server sends: a column is meshed when it has all its neighbours.
+    viewOffsets = ChunkMath::columnsInRadius(std::min(WorldConfig::VIEW_RADIUS, Dimension::streamRadius(dimension) - 2));
+    far.isEnabled = !Dimension::isQuiet(dimension);
+    lastMapCenter = glm::ivec2(INT32_MAX);
 }
 
 void World::clean() {
@@ -272,7 +282,7 @@ void World::uploadFinishedMeshes() {
             finished.pop_front();
         }
         auto it = columns.find({result.position.x, result.position.z});
-        if (it == columns.end()) continue;
+        if (it == columns.end() || result.timestamp < firstValidTimestamp) continue;
         // Workers can finish out of order. Never replace a newer mesh with an older one.
         Chunk& chunk = it->second->chunks[result.position.y];
         if (chunk.timeStamp > result.timestamp) continue;

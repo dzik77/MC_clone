@@ -264,6 +264,7 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
     addOres(work);
     addTrees(work);
     addPlants(work);
+    addStrangeThings(work);
 
     auto result = std::make_shared<ChunkColumn>();
     result->position = chunkColumnPosition;
@@ -713,6 +714,75 @@ void TerrainGenerator::addPlants(ColumnWork& work) const {
             *above = isFern ? Block::FERN : Block::TALL_GRASS;
         } else if (land.biome == Biome::DARK_FOREST && kind < 0.012f) *above = Block::MUSHROOM;
 
+    }
+
+}
+
+// ---------------------------------------------------------------------------------------------
+// 6. Things that should not be there
+// ---------------------------------------------------------------------------------------------
+
+// All of them are very rare and lie within one column, so no neighbour has to know. The first two lead to
+// the quiet places (Dimension.hpp), the others lead nowhere.
+void TerrainGenerator::addStrangeThings(ColumnWork& work) const {
+
+    Random random{hashCell(work.column.x, work.column.y, 9)};
+    const int kind = random.below(12000);
+
+    // A piece of wall deep in a cave that nobody is stopped by. It looks nearly like the stone around it.
+    if (random.below(12) == 0) {
+        for (int attempt = 0; attempt < 250; attempt++) {
+            const int x = 3 + random.below(SIZE - 6), z = 3 + random.below(SIZE - 6), y = 42 + random.below(45);
+            const bool isAlongX = random.below(2) == 0;
+            const int side = random.below(2) == 0 ? 1 : -1;
+            const auto at = [&](int step, int height) -> Block& { return work.block(x + (isAlongX ? step * side : 0), y + height, z + (isAlongX ? 0 : step * side)); };
+            bool fits = isOpaque(at(0, -1)) && at(0, 0) == Block::AIR && at(0, 1) == Block::AIR;
+            for (int step = 1; step <= 2; step++) for (int height = -1; height <= 2; height++) fits = fits && at(step, height) == Block::STONE;
+            if (!fits) continue;
+            for (int step = 1; step <= 2; step++) for (int height = 0; height <= 1; height++) at(step, height) = Block::STRANGE_STONE;
+            break;
+        }
+    }
+
+    if (kind >= 43) return;
+    int lowest = HEIGHT, highest = 0;
+    for (int z = 2; z < 14; z++) for (int x = 2; x < 14; x++) {
+        const int surface = work.surfaceAt(x + MARGIN, z + MARGIN);
+        lowest = std::min(lowest, surface);
+        highest = std::max(highest, surface);
+    }
+    const Biome biome = work.landAt(MARGIN + 8, MARGIN + 8).biome;
+    const bool isForest = biome == Biome::FOREST || biome == Biome::BIRCH_FOREST || biome == Biome::DARK_FOREST || biome == Biome::TAIGA;
+    if (lowest <= SEA + 1 || highest - lowest > 5) return;
+    const auto fill = [&](glm::ivec3 low, glm::ivec3 high, Block block) {
+        for (int y = low.y; y <= high.y; y++) for (int z = low.z; z <= high.z; z++) for (int x = low.x; x <= high.x; x++) work.block(x, y, z) = block;
+    };
+
+    if (kind < 30 && isForest) {
+        // A lit door, alone between the trees
+        const int ground = work.surfaceAt(MARGIN + 8, MARGIN + 8);
+        fill({6, ground + 1, 6}, {10, ground + 4, 10}, Block::AIR);
+        fill({6, ground - 2, 6}, {10, ground, 10}, Block::DIRT);
+        fill({6, ground, 6}, {10, ground, 10}, Block::PODZOL);
+        fill({7, ground + 1, 8}, {9, ground + 3, 8}, Block::DOOR_FRAME);
+        fill({8, ground + 1, 8}, {8, ground + 2, 8}, Block::COLD_DOOR);
+    } else if (kind >= 30 && kind < 38) {
+        // A house with the lights on, and no door
+        fill({3, lowest - 3, 3}, {12, highest, 12}, Block::COBBLESTONE);
+        fill({3, highest + 1, 3}, {12, highest + 4, 12}, Block::SPRUCE_PLANKS);
+        fill({4, highest + 1, 4}, {11, highest + 4, 11}, Block::AIR);
+        for (int i = 0; i < 6; i++) fill({2 + i, highest + 5 + i, 2 + i}, {13 - i, highest + 5 + i, 13 - i}, Block::DARK_OAK_PLANKS);
+        for (int x : {5, 9}) for (int z : {3, 12}) fill({x, highest + 2, z}, {x + 1, highest + 3, z}, Block::GLASS);
+        work.block(8, highest + 5, 8) = Block::LAMP;
+    } else if (kind >= 38) {
+        // A square hole, much too exact. Nothing lies at the bottom.
+        fill({4, 40, 4}, {11, std::min(highest + 12, HEIGHT - 1), 11}, Block::AIR);
+        for (int y = 39; y <= lowest; y++) for (int i = 3; i <= 12; i++) {
+            for (Block* block : {&work.block(i, y, 3), &work.block(i, y, 12), &work.block(3, y, i), &work.block(12, y, i)}) {
+                if (y < lowest - 4 && (*block == Block::AIR || isLiquid(*block))) *block = Block::STONE; // cuts through no cave
+            }
+        }
+        fill({4, 38, 4}, {11, 39, 11}, Block::STONE);
     }
 
 }

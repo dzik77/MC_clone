@@ -219,6 +219,7 @@ void Menus::drawSettings() {
         ImGui::SliderFloat("Brightness", &settings.brightness, 0.0f, 1.0f, "%.2f");
         hasChanged |= ImGui::SliderInt("Most FPS", &settings.fpsLimit, 0, 500, settings.fpsLimit == 0 ? "no limit" : "%d");
         hasChanged |= ImGui::Checkbox("Vertical sync", &settings.hasVsync);
+        hasChanged |= ImGui::Combo("Creepy events", &settings.creepiness, "off\0rare\0normal\0");
         ImGui::SliderFloat("Size of menus", &settings.uiScale, 0.7f, 2.0f, "%.1f");
         hasChanged |= ImGui::IsItemDeactivatedAfterEdit(); // not while dragging, the slider would run away
         ImGui::PopItemWidth();

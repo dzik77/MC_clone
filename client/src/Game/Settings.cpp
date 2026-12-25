@@ -14,11 +14,12 @@ void Settings::load(const std::filesystem::path& path) {
         if (name == "vsync") hasVsync = value != 0.0f;
         if (name == "fps_limit") fpsLimit = static_cast<int>(std::clamp(value, 0.0f, 500.0f));
         if (name == "brightness") brightness = std::clamp(value, 0.0f, 1.0f);
+        if (name == "creepy_events") creepiness = static_cast<int>(std::clamp(value, 0.0f, 2.0f));
         if (name == "ui_scale") uiScale = std::clamp(value, 0.7f, 2.0f);
     }
 }
 
 void Settings::save(const std::filesystem::path& path) const {
     std::ofstream(path) << "field_of_view " << fieldOfView << "\nmouse_sensitivity " << mouseSensitivity << "\nvsync " << hasVsync
-                        << "\nfps_limit " << fpsLimit << "\nbrightness " << brightness << "\nui_scale " << uiScale << "\n";
+                        << "\nfps_limit " << fpsLimit << "\nbrightness " << brightness << "\ncreepy_events " << creepiness << "\nui_scale " << uiScale << "\n";
 }

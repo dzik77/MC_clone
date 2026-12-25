@@ -15,7 +15,7 @@
 
 using PlayerId = uint32_t;
 
-// All columns that at least one player needs.
+// One dimension: all of its columns that at least one player needs.
 //
 // The way of a column: a player subscribes to it, a worker generates and compresses it, and at the
 // next tick deliverFinished stores it and sends it to everybody who waits. The compressed packet is
@@ -27,7 +27,7 @@ class World : public IWorldAccessor {
     public:
 
         // Edited sections come from the save and go back to it.
-        World(WorldSave& save, std::optional<glm::ivec2> spawn) : save(save), generator(save.getSeed()), spawnPlace(spawn) {}
+        World(WorldSave& save, DimensionId dimension, std::optional<glm::ivec2> spawn = std::nullopt);
         ~World();
 
         void subscribe(glm::ivec2 position, PlayerId player);
@@ -48,6 +48,8 @@ class World : public IWorldAccessor {
         bool isGenerated(glm::ivec2 position) const;
         // Where new players start: dry land near the middle of the world, on top of whatever is there now.
         glm::vec3 getSpawn();
+        // In a quiet place: the nearest free floor, with some room and no door next to it.
+        glm::vec3 findArrival(glm::vec2 near) const;
         // No opaque block above. Trees keep the light of the sky away, but they are no roof.
         bool isUnderSky(glm::ivec3 position, bool ignoresLeaves) const;
 
@@ -82,7 +84,10 @@ class World : public IWorldAccessor {
         static void releasePacket(ENetPacket*& packet);
 
         WorldSave& save;
-        const TerrainGenerator generator;
+        const DimensionId dimension;
+        std::unique_ptr<const TerrainGenerator> terrain;   // only in the normal world
+        std::unique_ptr<const ColumnGenerator> quietPlace; // only in the others
+        const ColumnGenerator& generator;
         std::optional<glm::ivec2> spawnPlace; // x and z of a block
         ankerl::unordered_dense::map<glm::ivec2, LoadedColumn, IVec2Hash> columns;
         std::vector<glm::ivec2> readyToSend; // columns with a packet and players waiting for it

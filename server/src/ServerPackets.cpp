@@ -83,8 +83,11 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
                 constexpr int LIMIT = static_cast<int>(WORLD_LIMIT) / 64;
                 if (std::abs(static_cast<int64_t>(packet->x)) > LIMIT || std::abs(static_cast<int64_t>(packet->z)) > LIMIT) break;
                 const FarTerrain::Id id{packet->level, {packet->x, packet->z}};
-                if (id.distanceTo({it->second.position.x, it->second.position.z}) <= FarTerrain::REQUEST_RADIUS) world.requestFarTile(id, it->first);
+                if (id.distanceTo({it->second.position.x, it->second.position.z}) <= FarTerrain::REQUEST_RADIUS) worldOf(it->second).requestFarTile(id, it->first);
             }
+            break;
+        case PacketType::SetCreepiness:
+            if (const auto packet = readPacket<SetCreepinessPacket>(data, length); packet && packet->creepiness <= Creepiness::NORMAL) it->second.creepiness = packet->creepiness;
             break;
         case PacketType::Attack:
             if (const auto packet = readPacket<AttackPacket>(data, length)) attack(it->second, packet->target);
@@ -93,7 +96,7 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
             if (!it->second.isAlive()) {
                 it->second.health = Player::FULL_HEALTH;
                 it->second.hasStatusChanged = true;
-                teleport(it->second, world.getSpawn(), 0.0f, 0.0f);
+                teleport(it->first, it->second, Dimension::NORMAL, worlds[Dimension::NORMAL]->getSpawn(), 0.0f, 0.0f);
             }
             break;
         case PacketType::PlaceBlock:
@@ -164,6 +167,7 @@ void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
         player.pitch = glm::clamp(packet.pitch, -90.0f, 90.0f);
     }
 
+    World& world = worldOf(player);
     // The server walks its own copy of the player towards the wanted position. Where the ground has not
     // been generated yet, the player waits.
     const bool isPossible = isInsideWorld(packet.position) && glm::distance(packet.position, player.position) <= MAX_MOVE
@@ -218,7 +222,8 @@ namespace {
 std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block block) const {
     if (!isEditable(position)) return "outside the world";
     if (!player.isAlive()) return "dead";
-    if (!isKnownBlock(block) || isLiquid(block)) return "not a block that can be placed";
+    if (block != Block::AIR && !isKnownItem(itemOf(block))) return "not a block that can be placed";
+    const World& world = worldOf(player);
     const glm::vec3 lowest(position), highest = lowest + 1.0f;
     if (options.checksReach) {
         const glm::vec3 eyes = player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f);
@@ -244,7 +249,7 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
     if (!isReplaceable(current)) return "occupied";
     if (!isSolid(block)) return "";
     for (const auto& [id, other] : players) {
-        if (!other.isAlive()) continue; // nobody can see them
+        if (!other.isAlive() || other.dimension != player.dimension) continue; // nobody can see them
         Entity body;
         body.position = other.position;
         setBoundingBoxForPlayer(body);
@@ -260,6 +265,7 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
 void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
 
     Player& author = players.at(authorId);
+    const World& world = worldOf(author);
     BlockUpdatePacket packet;
     packet.position = position;
     if (!checkEdit(author, position, block).empty()) {
@@ -273,9 +279,9 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
     const bool isSurvival = author.mode == GameMode::SURVIVAL;
     if (block == Block::AIR) {
         author.isDigging = false;
-        return breakBlock(position, author.heldItem(), isSurvival);
+        return breakBlock(author.dimension, position, author.heldItem(), isSurvival);
     }
-    changeBlock(position, block);
+    changeBlock(author.dimension, position, block);
     if (isSurvival) {
         ItemStack& held = author.inventory.slots[author.selectedSlot];
         if (--held.count == 0) held = {};
@@ -284,7 +290,8 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block) {
 
 }
 
-void Server::changeBlock(glm::ivec3 position, Block block) {
+void Server::changeBlock(DimensionId dimension, glm::ivec3 position, Block block) {
+    World& world = worldOf(dimension);
     world.updateBlock(position, block);
     BlockUpdatePacket packet;
     packet.position = position;
@@ -294,19 +301,20 @@ void Server::changeBlock(glm::ivec3 position, Block block) {
     for (PlayerId id : world.getSubscribers(ChunkMath::columnOf(position))) send(players.at(id).peer, packet);
 }
 
-void Server::breakBlock(glm::ivec3 position, Item tool, bool dropsItems) {
+void Server::breakBlock(DimensionId dimension, glm::ivec3 position, Item tool, bool dropsItems) {
+    const World& world = worldOf(dimension);
     const Block block = world.getBlockAt(position);
-    changeBlock(position, Block::AIR);
+    changeBlock(dimension, position, Block::AIR);
     if (dropsItems) {
         Item item = dropOf(block, tool);
         if (isLeaves(block) && nextEntityId % 12 == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
         const glm::vec3 center = glm::vec3(position) + glm::vec3(0.5f, 0.3f, 0.5f);
         const EntityId id = nextEntityId++;
-        if (item != Item::NONE) creatures.drop(id, 0, center, {0.0f, 2.5f, 0.0f}, {item, 1}, 20);
+        if (item != Item::NONE) creatures.drop(id, dimension, center, {0.0f, 2.5f, 0.0f}, {item, 1}, 20);
     }
     // What stood on the block falls as well.
     const glm::ivec3 above = position + glm::ivec3(0, 1, 0);
-    if (ChunkMath::isInsideHeight(above.y) && needsGround(world.getBlockAt(above))) breakBlock(above, Item::NONE, dropsItems);
+    if (ChunkMath::isInsideHeight(above.y) && needsGround(world.getBlockAt(above))) breakBlock(dimension, above, Item::NONE, dropsItems);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -326,7 +334,7 @@ void Server::handleInventoryPacket(PlayerId id, Player& player, const uint8_t* d
         case PacketType::Craft:
             if (const auto packet = readPacket<CraftPacket>(data, length); packet && packet->recipe < getRecipes().size()) {
                 const Recipe& recipe = getRecipes()[packet->recipe];
-                if (!recipe.needsTable || isNearTable(player.position, world)) craft(player.inventory, recipe);
+                if (!recipe.needsTable || isNearTable(player.position, worldOf(player))) craft(player.inventory, recipe);
             }
             break;
         case PacketType::TakeCreative:

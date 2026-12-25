@@ -1,6 +1,7 @@
 #pragma once
 #include <Biome.hpp>
 #include <Chunk.hpp>
+#include <ColumnGenerator.hpp>
 #include <FarTerrain.hpp>
 #include <FastNoise/FastNoise.h>
 #include <TerrainSpline.hpp>
@@ -18,16 +19,17 @@
 //   3. fillGround   stone, soil and water, depending on the biome
 //   4. carveCaves   caverns, tunnels and cracks, with lakes and lava at the bottom
 //   5. addOres, addTrees, addPlants
+//   6. addStrangeThings
 //
 // A column cannot look at its neighbours, because they may not exist yet. Where something reaches over
 // the border (a tree, a slope), steps 1 and 2 are done for a margin around the column as well, and both
 // columns come to the same result on their own.
-class TerrainGenerator {
+class TerrainGenerator : public ColumnGenerator {
     public:
 
         explicit TerrainGenerator(int seed);
 
-        std::shared_ptr<ChunkColumn> generate(glm::ivec2 chunkColumnPosition) const;
+        std::shared_ptr<ChunkColumn> generate(glm::ivec2 chunkColumnPosition) const override;
 
         // The same land in coarse cells, for the view into the distance. Without caves and plants.
         std::shared_ptr<FarTerrain::Tile> generateFar(FarTerrain::Id id) const;
@@ -66,6 +68,7 @@ class TerrainGenerator {
         void addOres(ColumnWork& work) const;
         void addTrees(ColumnWork& work) const;
         void addPlants(ColumnWork& work) const;
+        void addStrangeThings(ColumnWork& work) const;
 
         Biome chooseBiome(const LandPoint& land, float continent, float river, uint32_t random) const;
 

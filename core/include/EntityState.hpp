@@ -6,13 +6,17 @@
 
 // Everything that moves and is not a block. The server gives each one a number that is never reused.
 using EntityId = uint32_t;
-using DimensionId = uint8_t; // 0 is the normal world; others follow in phase 7
+using DimensionId = uint8_t; // see Dimension.hpp
 
 enum class EntityType : uint8_t {
     PLAYER = 0,
     ITEM = 1,   // lies on the ground, heldItem says what it is
     GRAZER = 2, // peaceful, eats grass
     GHOUL = 3,  // comes out at night
+    // Only in the quiet places
+    WATCHER = 4,     // moves when nobody looks, and is gone when somebody comes close
+    LAMPLIGHTER = 5, // the lights go out around it
+    DOUBLE = 6,      // looks like a player. The server says PLAYER to the clients, so they cannot tell.
 };
 
 namespace EntityFlags {
@@ -44,6 +48,8 @@ inline glm::vec2 sizeOf(EntityType type) {
     switch (type) {
         case EntityType::ITEM: return {0.25f, 0.25f};
         case EntityType::GRAZER: return {0.9f, 1.3f};
+        case EntityType::WATCHER: return {0.6f, 2.7f};
+        case EntityType::LAMPLIGHTER: return {0.7f, 2.9f};
         default: return {0.6f, 1.8f};
     }
 }

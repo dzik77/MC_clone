@@ -47,6 +47,6 @@ void main() {
     TexCoords = CORNER_UV[corner];
 
     uint light = faces[gl_VertexID >> 2].y >> (corner * 8u);
-    Light = lightColor(float(light >> 4u & 15u) / 15.0, float(light & 15u) / 15.0) * SHADES[direction] * (1.0 - 0.17 * float(occlusion[corner]));
+    Light = lightColor(float(light >> 4u & 15u) / 15.0, float(light & 15u) / 15.0 * lampsAt(position)) * SHADES[direction] * (1.0 - 0.17 * float(occlusion[corner]));
 
 }

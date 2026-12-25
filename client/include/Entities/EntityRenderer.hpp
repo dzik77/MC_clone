@@ -20,7 +20,8 @@ class EntityRenderer {
         // The order of partTransforms in vertexPlayer.glsl. The arms of an animal are its front legs.
         enum Part : int32_t { HEAD, TORSO, RIGHT_ARM, LEFT_ARM, RIGHT_LEG, LEFT_LEG, PART_COUNT };
         struct Model { GLuint skin = 0; GLsizei firstIndex = 0, indexCount = 0; };
-        Model humanoid, ghoul, grazer;
+        Model humanoid, ghoul, grazer, watcher, lamplighter;
+        const Model& modelOf(EntityType type) const;
         void addHumanoidBoxes();
         void addGrazerBoxes();
         static GLuint loadSkin(const char* path);

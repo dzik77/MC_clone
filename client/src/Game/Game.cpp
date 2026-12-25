@@ -109,6 +109,7 @@ Game::Game(const LaunchOptions& options) : options(options) {
     std::cout << "Loading shaders..." << std::endl;
     shaderWorld.initialize(vertexWorldShaderPath, fragmentWorldShaderPath);
     entityRenderer.initialize();
+    screenBuffer.initialize();
     sceneRenderer.initialize();
     shaderWorld.use();
     shaderWorld.setInt("textureArray", 0);

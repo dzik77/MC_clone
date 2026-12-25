@@ -20,7 +20,7 @@ namespace {
 
     constexpr uint32_t REGION_MAGIC = 0x5247434D; // "MCGR"
     constexpr uint32_t PLAYERS_MAGIC = 0x5047434D; // "MCGP"
-    constexpr uint16_t FORMAT_VERSION = 4;
+    constexpr uint16_t FORMAT_VERSION = 5;
 
     std::vector<uint8_t> readFile(const std::filesystem::path& file) {
         std::ifstream stream(file, std::ios::binary);
@@ -40,7 +40,7 @@ namespace {
 
 WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(folder)), seed(seed) {
     if (this->folder.empty()) return;
-    std::filesystem::create_directories(this->folder / "regions");
+    for (DimensionId dimension = 0; dimension < Dimension::COUNT; dimension++) std::filesystem::create_directories(folderOf(dimension));
     lockFolder();
 
     const std::filesystem::path settings = this->folder / "world.txt";
@@ -57,12 +57,19 @@ WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(
         if (!writeFile(settings, packSettings())) throw std::runtime_error("Cannot write to " + this->folder.string());
     }
 
-    std::vector<std::filesystem::path> files;
-    for (const auto& entry : std::filesystem::directory_iterator(this->folder / "regions")) {
-        if (entry.path().extension() == ".region") files.push_back(entry.path());
+    for (DimensionId dimension = 0; dimension < Dimension::COUNT; dimension++) {
+        std::vector<std::filesystem::path> files;
+        for (const auto& entry : std::filesystem::directory_iterator(folderOf(dimension))) {
+            if (entry.path().extension() == ".region") files.push_back(entry.path());
+        }
+        for (const auto& file : files) loadRegion(regions[dimension], file);
     }
-    for (const auto& file : files) loadRegion(file);
     loadPlayers();
+}
+
+std::filesystem::path WorldSave::folderOf(DimensionId dimension) const {
+    constexpr const char* NAMES[Dimension::COUNT] = {"regions", "regions-offices", "regions-pools", "regions-street"};
+    return folder / NAMES[dimension];
 }
 
 WorldSave::~WorldSave() {
@@ -93,15 +100,15 @@ void WorldSave::waitUntilWritten() {
 // In memory
 // ---------------------------------------------------------------------------------------------
 
-void WorldSave::storeSection(glm::ivec2 column, int height, SectionPtr section) {
-    Region& region = regions[regionOf(column)];
+void WorldSave::storeSection(DimensionId dimension, glm::ivec2 column, int height, SectionPtr section) {
+    Region& region = regions[dimension][regionOf(column)];
     region.columns[column][height] = std::move(section);
     region.hasChanged = true;
 }
 
-WorldSave::EditedSections WorldSave::getEdits(glm::ivec2 column) const {
-    auto region = regions.find(regionOf(column));
-    if (region == regions.end()) return {};
+WorldSave::EditedSections WorldSave::getEdits(DimensionId dimension, glm::ivec2 column) const {
+    auto region = regions[dimension].find(regionOf(column));
+    if (region == regions[dimension].end()) return {};
     auto edits = region->second.columns.find(column);
     return edits == region->second.columns.end() ? EditedSections() : edits->second;
 }
@@ -131,22 +138,24 @@ void WorldSave::saveChanges() {
     // What could not be written last time (a full disk, for example) is tried again.
     {
         std::lock_guard<std::mutex> lock(failedMutex);
-        for (const glm::ivec2& position : failedRegions) regions[position].hasChanged = true;
+        for (const auto& [dimension, position] : failedRegions) regions[dimension][position].hasChanged = true;
         havePlayersChanged = havePlayersChanged || havePlayersFailed;
         failedRegions.clear();
         havePlayersFailed = false;
     }
-    for (auto& [regionPosition, region] : regions) {
-        const glm::ivec2 position = regionPosition;
-        if (!region.hasChanged) continue;
-        region.hasChanged = false;
-        const std::filesystem::path file = folder / "regions" / (std::to_string(position.x) + "." + std::to_string(position.y) + ".region");
-        // The copy holds pointers to the sections, not the blocks.
-        writer.submit({0, 0}, [this, file, position, copy = region] {
-            if (writeFile(file, packRegion(copy))) return;
-            std::lock_guard<std::mutex> lock(failedMutex);
-            failedRegions.push_back(position);
-        });
+    for (DimensionId dimension = 0; dimension < Dimension::COUNT; dimension++) {
+        for (auto& [regionPosition, region] : regions[dimension]) {
+            const glm::ivec2 position = regionPosition;
+            if (!region.hasChanged) continue;
+            region.hasChanged = false;
+            const std::filesystem::path file = folderOf(dimension) / (std::to_string(position.x) + "." + std::to_string(position.y) + ".region");
+            // The copy holds pointers to the sections, not the blocks.
+            writer.submit({0, 0}, [this, file, dimension, position, copy = region] {
+                if (writeFile(file, packRegion(copy))) return;
+                std::lock_guard<std::mutex> lock(failedMutex);
+                failedRegions.push_back({dimension, position});
+            });
+        }
     }
     if (havePlayersChanged) {
         havePlayersChanged = false;
@@ -222,7 +231,7 @@ std::vector<uint8_t> WorldSave::packRegion(const Region& region) {
     return out.bytes;
 }
 
-void WorldSave::loadRegion(const std::filesystem::path& file) {
+void WorldSave::loadRegion(Regions& regions, const std::filesystem::path& file) {
     const std::vector<uint8_t> bytes = readFile(file);
     ByteReader in(bytes.data(), bytes.size());
     bool isValid = in.read<uint32_t>() == REGION_MAGIC && in.read<uint16_t>() == FORMAT_VERSION;
@@ -256,6 +265,12 @@ namespace {
         record.health = std::isfinite(record.health) ? std::clamp(record.health, 0.0f, 20.0f) : 20.0f;
         if (!std::isfinite(record.yaw) || !std::isfinite(record.pitch)) record.yaw = record.pitch = 0.0f;
         if (record.mode > GameMode::CREATIVE) record.mode = GameMode::SURVIVAL;
+        const glm::vec3 back = record.wayBack;
+        if (record.dimension >= Dimension::COUNT) {
+            record.dimension = Dimension::NORMAL;
+            record.position.y = -1.0f; // no valid place, so the player starts at the spawn
+        }
+        if (!std::isfinite(back.x) || !std::isfinite(back.y) || !std::isfinite(back.z)) record.wayBack = glm::vec3(0.0f);
     }
 }
 
@@ -277,7 +292,7 @@ void WorldSave::loadPlayers() {
         ItemRecord record = in.read<ItemRecord>();
         ItemStack stack{record.item, record.count};
         const bool isPlace = std::isfinite(record.position.x) && std::isfinite(record.position.y) && std::isfinite(record.position.z);
-        if (!repair(stack) || !isPlace) continue;
+        if (!repair(stack) || !isPlace || record.dimension >= Dimension::COUNT) continue;
         record.count = stack.count;
         items.push_back(record);
     }

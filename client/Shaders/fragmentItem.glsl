@@ -17,6 +17,6 @@ void main() {
     vec4 color = texture(textureArray, vec3(TexCoords, float(TexLayer)));
     if (color.a < 0.5) discard;
     if (TexLayer < lastTinted.y) color.rgb *= mix(vec3(1.0), TexLayer < lastTinted.x ? grassTint : foliageTint, clamp((color.a - 0.75) * 4.0, 0.0, 1.0));
-    color.rgb *= Shade * lightColor(light.x, light.y);
+    color.rgb *= Shade * lightColor(light.x, light.y * lampsAt(isInHand ? cameraPosition.xyz : WorldPosition));
     FragColor = vec4(isInHand ? color.rgb : addFog(color.rgb, WorldPosition), 1.0);
 }

@@ -187,6 +187,10 @@ add_executable(world_map tools/world_map.cpp server/src/TerrainGenerator.cpp ser
 target_include_directories(world_map PRIVATE server/include)
 target_link_libraries(world_map PRIVATE core_lib Threads::Threads)
 
+add_executable(quiet_test tests/quiet_test.cpp server/src/QuietPlaces.cpp server/src/TerrainGenerator.cpp server/src/TerrainSpline.cpp)
+target_include_directories(quiet_test PRIVATE server/include)
+target_link_libraries(quiet_test PRIVATE core_lib Threads::Threads)
+
 add_executable(worker_pool_test tests/worker_pool_test.cpp)
 target_link_libraries(worker_pool_test PRIVATE core_lib Threads::Threads)
 
@@ -219,6 +223,6 @@ add_executable(swimming_test tests/swimming_test.cpp client/src/Engine/Player.cp
 target_include_directories(swimming_test PRIVATE client/include)
 target_link_libraries(swimming_test PRIVATE core_lib)
 
-foreach(test swimming_test inventory_test items_test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
+foreach(test quiet_test swimming_test inventory_test items_test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
