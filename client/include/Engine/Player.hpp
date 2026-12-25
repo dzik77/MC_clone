@@ -6,25 +6,26 @@
 #include <Engine/Camera.hpp>
 #include <Engine/Networking.hpp>
 #include <glad/glad.h>
+#include <utility>
+#include <vector>
 
+// A block this player broke or placed, to be sent to the server.
 struct BlockUpdate{
-    bool isUpdate;
     glm::ivec3 position;
     Block block;
 };
 
 // The player at this computer: movement, breaking and placing blocks, camera and body.
+//
+// Moves happen in ticks of a fixed length. The camera is drawn between the last two positions, so that
+// it glides at any frame rate.
 class Player : Entity {
 
     public:
 
         Player() : Entity() {
-            Front = glm::vec3(0.0f,0.0f,-1.0f);
-            Right = glm::vec3(1.0f,0.0f,0.0f);
-            WorldUp = glm::vec3(0.0f,1.0f,0.0f);
             setPosition(glm::vec3(0.0f, 80.0f, 0.0f));
-            onGround = false;
-            currentState = {0, glm::vec3(0.0f, 80.0f, 0.0f), -90.0f, 0.0f, 0, 0.0f, 0.0f, 0.0f};
+            setRotation(-90.0f, 0.0f);
             mesh = Mesh::buildHumanoid();
         }
 
@@ -35,41 +36,27 @@ class Player : Entity {
             mesh.create();
         }
 
-        float getYaw() const {
-            return Yaw;
-        }
-        float getPitch() const {
-            return Pitch;
-        }
-        void setRotation(float yaw, float pitch) {
-            Yaw = yaw;
-            Pitch = pitch;
-            camera.updateAngles(Yaw, Pitch);
-        }
-        void setPosition(glm::vec3 position) {
-            this->position = position;
-            camera.setPosition(position + glm::vec3(0.0f, 1.62f, 0.0f));
-            setBoundingBoxForPlayer(*this);
-        }
-        glm::vec3 getPosition() const {
-            return position;
-        }
-        glm::vec3 getFront() const {
-            return Front;
-        }
-        SavedClientState getCurrentState() const {
-            return currentState;
-        }
-        BlockUpdate getBlockUpdate() const {
-            return blockUpdate;
-        }
-        void clearBlockUpdate() {
-            blockUpdate.isUpdate = false;
-        }
-        
-        void handleInput(uint8_t input);
+        float getYaw() const { return Yaw; }
+        float getPitch() const { return Pitch; }
+        void setRotation(float yaw, float pitch);
         void MouseInput(float xoffset, float yoffset);
-        void updatePhysics(float deltaTime);
+
+        glm::vec3 getPosition() const { return position; }
+        glm::vec3 getEyePosition() const { return position + EYE_OFFSET; }
+        // Puts the player somewhere at once, without gliding there.
+        void setPosition(glm::vec3 position);
+        void restoreMotion(glm::vec3 velocity, bool onGround);
+
+        // One tick of walking, jumping and falling.
+        void move(uint8_t input);
+        // One tick of breaking and placing. Separate, because a replay after a correction repeats only the moves.
+        void useHands(uint8_t input);
+        std::vector<BlockUpdate> takeBlockUpdates() { return std::exchange(blockUpdates, {}); }
+
+        SavedClientState getState(uint8_t input) const { return {0, input, Yaw, Pitch, position, velocity, onGround}; }
+
+        // Places the camera between the last two ticks, 0 is the older one.
+        void updateCamera(float progress) { camera.setPosition(glm::mix(previousPosition, position, progress) + EYE_OFFSET); }
 
         struct Vertex {
             glm::vec3 position;
@@ -104,26 +91,21 @@ class Player : Entity {
                 
         Mesh mesh;
 
-        // TODO: Consider moving this to private. moved temporarily to public for f2 camera mode state access
-        SavedClientState currentState;
- 
-        private:
-        
+    private:
+
+        static constexpr glm::vec3 EYE_OFFSET{0.0f, 1.62f, 0.0f};
+        static constexpr float REACH = 5.0f;
+        static constexpr float MOVEMENT_SPEED = 4.317f; // blocks per second
+        static constexpr float JUMP_SPEED = 8.4f;
+        static constexpr float MOUSE_SENSITIVITY = 0.1f;
+        static constexpr int TICKS_BETWEEN_ACTIONS = 12; // while the button is held
+
         IWorldAccessor* worldAccessor = nullptr;
-        
+        std::vector<BlockUpdate> blockUpdates;
+        int ticksUntilAction = 0;
 
-        BlockUpdate blockUpdate;
-
-        glm::vec3 
-            Front,
-            Right,
-            WorldUp = glm::vec3(0.0f,1.0f,0.0f);
-
-        float 
-            MovementSpeed = 4.317f, // orig 4.317f
-            JumpSpeed = 8.4f, // orig 8.4f
-            MouseSensivity = 0.1f,
-            Yaw = -90.0f,
-            Pitch = 0.0f;
+        glm::vec3 previousPosition{0.0f};
+        glm::vec3 Front{0.0f, 0.0f, -1.0f}, Right{1.0f, 0.0f, 0.0f}; // horizontal, for walking
+        float Yaw = -90.0f, Pitch = 0.0f;
 
 };

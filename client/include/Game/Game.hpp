@@ -14,11 +14,13 @@
 #include <Engine/stb_image.h>
 #include <Engine/Networking.hpp>
 #include <Engine/Player.hpp>
+#include <Engine/FixedTimestep.hpp>
 #include <Engine/FreeCamera.hpp>
 #include <Engine/TextureManager.hpp>
 #include <PhysicsEngine.hpp>
 #include <Game/LaunchOptions.hpp>
 #include <Game/TestRunner.hpp>
+#include <array>
 #include <memory>
 
 // DEBUGGING
@@ -76,7 +78,6 @@ class Game{
         // Camera view modes (F5)
         enum class ViewMode { FirstPerson, ThirdPersonBack, ThirdPersonFront };
         ViewMode viewMode = ViewMode::FirstPerson;
-        bool wasF5Pressed = false;
 
         static constexpr float THIRD_PERSON_DISTANCE = 4.0f;
         static constexpr float THIRD_PERSON_COLLISION_MARGIN = 0.2f;
@@ -90,8 +91,13 @@ class Game{
         // ui inputs
         bool focus = true;
 
-        void processInput(float deltaTime);
-        void applyMovementInput(uint8_t input, float deltaTime);
+        FixedTimestep timestep;
+        void tick();
+        uint8_t readInput() const;
+        void moveFreeCamera(float deltaTime);
+        void handleKeys();
+        bool wasPressed(int key); // true once per press
+        std::array<bool, GLFW_KEY_LAST + 1> wasKeyDown{};
         static void error_callback(int error, const char* description);
         static void framebuffer_size_callback(GLFWwindow* window, int width, int height);
         static void mouse_callback(GLFWwindow* Window, double xpos, double ypos);

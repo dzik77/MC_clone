@@ -1,6 +1,7 @@
 #include <Game/TestRunner.hpp>
 #include <Game/Game.hpp>
 #include <ProcessStats.hpp>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <thread>
@@ -33,6 +34,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildSmokeScenario();
     } else if (options.testScenario == "bench") {
         buildBenchScenario();
+    } else if (options.testScenario == "movement") {
+        buildMovementScenario();
     } else {
         throw std::runtime_error("Unknown test scenario: " + options.testScenario);
     }
@@ -62,14 +65,9 @@ void TestRunner::buildSmokeScenario() {
     addScreenshot("hillside");
     addCullingCheck(glm::vec3(8.0f, 110.0f, 8.0f));
     addCullingCheck(glm::vec3(-70.3f, 75.5f, 40.7f)); // low, between the hills
-    addAction("walk again", [this] {
-        game.freeCameraMode = false;
-        game.player.setPosition(playerStart);
-        game.player.setRotation(0.0f, -35.0f);
-    });
-    addWait(0.5);
+    addReturnToStart(0.0f, -35.0f);
     addAction("aim", [this] {
-        const RaycastResult aim = raycast(game.player.camera.getPosition(), game.player.camera.getFront(), 5.0f, game.world);
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
         if (!aim.hit) return fail("Nothing to break in front of the player");
         targetBlock = glm::ivec3(aim.hitVoxel);
     });
@@ -83,7 +81,7 @@ void TestRunner::buildSmokeScenario() {
     addScreenshot("broken");
     addAction("aim again", [this] {
         // On a slope the ray can leave the hole, so ask where the new block belongs.
-        const RaycastResult aim = raycast(game.player.camera.getPosition(), game.player.camera.getFront(), 5.0f, game.world);
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), 5.0f, game.world);
         if (!aim.hit) return fail("Nothing to place a block against");
         targetBlock = glm::ivec3(aim.placementVoxel);
     });
@@ -103,6 +101,7 @@ void TestRunner::buildSmokeScenario() {
     addAction("measure walk", [this] {
         metrics["walk_distance"] = glm::length(game.player.getPosition() - playerStart);
         if (metrics["walk_distance"] < 2.0) fail("The player did not walk");
+        expectNoCorrections();
     });
     addWaitUntilLoaded();
     addScreenshot("walked");
@@ -123,6 +122,62 @@ void TestRunner::buildBenchScenario() {
     addCamera(glm::vec3(0.0f, 100.0f, 0.0f), 0.0f, -89.0f);
     addWait(0.5);
     addBenchmark("ground", 2.0);
+}
+
+// Walks the same way at three frame rates. The distance must not depend on the frame rate, and the
+// camera has to glide: at a high frame rate it moves a little in nearly every frame, not once per tick.
+void TestRunner::buildMovementScenario() {
+    addWaitUntilLoaded();
+    for (int fps : {25, 60, 400}) {
+        auto start = std::make_shared<glm::vec3>();
+        auto last = std::make_shared<glm::vec3>();
+        auto frames = std::make_shared<std::pair<int, int>>(); // all, and those in which the camera moved
+        addReturnToStart(0.0f, 0.0f);
+        addAction("start at " + std::to_string(fps), [this, fps, start, last] {
+            game.options.fpsLimit = fps;
+            game.player.setRotation(findFreeDirection(), 0.0f);
+            *start = *last = game.player.getPosition();
+        });
+        steps.push_back({"walk", [this, last, frames] {
+            input = PlayerInput::FORWARD;
+            const glm::vec3 camera = game.player.camera.getPosition();
+            frames->first++;
+            if (camera != *last) frames->second++;
+            *last = camera;
+            return secondsInStep() >= 1.5;
+        }});
+        addAction("stop", [this, fps, start, frames] {
+            input = 0;
+            expectNoCorrections();
+            const std::string name = "walk_at_" + std::to_string(fps);
+            metrics[name] = glm::length(glm::vec2(game.player.getPosition().x - start->x, game.player.getPosition().z - start->z));
+            metrics[name + "_moving_frames"] = static_cast<double>(frames->second) / frames->first;
+            if (frames->second < 0.9 * frames->first) fail("The camera does not glide at " + std::to_string(fps) + " fps");
+        });
+    }
+    addAction("compare", [this] {
+        const double expected = metrics["walk_at_60"];
+        // One frame at 25 fps is 0.17 blocks
+        for (const char* name : {"walk_at_25", "walk_at_400"}) {
+            if (expected < 3.0 || std::abs(metrics[name] - expected) > 0.25) fail(std::string(name) + " covers another distance than at 60 fps");
+        }
+    });
+
+    // Cheat: jump into the ground while turning. The server has to refuse, and the correction may move
+    // the player but must not touch the view.
+    addReturnToStart(0.0f, 0.0f);
+    addAction("cheat", [this] { game.player.setPosition(playerStart - glm::vec3(0.0f, 4.0f, 0.0f)); });
+    auto turned = std::make_shared<float>(0.0f);
+    steps.push_back({"turn", [this, turned] {
+        game.player.MouseInput(3.0f, 0.0f);
+        *turned += 3.0f * 0.1f;
+        return secondsInStep() >= 0.7;
+    }});
+    addAction("check correction", [this, turned] {
+        if (game.networking.getCorrectionCount() == correctionsBefore) fail("The server accepted a jump into the ground");
+        if (std::abs(game.player.getYaw() - *turned) > 0.01f) fail("The correction turned the view");
+        if (glm::length(game.player.getPosition() - playerStart) > 0.5f) fail("The correction left the player in the wrong place");
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -158,6 +213,50 @@ void TestRunner::addCamera(glm::vec3 position, float yaw, float pitch) {
         game.freeCamera.setRotation(yaw, pitch);
         return true;
     }});
+}
+
+// The server checks every move for collisions, so a jump back through a hill would be refused. Goes
+// up, across and down instead, like the free camera could.
+void TestRunner::addReturnToStart(float yaw, float pitch) {
+    for (int leg = 0; leg < 3; leg++) {
+        addAction("return to start", [this, leg] {
+            constexpr float HIGH = 250.0f;
+            const glm::vec3 position = game.player.getPosition();
+            game.freeCameraMode = true;
+            game.freeCamera.setPosition((leg == 0   ? glm::vec3(position.x, HIGH, position.z)
+                                         : leg == 1 ? glm::vec3(playerStart.x, HIGH, playerStart.z)
+                                                    : playerStart + glm::vec3(0.0f, 0.01f, 0.0f)) + glm::vec3(0.0f, 1.62f, 0.0f));
+        });
+        addWait(0.2); // the server has to receive at least one move from here
+    }
+    addAction("stand at start", [this, yaw, pitch] {
+        game.freeCameraMode = false;
+        game.player.setRotation(yaw, pitch);
+    });
+    addWait(0.5);
+    addAction("count corrections from here", [this] { correctionsBefore = game.networking.getCorrectionCount(); });
+}
+
+// Client and server run the same physics on the same blocks, so they have to agree on every step.
+void TestRunner::expectNoCorrections() {
+    const int corrections = game.networking.getCorrectionCount() - correctionsBefore;
+    metrics["corrections"] += corrections;
+    if (corrections > 0) fail("The server corrected " + std::to_string(corrections) + " moves");
+}
+
+float TestRunner::findFreeDirection() const {
+    for (float yaw = 0.0f; yaw < 360.0f; yaw += 15.0f) {
+        const glm::vec3 direction(cos(glm::radians(yaw)), 0.0f, sin(glm::radians(yaw)));
+        const glm::vec3 side(-direction.z, 0.0f, direction.x);
+        bool isFree = true;
+        for (float height : {0.1f, 1.1f, 1.7f}) {
+            for (float offset : {-0.5f, 0.0f, 0.5f}) {
+                isFree = isFree && !raycast(game.player.getPosition() + side * offset + glm::vec3(0.0f, height, 0.0f), direction, 9.0f, game.world).hit;
+            }
+        }
+        if (isFree) return yaw;
+    }
+    return 0.0f;
 }
 
 void TestRunner::addScreenshot(const std::string& name) {
@@ -269,6 +368,7 @@ void TestRunner::beginFrame() {
         std::cout << "[test] done: " << steps[currentStep].name << std::endl;
         currentStep++;
         stepStart = Clock::now();
+        stepFirstFrame = frameIndex;
         isFirstFrameOfStep = true;
     }
 
@@ -304,7 +404,7 @@ void TestRunner::endFrame() {
     const Clock::time_point now = Clock::now();
     if (isSampling) {
         frameMilliseconds.push_back(std::chrono::duration<double, std::milli>(now - lastFrameEnd).count());
-    } else if (options.testScenario != "bench" && !isWaitingForWorld) {
+    } else if (isLockstep() && !isWaitingForWorld) {
         // Play the scripted parts at a normal frame rate, like a real player would.
         std::this_thread::sleep_until(lastFrameEnd + std::chrono::microseconds(16667));
     }
@@ -312,6 +412,8 @@ void TestRunner::endFrame() {
 }
 
 double TestRunner::secondsInStep() const {
+    // In lockstep the scripts count frames, so that keys are held for the same number of ticks every time.
+    if (isLockstep() && !isWaitingForWorld) return (frameIndex - stepFirstFrame) / 60.0;
     return std::chrono::duration<double>(Clock::now() - stepStart).count();
 }
 

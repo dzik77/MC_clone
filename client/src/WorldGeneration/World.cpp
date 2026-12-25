@@ -53,19 +53,16 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 // Streaming
 // ---------------------------------------------------------------------------------------------
 
-void World::loadReceivedColumns() {
-    for (; !receivedColumns.empty(); receivedColumns.pop()) {
-        ReceivedColumn& received = receivedColumns.front();
-        std::unique_ptr<ChunkColumn>& column = columns[received.position];
-        if (!column) {
-            column = std::make_unique<ChunkColumn>(received.position);
-            renderer.addColumn(*column);
-        }
-        column->blocks = std::move(received.blocks);
-        // It may have been the last missing neighbour of any of the columns around it.
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) meshColumnIfReady(received.position + glm::ivec2(dx, dz));
-        }
+void World::loadColumn(ReceivedColumn received) {
+    std::unique_ptr<ChunkColumn>& column = columns[received.position];
+    if (!column) {
+        column = std::make_unique<ChunkColumn>(received.position);
+        renderer.addColumn(*column);
+    }
+    column->blocks = std::move(received.blocks);
+    // It may have been the last missing neighbour of any of the columns around it.
+    for (int dx = -1; dx <= 1; dx++) {
+        for (int dz = -1; dz <= 1; dz++) meshColumnIfReady(received.position + glm::ivec2(dx, dz));
     }
 }
 
@@ -182,7 +179,7 @@ void World::beginFrame(glm::vec3 playerPosition, const glm::mat4& projection, co
 }
 
 bool World::isFullyLoaded(glm::vec3 playerPosition) {
-    if (columns.empty() || !receivedColumns.empty() || !workers.isIdle()) return false;
+    if (columns.empty() || !workers.isIdle()) return false;
     {
         std::lock_guard<std::mutex> lock(finishedMutex);
         if (!finished.empty()) return false;

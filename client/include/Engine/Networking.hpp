@@ -1,17 +1,18 @@
 #pragma once
-#include <enet/enet.h>
-#include <string>
-#include <iostream>
-#include <PacketType.hpp>
-#include <queue>
 #include <ColumnBlocks.hpp>
+#include <PacketType.hpp>
+#include <enet/enet.h>
 #include <glm/glm.hpp>
+#include <atomic>
 #include <deque>
-#include <IWorldAccesor.hpp>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
 
 class Player;
 class World;
-#include <IWorldAccesor.hpp>
 
 // A column as it came from the network, waiting to be put into the world.
 struct ReceivedColumn {
@@ -22,11 +23,12 @@ struct ReceivedColumn {
 // One move that the server has not confirmed yet, with everything needed to repeat it.
 struct SavedClientState {
     uint32_t sequenceID;
-    glm::vec3 predictedPosition;
-    float yaw,pitch;
     uint8_t input;
-    float xoffset,yoffset;
-    float dt;
+    float yaw, pitch;
+    // After the move
+    glm::vec3 predictedPosition;
+    glm::vec3 velocity;
+    bool onGround;
 };
 
 // The connection to the server.
@@ -34,32 +36,54 @@ struct SavedClientState {
 // Moves are shown at once and sent afterwards. Each one is remembered until the server answers.
 // If the server disagrees, the player goes back to the server's position and all newer moves are
 // played again on top, so a correction does not swallow the keys pressed in the meantime.
+//
+// A thread keeps the connection busy between frames: it confirms what has arrived, so that the server
+// can send more, and unpacks columns. The game itself only changes in pollEvents, on the main thread.
 class Networking {
 
     public:
 
-        Networking();
+        Networking() = default;
         ~Networking();
-        void initialize(std::queue<ReceivedColumn> &receivedColumns, Player &player, World &worldAccessor);
+        void initialize(Player& player, World& world);
         void sendPlayerMovePacket(SavedClientState state);
         void sendPlaceBlockPacket(glm::ivec3 position, Block block);
         void sendDestroyBlockPacket(glm::ivec3 position);
         bool connectToServer(std::string ip, uint16_t port);
         void disconnect();
+        // Applies everything that has arrived since the last call.
         void pollEvents();
-        void handleEvents(ENetEvent& event);
+        // How often the server disagreed with a move.
+        int getCorrectionCount() const { return correctionCount; }
 
     private:
 
-        ENetHost* client;
-        ENetAddress address;
-        ENetPeer* serverPeer;
+        struct Message {
+            std::vector<uint8_t> bytes;
+            std::optional<ReceivedColumn> column; // instead of the bytes
+        };
 
-        std::queue<ReceivedColumn>* receivedColumns;
+        template <typename Packet>
+        void send(const Packet& packet, int channel, uint32_t flags);
+        void receiveInBackground();
+        static std::optional<Message> unpack(const ENetPacket& packet);
+        void handleMessage(Message& message);
+        void handleServerState(const ServerAuthoritativeStatePacket& serverState);
 
-        Player* player;
-        World* worldAccessor;
-        int currentSequenceID = 1;
+        std::mutex hostMutex; // ENet is not made for threads: protects client and serverPeer
+        ENetHost* client = nullptr;
+        ENetPeer* serverPeer = nullptr;
+
+        std::mutex messagesMutex; // protects messages
+        std::vector<Message> messages;
+
+        std::thread receiver;
+        std::atomic<bool> isReceiving = false;
+
+        Player* player = nullptr;
+        World* world = nullptr;
+        int correctionCount = 0;
+        uint32_t currentSequenceID = 1;
         std::deque<SavedClientState> clientStateHistory;
         // If a rejection ever needs to replay more than this many buffered inputs (e.g. after a
         // network stall backs up clientStateHistory), replaying them all synchronously would stall

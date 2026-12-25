@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--bots", type=int, default=0)
     parser.add_argument("--seconds", type=float, default=30, help="length of a run without a client")
     parser.add_argument("--timeout", type=float, default=240)
+    parser.add_argument("--client-args", default="", help="extra options for the client")
     parser.add_argument("--server-args", default="", help="extra options for the server")
     args = parser.parse_args()
 
@@ -80,7 +81,7 @@ def main():
                 running.append((bots, "bots"))
             if args.scenario:
                 client = subprocess.Popen(
-                    [build / "client_app", "--port", str(port), "--test", args.scenario, "--out", out],
+                    [build / "client_app", "--port", str(port), "--test", args.scenario, "--out", out, *args.client_args.split()],
                     cwd=build, env=environment, stdout=client_log, stderr=subprocess.STDOUT)
                 running.append((client, "client"))
                 try:

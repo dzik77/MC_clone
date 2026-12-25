@@ -10,7 +10,6 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
-#include <queue>
 #include <vector>
 
 // The client's copy of the world around the player.
@@ -24,9 +23,8 @@ class World : public IWorldAccessor {
         void initialize(unsigned int textureArray);
         void clean();
 
-        // Streaming. Networking fills receivedColumns.
-        std::queue<ReceivedColumn> receivedColumns;
-        void loadReceivedColumns();
+        // Streaming, called when the server sends something
+        void loadColumn(ReceivedColumn received);
         void unloadChunkColumn(glm::ivec2 position);
 
         // Once per frame: sorts the waiting work by distance and uploads finished meshes.
@@ -44,6 +42,7 @@ class World : public IWorldAccessor {
         Block getBlockAt(const glm::ivec3& position) const override;
         void updateBlock(glm::ivec3 position, Block block) override;
 
+        bool hasColumn(glm::ivec2 position) const { return columns.contains(position); }
         // True when every column in view has arrived, is meshed and is on the GPU.
         bool isFullyLoaded(glm::vec3 playerPosition);
         size_t getGpuBufferBytes() const { return renderer.getGpuBufferBytes(); }

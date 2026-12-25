@@ -40,6 +40,7 @@ report build $code "$logs/build.log"
 ctest --test-dir build-release -j 8 --output-on-failure > "$logs/ctest.log" 2>&1 & unit=$!
 tools/play_test.py smoke --out test-output/smoke-nvidia > "$logs/nvidia.log" 2>&1 & nvidia=$!
 tools/play_test.py smoke --gpu integrated --bots 4 --out test-output/smoke-integrated > "$logs/integrated.log" 2>&1 & integrated=$!
+tools/play_test.py movement --out test-output/movement > "$logs/movement.log" 2>&1 & movement=$!
 if $with_asan; then
     (nice bash -c "$(declare -f build); build build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined" \
         && ctest --test-dir build-asan -j 8 --output-on-failure \
@@ -49,6 +50,7 @@ fi
 wait $unit; report "unit tests" $? "$logs/ctest.log"
 wait $nvidia; report "smoke on NVIDIA" $? "$logs/nvidia.log"
 wait $integrated; report "smoke on the integrated GPU with 4 bots" $? "$logs/integrated.log"
+wait $movement; report "movement at different frame rates" $? "$logs/movement.log"
 if $with_asan; then wait $asan; report "sanitizers" $? "$logs/asan.log"; fi
 [ -z "$compare" ] || tools/compare_images.py "$compare" test-output/smoke-nvidia
 exit $failures

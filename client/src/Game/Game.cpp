@@ -1,4 +1,7 @@
 #include <Game/Game.hpp>
+#include <chrono>
+#include <thread>
+#include <utility>
 
 Game::Game(const LaunchOptions& options) : options(options) {
     if (enet_initialize() != 0) {
@@ -40,7 +43,7 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
     glfwSetWindowUserPointer(window, this);
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(0);
+    glfwSwapInterval(options.hasVsync && !options.isTest() ? 1 : 0);
     if (!options.isTest()) {
         // A test must never take the mouse away from the desktop.
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -95,7 +98,7 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
     stbi_set_flip_vertically_on_load(true);
 
-    networking.initialize(world.receivedColumns, player, world);
+    networking.initialize(player, world);
 
     std::cout << "Loading shaders..." << std::endl;
     shaderWorld.initialize(vertexWorldShaderPath, fragmentWorldShaderPath);
@@ -158,32 +161,41 @@ int Game::run() {
     projection = glm::perspective(glm::radians(90.0f), (float)options.width / (float)options.height, 0.1f, 1000.f);
     shaderWorld.setMat4("model", glm::mat4(1.f));
 
-    float lastFrame, currentFrame, deltaTime;
-    lastFrame = glfwGetTime();
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point lastFrame = Clock::now();
+    Clock::time_point lastFPSmeasure = lastFrame;
     int frameCount = 0;
-    float lastFPSmeasure = lastFrame;
-
-
 
     while(!glfwWindowShouldClose(window)){
 
-        currentFrame = glfwGetTime();
-        deltaTime = currentFrame - lastFrame;
-        if (deltaTime > 0.1f) deltaTime = 0.1f;
+        if (options.fpsLimit > 0) {
+            std::this_thread::sleep_until(lastFrame + std::chrono::nanoseconds(1'000'000'000 / options.fpsLimit));
+        }
+        const Clock::time_point currentFrame = Clock::now();
+        const double deltaTime = std::chrono::duration<double>(currentFrame - lastFrame).count();
         lastFrame = currentFrame;
 
         frameCount++;
-        if (currentFrame - lastFPSmeasure >= 1.0){
+        if (currentFrame - lastFPSmeasure >= std::chrono::seconds(1)){
             std::string  title = "FPS: " + std::to_string(frameCount);
             glfwSetWindowTitle(window, title.c_str());
             frameCount = 0;
             lastFPSmeasure = currentFrame;
         }
 
-
         if (testRunner) testRunner->beginFrame();
+        else handleKeys();
 
-        processInput(deltaTime);
+        networking.pollEvents();
+        if (freeCameraMode) moveFreeCamera(static_cast<float>(std::min(deltaTime, 0.1)));
+        if (testRunner && testRunner->isLockstep()) {
+            // One tick per frame however long it takes, so that a test always plays out the same way.
+            tick();
+            player.updateCamera(1.0f);
+        } else {
+            for (int due = timestep.advance(deltaTime); due > 0; due--) tick();
+            player.updateCamera(timestep.getProgress());
+        }
 
 #ifdef DEBUG
         ImGui_ImplOpenGL3_NewFrame();
@@ -221,23 +233,6 @@ int Game::run() {
         world.renderTransparent();
         world.endFrame();
 
-        if (physics && !freeCameraMode){
-            player.updatePhysics(deltaTime);
-        }
-        
-        networking.sendPlayerMovePacket(player.getCurrentState());
-        BlockUpdate blockUpdate = player.getBlockUpdate();
-        if (blockUpdate.isUpdate){
-            if (blockUpdate.block == Block::AIR){
-                networking.sendDestroyBlockPacket(blockUpdate.position);
-            } else {
-                networking.sendPlaceBlockPacket(blockUpdate.position, blockUpdate.block);
-            }
-            player.clearBlockUpdate();
-        }
-        networking.pollEvents();
-
-
 #ifdef DEBUG
         world.renderDebugWindow(player.getPosition());
         ImGui::Render();
@@ -260,7 +255,7 @@ int Game::run() {
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
-    
+
     networking.disconnect();
 
     return testRunner ? testRunner->finish() : 0;
@@ -311,79 +306,71 @@ glm::mat4 Game::getActiveView() {
     return glm::lookAt(camPos, eyePos, up);
 }
 
-void Game::applyMovementInput(uint8_t input, float deltaTime) {
-    if (!freeCameraMode){
-        player.handleInput(input);
-    } else {
-        freeCamera.KeyboardInput(input, deltaTime);
-        player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, 1.62f, 0.0f));
-        player.currentState.predictedPosition = player.getPosition();
-    }
+uint8_t Game::readInput() const {
+    if (testRunner) return testRunner->getInput();
+    uint8_t input = 0;
+    auto addKey = [&](int key, uint8_t bit) { if (glfwGetKey(window, key) == GLFW_PRESS) input |= bit; };
+    auto addButton = [&](int button, uint8_t bit) { if (glfwGetMouseButton(window, button) == GLFW_PRESS) input |= bit; };
+    addKey(GLFW_KEY_W, PlayerInput::FORWARD);
+    addKey(GLFW_KEY_S, PlayerInput::BACK);
+    addKey(GLFW_KEY_A, PlayerInput::LEFT);
+    addKey(GLFW_KEY_D, PlayerInput::RIGHT);
+    addKey(GLFW_KEY_SPACE, PlayerInput::JUMP);
+    addKey(GLFW_KEY_LEFT_SHIFT, PlayerInput::DOWN);
+    addButton(GLFW_MOUSE_BUTTON_RIGHT, PlayerInput::PLACE);
+    addButton(GLFW_MOUSE_BUTTON_LEFT, PlayerInput::BREAK);
+    return input;
 }
 
-void Game::processInput(float deltaTime) {
+// Everything that happens 60 times per second, however fast the screen is redrawn.
+void Game::tick() {
 
-    if (testRunner) {
-        applyMovementInput(testRunner->getInput(), deltaTime);
-        return;
+    const uint8_t input = readInput();
+    if (!freeCameraMode) {
+        // Without the ground below, the player would fall through the world while it loads.
+        if (physics && world.hasColumn(ChunkMath::columnOf(player.getPosition()))) player.move(input);
+        player.useHands(input);
     }
-
-    uint8_t input = 0;
-    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS){
-        input |= PlayerInput::FORWARD;
-    } 
-    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS){
-        input |= PlayerInput::BACK;
-    } 
-    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS){
-        input |= PlayerInput::LEFT;
-    } 
-    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS){
-        input |= PlayerInput::RIGHT;
-    } 
-    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS){
-        input |= PlayerInput::JUMP;
-    }
-    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS){
-        input |= PlayerInput::DOWN;
-    }
-    if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS){
-        input |= PlayerInput::PLACE;
-    }
-    if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS){
-        input |= PlayerInput::BREAK;
+    networking.sendPlayerMovePacket(player.getState(input));
+    for (const BlockUpdate& update : player.takeBlockUpdates()) {
+        if (update.block == Block::AIR) networking.sendDestroyBlockPacket(update.position);
+        else networking.sendPlaceBlockPacket(update.position, update.block);
     }
 
-    applyMovementInput(input, deltaTime);
+}
 
-    if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS){
-        glfwSetWindowShouldClose(window, true);
-    } else if (glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS){
+// The free camera is for looking around, so it moves with every frame. The player is taken along.
+void Game::moveFreeCamera(float deltaTime) {
+    freeCamera.KeyboardInput(readInput(), deltaTime);
+    player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, 1.62f, 0.0f));
+}
+
+bool Game::wasPressed(int key) {
+    const bool isDown = glfwGetKey(window, key) == GLFW_PRESS;
+    return !std::exchange(wasKeyDown[key], isDown) && isDown;
+}
+
+// Keys that do something once when pressed
+void Game::handleKeys() {
+    if (wasPressed(GLFW_KEY_ESCAPE)) glfwSetWindowShouldClose(window, true);
+    if (wasPressed(GLFW_KEY_P)) physics = !physics;
+    if (wasPressed(GLFW_KEY_F5) && !freeCameraMode) viewMode = static_cast<ViewMode>((static_cast<int>(viewMode) + 1) % 3);
+    if (wasPressed(GLFW_KEY_F2)) {
+        freeCameraMode = !freeCameraMode;
+        if (freeCameraMode) {
+            freeCamera.setPosition(player.getEyePosition());
+            freeCamera.setRotation(player.getYaw(), player.getPitch());
+        } else {
+            player.setRotation(freeCamera.getYaw(), freeCamera.getPitch());
+        }
+    }
+    if (wasPressed(GLFW_KEY_F1)) {
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         focus = false;
-    } else if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS){
+    } else if (!focus && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
         focus = true;
-    } else if (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS){
-        physics = !physics;
-    } else if (glfwGetKey(window, GLFW_KEY_F2) == GLFW_PRESS){
-        if (!freeCameraMode){
-            freeCamera.setPosition(player.getPosition() + glm::vec3(0.0f, 1.62f, 0.0f));
-            freeCamera.setRotation(player.getYaw(), player.getPitch());
-            freeCameraMode = true;
-        } else {
-            player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, 1.62f, 0.0f));
-            player.setRotation(freeCamera.getYaw(), freeCamera.getPitch());
-            freeCameraMode = false;
-        }
-    } else if (glfwGetKey(window, GLFW_KEY_F5) == GLFW_PRESS){
-        if (!wasF5Pressed && !freeCameraMode){
-            viewMode = static_cast<ViewMode>((static_cast<int>(viewMode) + 1) % 3);
-        }
-        wasF5Pressed = true;
-        return;
     }
-    wasF5Pressed = false;
 }
 
 void Game::mouse_callback(GLFWwindow* window, double xpos, double ypos) {

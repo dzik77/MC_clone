@@ -27,6 +27,8 @@ class TestRunner {
         void endFrame();
 
         bool isFinished() const { return currentStep >= steps.size() || failed; }
+        // One game tick per frame instead of real time. The movement scenario and the benchmark use real time.
+        bool isLockstep() const { return options.testScenario == "smoke"; }
         // The scripted keys, see PlayerInput.
         uint8_t getInput() const { return input; }
 
@@ -61,11 +63,15 @@ class TestRunner {
         std::string pendingScreenshot;
         std::function<void()> onFrameDrawn; // called once, before the picture is gone
         glm::vec3 playerStart{0.0f};
+        int correctionsBefore = 0;
+        void expectNoCorrections();
+        float findFreeDirection() const;
         glm::ivec3 targetBlock{0};
 
         GLuint framebuffer = 0, colorTexture = 0, depthBuffer = 0;
         GLuint timeQueries[4] = {};
         uint64_t frameIndex = 0;
+        uint64_t stepFirstFrame = 0;
 
         std::map<std::string, double> metrics;
         int openGLErrors = 0;
@@ -82,6 +88,7 @@ class TestRunner {
         // Building blocks for scenarios
         void addWaitUntilLoaded();
         void addCamera(glm::vec3 position, float yaw, float pitch);
+        void addReturnToStart(float yaw, float pitch);
         void addScreenshot(const std::string& name);
         void addHoldInput(uint8_t heldInput, double seconds);
         void addWait(double seconds);
@@ -91,6 +98,7 @@ class TestRunner {
 
         void buildSmokeScenario();
         void buildBenchScenario();
+        void buildMovementScenario();
 
         std::vector<uint8_t> readPixels() const;
         void writeScreenshot(const std::string& name);

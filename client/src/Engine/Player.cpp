@@ -1,4 +1,5 @@
 #include <Engine/Player.hpp>
+#include <Engine/FixedTimestep.hpp>
 
 void Player::Mesh::create() {
     
@@ -118,93 +119,65 @@ Player::Mesh Player::Mesh::buildHumanoid(bool withOverlay)
     return mesh;
 }
 
-void Player::handleInput(uint8_t input) {
+void Player::setPosition(glm::vec3 position) {
+    this->position = previousPosition = position;
+    setBoundingBoxForPlayer(*this);
+    updateCamera(1.0f);
+}
 
-    glm::vec3 movement(0.0f);
-    if (input & PlayerInput::FORWARD) {
-        movement += Front;
-    }
-    if (input & PlayerInput::BACK) {
-        movement -= Front;
-    }
-    if (input & PlayerInput::LEFT) {
-        movement -= Right;
-    }
-    if (input & PlayerInput::RIGHT) {
-        movement += Right;
-    }
-    if (glm::length(movement) > 0.0f) {
-        movement = glm::normalize(movement) * MovementSpeed;
-    }
-    if ((input & PlayerInput::JUMP) && onGround) {
-        velocity.y = JumpSpeed;
-    }
-    velocity = glm::vec3(movement.x, velocity.y, movement.z);
+void Player::restoreMotion(glm::vec3 velocity, bool onGround) {
+    this->velocity = velocity;
+    this->onGround = onGround;
+}
 
-    // Block updates
-    if (input & PlayerInput::BREAK) {
-        RaycastResult raycastResult = raycast(camera.getPosition(), camera.getFront(), 5.0f, *worldAccessor);
-        if (raycastResult.hit) {
-            worldAccessor->updateBlock(raycastResult.hitVoxel, Block::AIR);
-            blockUpdate.isUpdate = true;
-            blockUpdate.position = raycastResult.hitVoxel;
-            blockUpdate.block = Block::AIR;
-        } else {
-            blockUpdate.isUpdate = false;
-        }
-    }
-    if (input & PlayerInput::PLACE) {
-        RaycastResult raycastResult = raycast(camera.getPosition(), camera.getFront(), 5.0f, *worldAccessor);
-        AABB aabb;
-        aabb.min = raycastResult.placementVoxel;
-        aabb.max = raycastResult.placementVoxel + glm::vec3(1.0f);
-        if (raycastResult.hit && !aabb.intersects(boundingBox)) {
-            worldAccessor->updateBlock(raycastResult.placementVoxel, Block::STONE);
-            blockUpdate.isUpdate = true;
-            blockUpdate.position = raycastResult.placementVoxel;
-            blockUpdate.block = Block::STONE;
-        } else {
-            blockUpdate.isUpdate = false;
-        }
-    }
-
-    currentState.input = input;
-
+void Player::setRotation(float yaw, float pitch) {
+    Yaw = yaw;
+    Pitch = glm::clamp(pitch, -89.0f, 89.0f);
+    Front = glm::vec3(cos(glm::radians(Yaw)), 0.0f, sin(glm::radians(Yaw)));
+    Right = glm::cross(Front, glm::vec3(0.0f, 1.0f, 0.0f));
+    camera.updateAngles(Yaw, Pitch);
 }
 
 void Player::MouseInput(float xoffset, float yoffset) {
+    setRotation(Yaw + xoffset * MOUSE_SENSITIVITY, Pitch + yoffset * MOUSE_SENSITIVITY);
+}
 
-    xoffset *= MouseSensivity;
-    yoffset *= MouseSensivity;
+void Player::move(uint8_t input) {
 
-    Pitch += yoffset;
-    Yaw += xoffset;
+    glm::vec3 movement(0.0f);
+    if (input & PlayerInput::FORWARD) movement += Front;
+    if (input & PlayerInput::BACK) movement -= Front;
+    if (input & PlayerInput::LEFT) movement -= Right;
+    if (input & PlayerInput::RIGHT) movement += Right;
+    if (glm::length(movement) > 0.0f) movement = glm::normalize(movement) * MOVEMENT_SPEED;
+    if ((input & PlayerInput::JUMP) && onGround) velocity.y = JUMP_SPEED;
+    velocity = glm::vec3(movement.x, velocity.y, movement.z);
 
-    currentState.xoffset = xoffset;
-    currentState.yoffset = yoffset;
-
-    if (Pitch > 89.0f)
-        Pitch = 89.0f;
-    if (Pitch < -89.0f)
-        Pitch = -89.0f;
-
-    camera.updateAngles(Yaw, Pitch);
-
-    Front.x = cos(glm::radians(Yaw));
-    Front.z = sin(glm::radians(Yaw));
-    Right = glm::normalize(glm::cross(Front, WorldUp));
+    previousPosition = position;
+    applyGravity(*this, FixedTimestep::TICK_SECONDS);
+    updateEntity(*this, FixedTimestep::TICK_SECONDS, *worldAccessor);
+    onGround = checkOnGround(*this, *worldAccessor);
 
 }
 
-void Player::updatePhysics(float deltaTime) {
+void Player::useHands(uint8_t input) {
 
-    applyGravity(*this, deltaTime);
-    glm::vec3 movementDelta = updateEntity(*this, deltaTime, *worldAccessor);
-    onGround = checkOnGround(*this, *worldAccessor);
-    camera.updatePosition(movementDelta);
-    currentState.predictedPosition = position;
-    currentState.yaw = Yaw;
-    currentState.pitch = Pitch;
-    currentState.dt = deltaTime;
+    if (!(input & (PlayerInput::BREAK | PlayerInput::PLACE))) {
+        ticksUntilAction = 0; // a new click always counts at once
+        return;
+    }
+    if (ticksUntilAction-- > 0) return;
+    ticksUntilAction = TICKS_BETWEEN_ACTIONS - 1;
+
+    const RaycastResult aim = raycast(getEyePosition(), camera.getFront(), REACH, *worldAccessor);
+    if (!aim.hit) return;
+    if (input & PlayerInput::BREAK) {
+        blockUpdates.push_back({glm::ivec3(aim.hitVoxel), Block::AIR});
+    } else {
+        const AABB placed{aim.placementVoxel, aim.placementVoxel + glm::vec3(1.0f)};
+        if (placed.intersects(boundingBox)) return;
+        blockUpdates.push_back({glm::ivec3(aim.placementVoxel), Block::STONE});
+    }
+    worldAccessor->updateBlock(blockUpdates.back().position, blockUpdates.back().block);
 
 }

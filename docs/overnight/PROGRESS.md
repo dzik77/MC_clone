@@ -31,7 +31,7 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 2.2 One worker pool (also completes 3.1: B2, B5, B6, B7, B8)
 - [x] 2.3 Smaller geometry (one shared index buffer instead of 6 vertices per face)
 - [x] 2.4 Culling, fences, diagonal neighbours
-- [ ] 2.5 Fixed 60 Hz client tick
+- [x] 2.5 Fixed 60 Hz client tick
 - [x] 2.6 Greedy meshing: decided against, see the recap of 2.4
 - [ ] 2.7 Before/after table, guide update
 - [x] 3.1 Server pipeline (done with 2.2)
@@ -46,7 +46,9 @@ Nothing yet.
   `test-output/smoke-nvidia` when the picture must not change.
 - Speed: `tools/benchmark.py "<step>"` (50 s, run it alone). `--skip-integrated` except once per phase.
 - Commit with `git add -A . ':!deps/FastNoise2'`: the edit in that submodule belongs to the owner.
-- `walked.png` changes a little between runs until step 2.5, because walking still uses real time.
+- The smoke test is exactly repeatable since 2.5: any changed pixel comes from the code.
+- ThreadSanitizer: build with `-DSANITIZE=thread` and use the integrated GPU. Do not use `called_from_lib` in a
+  suppression file: it hides our own locks too and makes the sanitizer hang.
 
 ## Design for phase 2 (decided, not built yet)
 
