@@ -1,5 +1,6 @@
 #pragma once
 #include <Section.hpp>
+#include <WorldGeneration/Face.hpp>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -15,10 +16,9 @@ struct SectionNeighbourhood {
 };
 
 struct SectionMesh {
-    std::vector<uint32_t> verticesOpaque, verticesTransparent;
-    std::vector<uint16_t> indiciesOpaque, indiciesTransparent;
+    std::vector<Face> opaque, transparent;
 };
 
-// Turns the blocks of a section into vertices and indices. Reads nothing but its argument, so it
+// Finds the visible faces of a section and how dark each of their corners is. Reads nothing but its argument, so it
 // can run on any thread.
 SectionMesh meshSection(const SectionNeighbourhood& neighbourhood);

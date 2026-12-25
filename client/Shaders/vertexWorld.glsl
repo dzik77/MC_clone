@@ -1,46 +1,50 @@
 #version 460 core
 
-layout (location = 0) in uint packedData;
+// There is no vertex data. gl_VertexID says which corner of which face this is, and everything else
+// comes from the two buffers. Face.hpp describes the bits.
+
 out vec2 TexCoords;
 out float TexLayer;
 out float AmbientOcclusion;
 
-struct ChunkPosition {
-    vec4 position;
+layout(std430, binding = 0) readonly buffer SectionPositions {
+    vec4 positions[];
 };
-
-layout(std430, binding = 0) readonly buffer ChunkPositions {
-    ChunkPosition positions[];
+layout(std430, binding = 1) readonly buffer Faces {
+    uvec2 faces[];
 };
 
 uniform mat4 view;
 uniform mat4 projection;
 
-const vec2 UV_MAP[4] = vec2[4](
-    vec2(0.0, 1.0), // Index 0 -> Top-Left
-    vec2(1.0, 1.0), // Index 1 -> Top-Right
-    vec2(1.0, 0.0), // Index 2 -> Bottom-Right
-    vec2(0.0, 0.0)  // Index 3 -> Bottom-Left
+// The same table as in ChunkMesher.cpp: top left, top right, bottom right, bottom left
+const vec3 FACE_CORNERS[24] = vec3[24](
+    vec3(0, 1, 1), vec3(1, 1, 1), vec3(1, 0, 1), vec3(0, 0, 1), // forward
+    vec3(1, 1, 0), vec3(0, 1, 0), vec3(0, 0, 0), vec3(1, 0, 0), // backward
+    vec3(0, 1, 0), vec3(0, 1, 1), vec3(0, 0, 1), vec3(0, 0, 0), // left
+    vec3(1, 1, 1), vec3(1, 1, 0), vec3(1, 0, 0), vec3(1, 0, 1), // right
+    vec3(0, 1, 0), vec3(1, 1, 0), vec3(1, 1, 1), vec3(0, 1, 1), // up
+    vec3(0, 0, 1), vec3(1, 0, 1), vec3(1, 0, 0), vec3(0, 0, 0)  // down
 );
+const vec2 CORNER_UV[4] = vec2[4](vec2(0, 1), vec2(1, 1), vec2(1, 0), vec2(0, 0));
 
 void main() {
 
-    uint x = packedData & 31u;
-    uint y = (packedData >> 5u) & 31u;
-    uint z = (packedData >> 10u) & 31u;
-    uint textureID = (packedData >> 15u) & 255u;
-    uint direction = (packedData >> 23u) & 7u;
-    uint uvCoordinate = (packedData >> 26u) & 3u;
-    uint ambientOcclusion = (packedData >> 28u) & 3u;
+    uint shape = faces[gl_VertexID >> 2].x;
+    vec3 block = vec3(shape & 15u, (shape >> 4u) & 15u, (shape >> 8u) & 15u);
+    uint direction = (shape >> 12u) & 7u;
+    uvec4 occlusion = (uvec4(shape) >> uvec4(16u, 18u, 20u, 22u)) & 3u;
 
-    vec3 finalPos = vec3(float(x), float(y), float(z)) + positions[gl_BaseInstance].position.xyz;
+    // Every face is cut into two triangles from corner 0 to corner 2. When the shadow lies on the other
+    // diagonal, the corners move on by one, which cuts the face the other way.
+    uint corner = uint(gl_VertexID) & 3u;
+    if (occlusion.x + occlusion.z < occlusion.y + occlusion.w) corner = (corner + 1u) & 3u;
 
-    gl_Position = projection * view * vec4(finalPos, 1.0);
+    vec3 position = positions[gl_BaseInstance].xyz + block + FACE_CORNERS[direction * 4u + corner];
+    gl_Position = projection * view * vec4(position, 1.0);
 
-    TexCoords = UV_MAP[uvCoordinate];
-
-    TexLayer = float(int(textureID)-1);
-
-    AmbientOcclusion = float(ambientOcclusion);
+    TexCoords = CORNER_UV[corner];
+    TexLayer = float(shape >> 24u) - 1.0;
+    AmbientOcclusion = float(occlusion[corner]);
 
 }

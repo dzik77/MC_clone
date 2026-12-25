@@ -172,9 +172,12 @@ target_link_libraries(codec_test PRIVATE core_lib)
 add_executable(physics_test tests/physics_test.cpp)
 target_link_libraries(physics_test PRIVATE core_lib)
 
-add_executable(allocator_test tests/allocator_test.cpp client/src/Engine/VramAllocator.cpp client/src/glad/glad.c)
+add_executable(allocator_test tests/allocator_test.cpp client/src/Engine/RangeAllocator.cpp)
 target_include_directories(allocator_test PRIVATE client/include)
-target_link_libraries(allocator_test PRIVATE core_lib ${CMAKE_DL_LIBS})
+
+add_executable(mesher_test tests/mesher_test.cpp client/src/WorldGeneration/ChunkMesher.cpp)
+target_include_directories(mesher_test PRIVATE client/include)
+target_link_libraries(mesher_test PRIVATE core_lib)
 
 add_executable(terrain_test tests/terrain_test.cpp server/src/TerrainGenerator.cpp server/src/TerrainSpline.cpp)
 target_include_directories(terrain_test PRIVATE server/include)
@@ -190,6 +193,6 @@ add_executable(network_test tests/network_test.cpp ${SERVER_PARTS})
 target_include_directories(network_test PRIVATE server/include)
 target_link_libraries(network_test PRIVATE core_lib Threads::Threads)
 
-foreach(test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
+foreach(test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()

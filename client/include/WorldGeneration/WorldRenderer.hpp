@@ -1,25 +1,24 @@
 #pragma once
 #include <Engine/Engine.hpp>
-#include <Engine/VramAllocator.hpp>
+#include <Engine/RangeAllocator.hpp>
 #include <WorldGeneration/Chunk.hpp>
 #include <WorldGeneration/ChunkMesher.hpp>
 #include <glad/glad.h>
 #include <glm/glm.hpp>
-#include <stack>
 #include <vector>
 
 // Owns everything the terrain needs on the GPU and draws it.
 //
-// All sections share one vertex buffer and one index buffer. Each frame a list of draw commands is
-// written, one per visible section, and a single glMultiDrawElementsIndirect call draws them all.
-// The shader finds the position of a section in a storage buffer, using the command's baseInstance.
+// The faces of all sections share one storage buffer, 8 bytes per face. There are no vertices: the
+// shader reads the face and works out its corners. Each frame a list of draw commands is written, one
+// per visible section, and a single glMultiDrawElementsIndirect call draws them all. The shader finds
+// the position of a section in a second storage buffer, using the command's baseInstance.
 class WorldRenderer {
     public:
 
         void initialize(GLuint textureArray);
         void clean();
 
-        VramAllocator* getAllocator() { return &vramAllocator; }
         size_t getGpuBufferBytes() const;
 
         // A column needs a slot in the position buffer for each section before it can be drawn.
@@ -37,17 +36,30 @@ class WorldRenderer {
     private:
 
         static constexpr int MAX_SECTIONS = 150000;
+        static constexpr size_t INITIAL_FACES = 1 << 20; // 8 MiB, doubles whenever it is full
+        // The numbers of four corners per face have to fit into 16 bits. No section comes close: a
+        // checkerboard of blocks, the worst case, has 12288 faces.
+        static constexpr int MAX_FACES_PER_SECTION = 65536 / 4;
 
-        void draw(const std::vector<DrawElementsIndirectCommand>& commands, int bufferSlot);
+        void upload(FaceRange& range, const std::vector<Face>& faces);
+        void growFaceBuffer();
+        void addCommand(const Chunk& section, const FaceRange& range);
+        void draw(int bufferSlot);
 
         GLuint textureArray = 0;
-        VramAllocator vramAllocator;
-        GLuint globalVAO = 0;
+        GLuint vertexArray = 0; // has only the index buffer, no vertices
+
+        GLuint faceBuffer = 0;
+        RangeAllocator faceAllocator; // counts in faces
+
+        // Two triangles for each of four corners, the same for every section
+        GLuint indexBuffer = 0;
 
         GLuint positionBuffer = 0;
-        ChunkPosition* mappedPositions = nullptr;
-        std::stack<int> freePositionSlots;
+        glm::vec4* mappedPositions = nullptr;
+        std::vector<int> freePositionSlots;
 
+        std::vector<DrawElementsIndirectCommand> commands; // kept between frames to reuse its memory
         GLuint indirectCommandBuffer = 0;
         DrawElementsIndirectCommand* mappedIndirectCommands = nullptr;
         size_t indirectCommandBufferSize = 0;

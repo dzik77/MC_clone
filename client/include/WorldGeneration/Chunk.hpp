@@ -1,63 +1,45 @@
 #pragma once
 #include <ColumnBlocks.hpp>
-#include <Engine/VramAllocator.hpp>
+#include <Engine/RangeAllocator.hpp>
 #include <ankerl/unordered_dense.h>
 #include <glm/glm.hpp>
 #include <hash.hpp>
 #include <memory>
 
-struct ChunkPosition{
-    glm::vec4 position;
+// A piece of the face buffer on the GPU. Gives it back when destroyed.
+struct FaceRange {
+    FaceRange() = default;
+    ~FaceRange() { release(); }
+    FaceRange(const FaceRange&) = delete;
+    FaceRange& operator=(const FaceRange&) = delete;
+
+    void release() {
+        if (capacity > 0) allocator->free(offset, capacity);
+        capacity = count = 0;
+    }
+
+    RangeAllocator* allocator = nullptr;
+    uint32_t offset = 0;
+    uint32_t capacity = 0; // a little more than count, so that an edit usually fits
+    uint32_t count = 0;    // faces to draw
 };
 
-// Where the mesh of one 16x16x16 section is on the GPU. Gives the memory back when destroyed.
-class Chunk{
-    public:
-
-        Chunk() = default;
-        ~Chunk();
-        Chunk(const Chunk&) = delete;
-        Chunk& operator=(const Chunk&) = delete;
-
-        bool isMeshGenerated = false;
-        int timeStamp = 0; // of the newest mesh, so that an older one arriving late is ignored
-
-        int verticesCountOpaque = 0;
-        int indiciesCountOpaque = 0;
-        int verticesCountTransparent = 0;
-        int indiciesCountTransparent = 0;
-        uint32_t ssboIndex = -1;
-        VramAllocator* vramAllocator = nullptr;
-        BufferAllocation chunkAllocationOpaque{}, chunkAllocationTransparent{};
+// The mesh of one 16x16x16 section.
+struct Chunk {
+    bool isMeshGenerated = false;
+    int timeStamp = 0; // of the newest mesh, so that an older one arriving late is ignored
+    int positionSlot = -1; // where the shader finds the position of the section
+    FaceRange opaque, transparent;
 };
-
-inline uint32_t create_vertex(int x, int y, int z, uint8_t TextureID, int Direction, int UVCoordinate, int AmbientOcclusion = 0) {
-    /*
-        x - 5 bits
-        y - 5 bits
-        z - 5 bits
-        TextureID - 8 bits
-        Direction - 3 bits
-        UVCoordinate - 2bits
-        AmbientOcclusion - 2 bits
-    */
-    return ((x & 0x1F) | ((y & 0x1F) << 5) | ((z & 0x1F) << 10) | ((TextureID & 0xFF) << 15) | ((Direction & 0x7) << 23) | ((UVCoordinate & 0x3) << 26)) | ((AmbientOcclusion & 0x3) << 28);
-}
-inline int calculateVertexAO(bool side1, bool side2, bool corner) {
-    if (side1 && side2) return 3;
-    return side1 + side2 + corner;
-}
 
 // One loaded column: its blocks and the meshes of its 16 sections.
-class ChunkColumn{
-    public:
+struct ChunkColumn {
+    explicit ChunkColumn(glm::ivec2 position) : position(position) {}
 
-        ChunkColumn(glm::ivec2 position, VramAllocator* vramAllocator);
-
-        const glm::ivec2 position;
-        ColumnBlocks blocks;
-        Chunk chunks[WorldConfig::CHUNK_COLUMN_HEIGHT];
-        bool isMeshRequested = false; // a worker has or had the job for all 16 sections
+    const glm::ivec2 position;
+    ColumnBlocks blocks;
+    Chunk chunks[WorldConfig::CHUNK_COLUMN_HEIGHT];
+    bool isMeshRequested = false; // a worker has or had the job for all 16 sections
 };
 
 // All loaded columns by their (x, z) position.

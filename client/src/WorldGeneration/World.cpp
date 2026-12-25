@@ -58,7 +58,7 @@ void World::loadReceivedColumns() {
         ReceivedColumn& received = receivedColumns.front();
         std::unique_ptr<ChunkColumn>& column = columns[received.position];
         if (!column) {
-            column = std::make_unique<ChunkColumn>(received.position, renderer.getAllocator());
+            column = std::make_unique<ChunkColumn>(received.position);
             renderer.addColumn(*column);
         }
         column->blocks = std::move(received.blocks);

@@ -1,5 +1,5 @@
 #include <WorldGeneration/ChunkMesher.hpp>
-#include <WorldGeneration/Chunk.hpp>
+#include <glm/glm.hpp>
 
 namespace {
 
@@ -28,12 +28,15 @@ namespace {
                 }
             }
 
-            Block get(int x, int y, int z) const { return blocks[index(x, y, z)]; }
+            static constexpr int index(int x, int y, int z) { return ((y + 1) * PADDED + z + 1) * PADDED + x + 1; }
+            // How far the index moves for a step in some direction. Adding is all a lookup next door needs.
+            static constexpr int step(glm::ivec3 offset) { return (offset.y * PADDED + offset.z) * PADDED + offset.x; }
+
+            Block operator[](int index) const { return blocks[index]; }
 
         private:
 
             static constexpr int PADDED = Section::SIZE + 2;
-            static constexpr int index(int x, int y, int z) { return ((y + 1) * PADDED + z + 1) * PADDED + x + 1; }
             std::array<Block, PADDED * PADDED * PADDED> blocks;
     };
 
@@ -50,6 +53,51 @@ namespace {
         return true;
     }
 
+    // The corners of each face in block coordinates, in the order top left, top right, bottom right,
+    // bottom left. FACE_CORNERS in vertexWorld.glsl is the same table.
+    constexpr glm::ivec3 FACE_CORNERS[6][4] = {
+        {{0, 1, 1}, {1, 1, 1}, {1, 0, 1}, {0, 0, 1}}, // FORWARD
+        {{1, 1, 0}, {0, 1, 0}, {0, 0, 0}, {1, 0, 0}}, // BACKWARD
+        {{0, 1, 0}, {0, 1, 1}, {0, 0, 1}, {0, 0, 0}}, // LEFT
+        {{1, 1, 1}, {1, 1, 0}, {1, 0, 0}, {1, 0, 1}}, // RIGHT
+        {{0, 1, 0}, {1, 1, 0}, {1, 1, 1}, {0, 1, 1}}, // UP
+        {{0, 0, 1}, {1, 0, 1}, {1, 0, 0}, {0, 0, 0}}, // DOWN
+    };
+    constexpr glm::ivec3 NORMALS[6] = {{0, 0, 1}, {0, 0, -1}, {-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+
+    // For each corner of each face, the index steps from the block to the three blocks that can shade
+    // it: the two along the edges that meet there, and the one diagonally between them. All three lie
+    // in the layer in front of the face.
+    struct CornerSteps { int side1, side2, diagonal; };
+    struct FaceSteps {
+        int normal;
+        std::array<CornerSteps, 4> corners;
+    };
+    constexpr std::array<FaceSteps, 6> FACE_STEPS = [] {
+        std::array<FaceSteps, 6> result{};
+        for (int direction = 0; direction < 6; direction++) {
+            const glm::ivec3 normal = NORMALS[direction];
+            result[direction].normal = PaddedBlocks::step(normal);
+            for (int corner = 0; corner < 4; corner++) {
+                // From the middle of the block towards the corner, without the part along the normal
+                const glm::ivec3 outward = FACE_CORNERS[direction][corner] * 2 - 1;
+                const glm::ivec3 first = normal.x != 0 ? glm::ivec3(0, outward.y, 0) : glm::ivec3(outward.x, 0, 0);
+                const glm::ivec3 second = normal.z != 0 ? glm::ivec3(0, outward.y, 0) : glm::ivec3(0, 0, outward.z);
+                result[direction].corners[corner] = {PaddedBlocks::step(normal + first), PaddedBlocks::step(normal + second),
+                                                     PaddedBlocks::step(normal + first + second)};
+            }
+        }
+        return result;
+    }();
+
+    // 0 is fully lit, 3 is a corner between two solid blocks.
+    uint32_t cornerOcclusion(const PaddedBlocks& blocks, int index, const CornerSteps& steps) {
+        const bool side1 = isSolid(blocks[index + steps.side1]);
+        const bool side2 = isSolid(blocks[index + steps.side2]);
+        if (side1 && side2) return 3;
+        return side1 + side2 + isSolid(blocks[index + steps.diagonal]);
+    }
+
 }
 
 SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
@@ -58,179 +106,30 @@ SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
     if (hasNoFaces(neighbourhood)) return mesh;
     const PaddedBlocks blocks(neighbourhood);
 
-    auto vertexAO = [&](int side1X, int side1Y, int side1Z,
-                        int side2X, int side2Y, int side2Z,
-                        int cornerX, int cornerY, int cornerZ) -> int {
-        bool s1 = isSolid(blocks.get(side1X, side1Y, side1Z));
-        bool s2 = isSolid(blocks.get(side2X, side2Y, side2Z));
-        bool c = isSolid(blocks.get(cornerX, cornerY, cornerZ));
-        return calculateVertexAO(s1, s2, c);
-    };
+    for (int direction = 0; direction < 6; direction++) {
+        const FaceSteps& steps = FACE_STEPS[direction];
+        for (int y = 0; y < Section::SIZE; y++) {
+            for (int z = 0; z < Section::SIZE; z++) {
+                for (int x = 0; x < Section::SIZE; x++) {
 
-    auto shouldAddFace = [](Block currentBlock, Block neighborBlock) -> bool {
-        if (isSolid(currentBlock)) {
-            return neighborBlock == Block::AIR || isTransparent(neighborBlock);
-        }
-        if (isTransparent(currentBlock)) {
-            return neighborBlock == Block::AIR;
-        }
-        return false;
-    };
-    
-    for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++){
-        for (int y = 0; y < WorldConfig::CHUNK_SIZE; y++){
-            for (int z = 0; z < WorldConfig::CHUNK_SIZE; z++){
-                Block currentBlock = blocks.get(x, y, z);
-                if (currentBlock == Block::AIR) continue;
+                    const int index = PaddedBlocks::index(x, y, z);
+                    const Block block = blocks[index];
+                    if (block == Block::AIR) continue;
+                    // A solid block is visible through air and water, water only through air.
+                    const Block inFront = blocks[index + steps.normal];
+                    const bool isVisible = isSolid(block) ? !isSolid(inFront) : inFront == Block::AIR;
+                    if (!isVisible) continue;
 
-                std::vector<uint32_t>* targetVertices = nullptr;
-                std::vector<uint16_t>* targetIndices = nullptr;
+                    uint32_t occlusion = 0;
+                    for (int corner = 0; corner < 4; corner++) occlusion |= cornerOcclusion(blocks, index, steps.corners[corner]) << (corner * 2);
+                    const Direction side = static_cast<Direction>(direction);
+                    (isSolid(block) ? mesh.opaque : mesh.transparent)
+                        .push_back(packFace(x, y, z, side, occlusion, getTextureID(block, side), FULL_SKY_LIGHT));
 
-                if (isSolid(currentBlock)) {
-                    targetVertices = &mesh.verticesOpaque;
-                    targetIndices = &mesh.indiciesOpaque;
-                } else if (isTransparent(currentBlock)) {
-                    targetVertices = &mesh.verticesTransparent;
-                    targetIndices = &mesh.indiciesTransparent;
-                } else {
-                    continue;
-                }
-
-                // LEFT
-                Block leftNeighbor = blocks.get(x - 1, y, z);
-                if (shouldAddFace(currentBlock, leftNeighbor)){
-                    uint32_t idx = targetVertices->size();
-                    int ao0 = vertexAO(x-1, y+1, z, x-1, y, z-1, x-1, y+1, z-1);
-                    int ao1 = vertexAO(x-1, y+1, z, x-1, y, z+1, x-1, y+1, z+1);
-                    int ao2 = vertexAO(x-1, y-1, z, x-1, y, z+1, x-1, y-1, z+1);
-                    int ao3 = vertexAO(x-1, y-1, z, x-1, y, z-1, x-1, y-1, z-1);
-                    targetVertices->emplace_back(create_vertex(x,y+1,z,getTextureID(currentBlock, Direction::LEFT), (int)Direction::LEFT, 0, ao0));   // TL
-                    targetVertices->emplace_back(create_vertex(x,y+1,z+1,getTextureID(currentBlock, Direction::LEFT), (int)Direction::LEFT, 1, ao1)); // TR
-                    targetVertices->emplace_back(create_vertex(x,y,z+1,getTextureID(currentBlock, Direction::LEFT), (int)Direction::LEFT, 2, ao2));   // BR
-                    targetVertices->emplace_back(create_vertex(x,y,z,getTextureID(currentBlock, Direction::LEFT), (int)Direction::LEFT, 3, ao3));     // BL
-                    
-                    if (ao0 + ao2 < ao1 + ao3) {
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx); targetIndices->push_back(idx + 3);
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                    } else {
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 2); targetIndices->push_back(idx + 1);
-                    }
-                }
-
-                // RIGHT
-                Block rightNeighbor = blocks.get(x + 1, y, z);
-                if (shouldAddFace(currentBlock, rightNeighbor)){
-                    uint32_t idx = targetVertices->size();
-                    int ao0 = vertexAO(x+1, y+1, z, x+1, y, z+1, x+1, y+1, z+1);
-                    int ao1 = vertexAO(x+1, y+1, z, x+1, y, z-1, x+1, y+1, z-1);
-                    int ao2 = vertexAO(x+1, y-1, z, x+1, y, z-1, x+1, y-1, z-1);
-                    int ao3 = vertexAO(x+1, y-1, z, x+1, y, z+1, x+1, y-1, z+1);
-                    targetVertices->emplace_back(create_vertex(x+1,y+1,z+1,getTextureID(currentBlock, Direction::RIGHT), (int)Direction::RIGHT, 0, ao0)); // TL
-                    targetVertices->emplace_back(create_vertex(x+1,y+1,z,getTextureID(currentBlock, Direction::RIGHT), (int)Direction::RIGHT, 1, ao1));   // TR
-                    targetVertices->emplace_back(create_vertex(x+1,y,z,getTextureID(currentBlock, Direction::RIGHT), (int)Direction::RIGHT, 2, ao2));     // BR
-                    targetVertices->emplace_back(create_vertex(x+1,y,z+1,getTextureID(currentBlock, Direction::RIGHT), (int)Direction::RIGHT, 3, ao3));   // BL
-                    
-                    if (ao0 + ao2 < ao1 + ao3) {
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx); targetIndices->push_back(idx + 3);
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                    } else {
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 2); targetIndices->push_back(idx + 1);
-                    }
-                }
-
-                // DOWN
-                Block downNeighbor = blocks.get(x, y - 1, z);
-                if (shouldAddFace(currentBlock, downNeighbor)){
-                    uint32_t idx = targetVertices->size();
-                    int ao0 = vertexAO(x-1, y-1, z, x, y-1, z+1, x-1, y-1, z+1);
-                    int ao1 = vertexAO(x+1, y-1, z, x, y-1, z+1, x+1, y-1, z+1);
-                    int ao2 = vertexAO(x+1, y-1, z, x, y-1, z-1, x+1, y-1, z-1);
-                    int ao3 = vertexAO(x-1, y-1, z, x, y-1, z-1, x-1, y-1, z-1);
-                    targetVertices->emplace_back(create_vertex(x,y,z+1,getTextureID(currentBlock, Direction::DOWN), (int)Direction::DOWN, 0, ao0));   // TL
-                    targetVertices->emplace_back(create_vertex(x+1,y,z+1,getTextureID(currentBlock, Direction::DOWN), (int)Direction::DOWN, 1, ao1)); // TR
-                    targetVertices->emplace_back(create_vertex(x+1,y,z,getTextureID(currentBlock, Direction::DOWN), (int)Direction::DOWN, 2, ao2));   // BR
-                    targetVertices->emplace_back(create_vertex(x,y,z,getTextureID(currentBlock, Direction::DOWN), (int)Direction::DOWN, 3, ao3));     // BL
-                    
-                    if (ao0 + ao2 < ao1 + ao3) {
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx); targetIndices->push_back(idx + 3);
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                    } else {
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 2); targetIndices->push_back(idx + 1);
-                    }
-                }
-
-                // UP
-                Block upNeighbor = blocks.get(x, y + 1, z);
-                if (shouldAddFace(currentBlock, upNeighbor)){
-                    uint32_t idx = targetVertices->size();
-                    int ao0 = vertexAO(x-1, y+1, z, x, y+1, z-1, x-1, y+1, z-1);
-                    int ao1 = vertexAO(x+1, y+1, z, x, y+1, z-1, x+1, y+1, z-1);
-                    int ao2 = vertexAO(x+1, y+1, z, x, y+1, z+1, x+1, y+1, z+1);
-                    int ao3 = vertexAO(x-1, y+1, z, x, y+1, z+1, x-1, y+1, z+1);
-                    targetVertices->emplace_back(create_vertex(x,y+1,z,getTextureID(currentBlock, Direction::UP), (int)Direction::UP, 0, ao0));     // TL
-                    targetVertices->emplace_back(create_vertex(x+1,y+1,z,getTextureID(currentBlock, Direction::UP), (int)Direction::UP, 1, ao1));   // TR
-                    targetVertices->emplace_back(create_vertex(x+1,y+1,z+1,getTextureID(currentBlock, Direction::UP), (int)Direction::UP, 2, ao2)); // BR
-                    targetVertices->emplace_back(create_vertex(x,y+1,z+1,getTextureID(currentBlock, Direction::UP), (int)Direction::UP, 3, ao3));   // BL
-                    
-                    if (ao0 + ao2 < ao1 + ao3) {
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx); targetIndices->push_back(idx + 3);
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                    } else {
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 2); targetIndices->push_back(idx + 1);
-                    }
-                }
-
-                // BACKWARD
-                Block backNeighbor = blocks.get(x, y, z - 1);
-                if (shouldAddFace(currentBlock, backNeighbor)){
-                    uint32_t idx = targetVertices->size();
-                    int ao0 = vertexAO(x+1, y, z-1, x, y+1, z-1, x+1, y+1, z-1);
-                    int ao1 = vertexAO(x-1, y, z-1, x, y+1, z-1, x-1, y+1, z-1);
-                    int ao2 = vertexAO(x-1, y, z-1, x, y-1, z-1, x-1, y-1, z-1);
-                    int ao3 = vertexAO(x+1, y, z-1, x, y-1, z-1, x+1, y-1, z-1);
-                    targetVertices->emplace_back(create_vertex(x+1,y+1,z,getTextureID(currentBlock, Direction::BACKWARD), (int)Direction::BACKWARD, 0, ao0)); // TL
-                    targetVertices->emplace_back(create_vertex(x,y+1,z,getTextureID(currentBlock, Direction::BACKWARD), (int)Direction::BACKWARD, 1, ao1));   // TR
-                    targetVertices->emplace_back(create_vertex(x,y,z,getTextureID(currentBlock, Direction::BACKWARD), (int)Direction::BACKWARD, 2, ao2));     // BR
-                    targetVertices->emplace_back(create_vertex(x+1,y,z,getTextureID(currentBlock, Direction::BACKWARD), (int)Direction::BACKWARD, 3, ao3));   // BL
-                    
-                    if (ao0 + ao2 < ao1 + ao3) {
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx); targetIndices->push_back(idx + 3);
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                    } else {
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 2); targetIndices->push_back(idx + 1);
-                    }
-                }
-
-                // FORWARD
-                Block frontNeighbor = blocks.get(x, y, z + 1);
-                if (shouldAddFace(currentBlock, frontNeighbor)){
-                    uint32_t idx = targetVertices->size();
-                    int ao0 = vertexAO(x-1, y, z+1, x, y+1, z+1, x-1, y+1, z+1);
-                    int ao1 = vertexAO(x+1, y, z+1, x, y+1, z+1, x+1, y+1, z+1);
-                    int ao2 = vertexAO(x+1, y, z+1, x, y-1, z+1, x+1, y-1, z+1);
-                    int ao3 = vertexAO(x-1, y, z+1, x, y-1, z+1, x-1, y-1, z+1);
-                    targetVertices->emplace_back(create_vertex(x,y+1,z+1,getTextureID(currentBlock, Direction::FORWARD), (int)Direction::FORWARD, 0, ao0)); // TL
-                    targetVertices->emplace_back(create_vertex(x+1,y+1,z+1,getTextureID(currentBlock, Direction::FORWARD), (int)Direction::FORWARD, 1, ao1)); // TR
-                    targetVertices->emplace_back(create_vertex(x+1,y,z+1,getTextureID(currentBlock, Direction::FORWARD), (int)Direction::FORWARD, 2, ao2));   // BR
-                    targetVertices->emplace_back(create_vertex(x,y,z+1,getTextureID(currentBlock, Direction::FORWARD), (int)Direction::FORWARD, 3, ao3));     // BL
-                    
-                    if (ao0 + ao2 < ao1 + ao3) {
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx); targetIndices->push_back(idx + 3);
-                        targetIndices->push_back(idx + 1); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                    } else {
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 3); targetIndices->push_back(idx + 2);
-                        targetIndices->push_back(idx); targetIndices->push_back(idx + 2); targetIndices->push_back(idx + 1);
-                    }
                 }
             }
         }
     }
-
     return mesh;
 
 }

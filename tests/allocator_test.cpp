@@ -1,54 +1,57 @@
-// Allocations in GPU memory must never overlap, and freed memory must become usable again.
-// OpenGL is not needed: GLAD's function pointers are replaced by functions that do nothing.
+// Ranges must never overlap, and freed ranges must become usable again.
 #include "check.hpp"
-#include <Engine/VramAllocator.hpp>
+#include <Engine/RangeAllocator.hpp>
+#include <map>
 #include <random>
 #include <vector>
 
-namespace {
-    void APIENTRY fakeCreateBuffers(GLsizei, GLuint* buffers) { *buffers = 1; }
-    void APIENTRY fakeNamedBufferStorage(GLuint, GLsizeiptr, const void*, GLbitfield) {}
-
-    bool overlaps(size_t a, size_t aSize, size_t b, size_t bSize) { return a < b + bSize && b < a + aSize; }
-}
-
 int main() {
-    glad_glCreateBuffers = fakeCreateBuffers;
-    glad_glNamedBufferStorage = fakeNamedBufferStorage;
+    RangeAllocator allocator;
+    CHECK(!allocator.allocate(1));
+    allocator.grow(100'000);
 
-    constexpr size_t CAPACITY = 4'000'000;
-    VramAllocator allocator;
-    allocator.initialize(CAPACITY, CAPACITY);
-
+    struct Range { size_t offset, size; };
     std::mt19937 random(7);
-    std::vector<BufferAllocation> live;
+    std::vector<Range> live;
+    int timesGrown = 0;
     for (int i = 0; i < 20000; i++) {
         if (live.size() < 200 || (random() % 2 && live.size() < 400)) {
-            live.push_back(allocator.allocate(random() % 4000 + 4, random() % 6000 + 6));
+            const size_t size = random() % 4000 + 1;
+            auto offset = allocator.allocate(size);
+            if (!offset) {
+                allocator.grow(allocator.getCapacity() * 2);
+                timesGrown++;
+                offset = allocator.allocate(size);
+            }
+            CHECK(offset.has_value());
+            live.push_back({*offset, size});
         } else {
             const size_t index = random() % live.size();
-            allocator.free(live[index]);
+            allocator.free(live[index].offset, live[index].size);
             live[index] = live.back();
             live.pop_back();
         }
-        if (i % 500 != 0) continue;
-        for (size_t a = 0; a < live.size(); a++) {
-            CHECK(live[a].vertexBlocks + live[a].vertexCount <= CAPACITY);
-            CHECK(live[a].indexBlocks + live[a].indexCount <= CAPACITY);
-            for (size_t b = a + 1; b < live.size(); b++) {
-                CHECK(!overlaps(live[a].vertexBlocks, live[a].vertexCount, live[b].vertexBlocks, live[b].vertexCount));
-                CHECK(!overlaps(live[a].indexBlocks, live[a].indexCount, live[b].indexBlocks, live[b].indexCount));
-            }
+        if (i % 100 != 0) continue;
+        std::map<size_t, size_t> sorted;
+        size_t total = 0;
+        for (const Range& range : live) {
+            CHECK(sorted.emplace(range.offset, range.size).second);
+            total += range.size;
         }
+        CHECK(total == allocator.getUsed());
+        size_t end = 0;
+        for (const auto& [offset, size] : sorted) {
+            CHECK(offset >= end);
+            end = offset + size;
+        }
+        CHECK(end <= allocator.getCapacity());
     }
+    CHECK(timesGrown > 0);
 
-    // With everything freed the free list must have merged back into one block.
-    for (const auto& allocation : live) allocator.free(allocation);
-    const BufferAllocation everything = allocator.allocate(CAPACITY - VERTEX_FAT_ALLOCATION, CAPACITY - INDEX_FAT_ALLOCATION);
-    CHECK(everything.vertexBlocks == 0 && everything.vertexCount == CAPACITY);
-
-    bool hasThrown = false;
-    try { allocator.allocate(1, 1); } catch (const std::exception&) { hasThrown = true; }
-    CHECK(hasThrown);
+    // With everything given back it must have merged into one range again, starting at 0.
+    for (const Range& range : live) allocator.free(range.offset, range.size);
+    CHECK(allocator.getUsed() == 0);
+    CHECK(allocator.allocate(allocator.getCapacity()) == std::optional<size_t>(0));
+    CHECK(!allocator.allocate(1));
     return testResult();
 }

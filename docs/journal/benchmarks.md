@@ -21,3 +21,6 @@ Times are in milliseconds, lower is better.
 | 2.2 worker pool | RTX 5060 | 0.81 | 0.83 | 0.80 | 0.81 | 0.78 | 1.2 | 126 | 1025 | 0.00 / 0.38 | 41 | 3829 |
 | 2.2 worker pool | integrated GPU | 6.23 | 6.30 | 6.23 | 6.13 | 6.33 | 1.2 | 123 | 1025 | 0.00 / 0.46 | 41 | 3829 |
 | 2.2 worker pool | server, 16 bots | | | | | | | | | 0.03 / 0.67 | 57 | 3806 |
+| 2.3 8 bytes per face | RTX 5060 | 0.85 | 0.86 | 0.84 | 0.84 | 0.81 | 1.2 | 151 | 46 | 0.00 / 0.40 | 41 | 3829 |
+| 2.3 8 bytes per face | integrated GPU | 6.12 | 6.18 | 6.11 | 6.08 | 6.19 | 1.2 | 118 | 46 | 0.00 / 0.49 | 41 | 3829 |
+| 2.3 8 bytes per face | server, 16 bots | | | | | | | | | 0.03 / 0.63 | 57 | 3807 |

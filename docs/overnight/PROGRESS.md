@@ -29,7 +29,7 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 1.5 README
 - [x] 2.1 Compact chunk storage
 - [x] 2.2 One worker pool (also completes 3.1: B2, B5, B6, B7, B8)
-- [ ] 2.3 Smaller geometry
+- [x] 2.3 Smaller geometry (one shared index buffer instead of 6 vertices per face)
 - [ ] 2.4 Culling, fences, diagonal neighbours
 - [ ] 2.5 Fixed 60 Hz client tick
 - [ ] 2.6 Greedy meshing (only if it helps)
