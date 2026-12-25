@@ -111,7 +111,8 @@ class Server{
         void sendEntities();
         void updateCreatures();
         void updateWater();
-        void growWheat();
+        void growPlants();
+        void growSapling(DimensionId dimension, glm::ivec3 place, Block sapling);
         std::minstd_rand random{std::random_device{}()};
         // ServerChat.cpp
         void sendChat(ENetPeer* peer, const std::string& sender, const std::string& text);

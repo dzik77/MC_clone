@@ -85,6 +85,7 @@ play "a settler in a village" creature settler --server-args "--creatures 1 --on
 play "a bucket of water" water water --server-args "--mode survival"
 play "chat" chat chat --bots 2
 play "a night in bed" bed bed --server-args "--mode survival --creatures 0 --spawn-x 365 --spawn-z 80"
+play "a tree from a sapling" sapling sapling --server-args "--mode survival --growth 300 --spawn-x 365 --spawn-z 80"
 play "sowing and reaping" farm farm --server-args "--mode survival --growth 300 --spawn-x 365 --spawn-z 80"
 play "the map" map map --bots 3 --server-args "$FLAT"
 play "light in a cave" light light

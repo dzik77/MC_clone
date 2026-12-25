@@ -74,6 +74,7 @@ The owner asked for this before midnight: when the plan is finished, go on until
 - [x] 9.1 Farming: the villages have fields already, water can irrigate them, and food only came from animals and apples
 - [x] 9.2 Beds: a night could only be waited out, and dying always sent you back to the start of the world
 - [x] 9.3 Slow lines: the one thing that was parked. Somebody with a slow connection could not join at all
+- [x] 9.4 Saplings: a felled tree never came back, and wood is the start of everything
 
 ## Parked
 

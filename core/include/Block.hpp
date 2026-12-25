@@ -25,6 +25,7 @@ enum class Block : uint8_t {
     FLOWING_1, FLOWING_2, FLOWING_3, FLOWING_4, FLOWING_5, FLOWING_6, FLOWING_7,
     WHEAT_1, WHEAT_2, WHEAT_3, WHEAT_4, // from seeds to ripe
     BED, // of straw
+    OAK_SAPLING, BIRCH_SAPLING, SPRUCE_SAPLING, DARK_OAK_SAPLING, ACACIA_SAPLING, // in the same order as the logs and leaves
     COUNT
 };
 
@@ -139,6 +140,11 @@ namespace BlockTable {
         set(WHEAT_2, plant("Young wheat", T::wheat_2));
         set(WHEAT_3, plant("Green wheat", T::wheat_3));
         set(WHEAT_4, plant("Ripe wheat", T::wheat_4));
+        set(OAK_SAPLING, plant("Oak sapling", T::oak_sapling));
+        set(BIRCH_SAPLING, plant("Birch sapling", T::birch_sapling));
+        set(SPRUCE_SAPLING, plant("Spruce sapling", T::spruce_sapling));
+        set(DARK_OAK_SAPLING, plant("Dark oak sapling", T::dark_oak_sapling));
+        set(ACACIA_SAPLING, plant("Acacia sapling", T::acacia_sapling));
         set(DEAD_BUSH, plant("Dead bush", T::dead_bush, true));
         set(POPPY, plant("Poppy", T::poppy));
         set(BUTTERCUP, plant("Buttercup", T::buttercup));
@@ -205,9 +211,13 @@ constexpr bool isLeaves(Block block) { return block >= Block::OAK_LEAVES && bloc
 // Plants and torches fall when the block below them is gone.
 constexpr bool needsGround(Block block) { return infoOf(block).shape == BlockShape::CROSS; }
 constexpr bool isWheat(Block block) { return block >= Block::WHEAT_1 && block <= Block::WHEAT_4; }
-// Whether a plant or a torch can stand on this block. Wheat is more particular than the others.
+constexpr bool isSapling(Block block) { return block >= Block::OAK_SAPLING && block <= Block::ACACIA_SAPLING; }
+constexpr Block saplingOf(Block leaves) { return static_cast<Block>(static_cast<int>(Block::OAK_SAPLING) + static_cast<int>(leaves) - static_cast<int>(Block::OAK_LEAVES)); }
+constexpr Block logOf(Block sapling) { return static_cast<Block>(static_cast<int>(Block::OAK_LOG) + static_cast<int>(sapling) - static_cast<int>(Block::OAK_SAPLING)); }
+// Whether a plant or a torch can stand on this block. What grows is more particular than the others.
 constexpr bool carries(Block ground, Block plant) {
-    if (!isWheat(plant)) return isOpaque(ground);
+    if (!isWheat(plant) && !isSapling(plant)) return isOpaque(ground);
+    if (isSapling(plant) && ground == Block::SNOWY_GRASS) return true;
     return ground == Block::DIRT || ground == Block::GRASS || ground == Block::MUD || ground == Block::PODZOL;
 }
 // Something a player can aim at and break: plants too, but not water.

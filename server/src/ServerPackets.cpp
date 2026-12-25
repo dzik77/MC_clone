@@ -368,6 +368,7 @@ void Server::breakBlock(DimensionId dimension, glm::ivec3 position, Item tool, b
     if (dropsItems) {
         Item item = dropOf(block, tool);
         if (isLeaves(block) && nextEntityId % 12 == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
+        if (isLeaves(block) && nextEntityId % 12 == 6) item = itemOf(saplingOf(block));
         if ((block == Block::TALL_GRASS || block == Block::FERN) && nextEntityId % 6 == 0) item = itemOf(Block::WHEAT_1);
         const glm::vec3 center = glm::vec3(position) + glm::vec3(0.5f, 0.3f, 0.5f);
         if (block == Block::WHEAT_4) creatures.drop(nextEntityId++, dimension, center, {0.6f, 2.5f, 0.0f}, {itemOf(Block::WHEAT_1), static_cast<uint8_t>(1 + nextEntityId % 2)}, 20);

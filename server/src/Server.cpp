@@ -76,7 +76,7 @@ void Server::run() {
         save.worldTime++;
         for (auto& [id, player] : players) updatePlayer(id, player);
         if (currentTick % TICKS_BETWEEN_WATER_STEPS == 0) updateWater();
-        growWheat();
+        growPlants();
         updateSleep();
         if (options.hasCreatures || options.hasStrangers || !creatures.getAll().empty()) updateCreatures();
         for (auto& [id, player] : players) sendPlayerChanges(player);
@@ -355,10 +355,27 @@ void Server::updateWater() {
     }
 }
 
-// Looks at a few random places around each player in every tick. If there is wheat, it grows, or it does not. So nobody
-// has to remember where wheat was planted. A place is looked at about once in 36 seconds: near water wheat needs two minutes
+void Server::growSapling(DimensionId dimension, glm::ivec3 place, Block sapling) {
+    constexpr int REACH = 8;
+    const World& world = worldOf(dimension);
+    for (int x : {-REACH, REACH}) for (int z : {-REACH, REACH}) if (!world.isGenerated(ChunkMath::columnOf(place + glm::ivec3(x, 0, z)))) return;
+    const auto changes = TerrainGenerator::growTree(sapling, place, static_cast<uint32_t>(random()), world);
+    // Nobody gets stuck in the wood. The tree tries again later.
+    for (const auto& [id, player] : players) {
+        if (player.dimension != dimension) continue;
+        const glm::vec3 low = player.position - glm::vec3(0.4f, 0.1f, 0.4f), high = player.position + glm::vec3(0.4f, 1.9f, 0.4f);
+        for (const auto& [position, block] : changes) {
+            const glm::vec3 corner(position);
+            if (glm::all(glm::lessThan(low, corner + 1.0f)) && glm::all(glm::lessThan(corner, high))) return;
+        }
+    }
+    for (const auto& [position, block] : changes) changeBlock(dimension, position, block);
+}
+
+// Looks at a few random places around each player in every tick. If something is planted there, it grows, or it does not. So
+// nobody has to remember where that is. A place is looked at about once in 36 seconds: near water wheat needs two minutes
 // to get ripe, in dry soil five.
-void Server::growWheat() {
+void Server::growPlants() {
     constexpr int DISTANCE = 40, UP_DOWN = 12, PLACES = 3;
     const auto randomInt = [&](int below) { return static_cast<int>(random() >> 7) % below; };
     for (const auto& [id, player] : players) {
@@ -373,6 +390,10 @@ void Server::growWheat() {
             for (; place.y >= feet.y - UP_DOWN; place.y--) {
                 if (!ChunkMath::isInsideHeight(place.y)) continue;
                 const Block block = column->get(local.x, place.y, local.z);
+                if (isSapling(block)) {
+                    if (randomInt(100) < 20) growSapling(player.dimension, place, block);
+                    break;
+                }
                 if (!isWheat(block) || block == Block::WHEAT_4) continue;
                 bool isWet = false;
                 for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {

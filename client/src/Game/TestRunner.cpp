@@ -59,6 +59,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildMapScenario();
     } else if (options.testScenario == "bed") {
         buildBedScenario();
+    } else if (options.testScenario == "sapling") {
+        buildSaplingScenario();
     } else if (options.testScenario == "farm") {
         buildFarmScenario();
     } else if (options.testScenario == "swim") {
@@ -543,6 +545,26 @@ void TestRunner::buildBedScenario() {
     addHoldInput(PlayerInput::PLACE, 0.1);
     addWaitFor("morning", 6.0, [this, heard] { return heard("Good morning!") && !DayTime::isNight(game.playerState.worldTime); });
     addScreenshot("morning");
+}
+
+// Needs a server with --growth. Plants a sapling, steps back and waits for the tree.
+void TestRunner::buildSaplingScenario() {
+    addWaitUntilLoaded();
+    addGive({itemOf(Block::BIRCH_SAPLING)});
+    addAction("look down", [this] { game.player.setRotation(findFreeDirection(), -50.0f); });
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addAction("planted", [this] {
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), PLAYER_REACH, game.world, RayStop::TARGETABLE);
+        targetBlock = glm::ivec3(aim.hitVoxel);
+        if (static_cast<const IWorldAccessor&>(game.world).getBlockAt(targetBlock) != Block::BIRCH_SAPLING) fail("There is no sapling");
+    });
+    addScreenshot("sapling");
+    addHoldInput(PlayerInput::BACK, 1.5);
+    addWaitFor("a tree", 40.0, [this] { return static_cast<const IWorldAccessor&>(game.world).getBlockAt(targetBlock) == Block::BIRCH_LOG; });
+    addWait(0.5);
+    addAction("look at it", [this] { lookAt(glm::vec3(targetBlock) + glm::vec3(0.5f, 3.5f, 0.5f)); });
+    addWait(0.2);
+    addScreenshot("tree");
 }
 
 // Needs a server with --growth, or it would take minutes. Sows, waits, reaps, and makes nothing of a stone floor.

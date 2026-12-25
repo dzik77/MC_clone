@@ -69,6 +69,42 @@ void testFarTerrain() {
     CHECK(large < cells / 20);
 }
 
+// Saplings: a whole tree of the right wood, nothing that was built is replaced, and no tree without room
+void testGrowingTrees() {
+    struct Meadow : IWorldAccessor {
+        std::map<std::tuple<int, int, int>, Block> built;
+        Block getBlockAt(const glm::ivec3& p) const override {
+            const auto it = built.find({p.x, p.y, p.z});
+            return it != built.end() ? it->second : p.y < 100 ? Block::DIRT : Block::AIR;
+        }
+        void updateBlock(glm::ivec3 p, Block block) override { built[{p.x, p.y, p.z}] = block; }
+    };
+    for (Block sapling : {Block::OAK_SAPLING, Block::BIRCH_SAPLING, Block::SPRUCE_SAPLING, Block::DARK_OAK_SAPLING, Block::ACACIA_SAPLING}) {
+        const Block log = logOf(sapling);
+        const glm::ivec3 place(3, 100, -5), wall = place + glm::ivec3(1, 3, 1);
+        for (uint32_t seed = 1; seed <= 200; seed++) {
+            Meadow meadow;
+            meadow.updateBlock(place, sapling);
+            meadow.updateBlock(wall, Block::GLASS);
+            int logs = 0, leaves = 0;
+            bool hasTrunk = false;
+            for (const auto& [position, block] : TerrainGenerator::growTree(sapling, place, seed, meadow)) {
+                const glm::ivec3 way = glm::abs(position - place);
+                CHECK(std::max(way.x, way.z) <= 8 && position != wall && position.y >= 100);
+                CHECK(block == log || (isLeaves(block) && logOf(saplingOf(block)) == log));
+                logs += block == log;
+                leaves += isLeaves(block);
+                hasTrunk = hasTrunk || (position == place && block == log);
+            }
+            CHECK(hasTrunk && logs >= 4 && leaves >= 15);
+        }
+        Meadow cellar;
+        cellar.updateBlock(place + glm::ivec3(0, 4, 0), Block::STONE);
+        CHECK(TerrainGenerator::growTree(sapling, place, 1, cellar).empty());
+        CHECK(carries(Block::GRASS, sapling) && carries(Block::SNOWY_GRASS, sapling) && !carries(Block::STONE, sapling));
+    }
+}
+
 int main() {
     const TerrainGenerator first(67), second(67), other(68);
 
@@ -134,6 +170,7 @@ int main() {
     CHECK(share(Block::COAL_ORE, 3) > share(Block::COAL_ORE, 1) && ores[Block::COAL_ORE][0] == 0);
     CHECK(share(Block::IRON_ORE, 2) > 0.001 && ores[Block::REDSTONE_ORE][3] == 0);
     CHECK(share(Block::IRON_ORE, 2) > share(Block::DIAMOND_ORE, 0));
+    testGrowingTrees();
     testFarTerrain();
     return testResult();
 }

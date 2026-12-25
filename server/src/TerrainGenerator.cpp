@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <unordered_map>
 
 namespace {
 
@@ -540,6 +541,85 @@ namespace {
         }
     };
 
+    // One tree. Everything about its shape comes from the random numbers, so the same ones give the same tree. baseAt says for
+    // a place where the ground ends, because a wide trunk can stand on a slope.
+    template <typename Find, typename BaseAt>
+    void paintTree(TreePainter<Find>& paint, int x, int base, int z, Block log, bool isInSwamp, Random& random, BaseAt baseAt) {
+        const Block leaves = leavesOf(log);
+        if (log == Block::SPRUCE_LOG) {
+            // A cone whose layers get wider and narrower again
+            const int height = 7 + random.below(7);
+            const int bare = 1 + random.below(3);
+            const float width = 2.2f + random.fraction() * 1.3f;
+            for (int y = bare; y <= height; y++) {
+                const float share = 1.0f - static_cast<float>(y - bare) / static_cast<float>(height - bare + 1);
+                const float radius = width * share * ((height - y) % 2 == 0 ? 0.62f : 1.0f) + 0.5f;
+                paint.layer(x, base + y, z, radius, leaves, random);
+            }
+            for (int y = 0; y < height; y++) paint.log(x, base + y, z, log);
+            paint.leaf(x, base + height + 1, z, leaves);
+        } else if (log == Block::DARK_OAK_LOG) {
+            // A trunk of 2x2 blocks below a wide, flat roof of leaves
+            const int height = 6 + random.below(3);
+            for (int part = 0; part < 4; part++) {
+                const int px = x + (part & 1), pz = z + (part >> 1);
+                for (int y = std::min(base, baseAt(px, pz)); y < base + height; y++) paint.log(px, y, pz, log);
+            }
+            paint.layer(x, base + height - 2, z, 3.0f, leaves, random);
+            paint.layer(x + 1, base + height - 1, z + 1, 4.0f, leaves, random);
+            paint.layer(x, base + height, z, 3.4f, leaves, random);
+            paint.layer(x + 1, base + height + 1, z, 1.6f, leaves, random);
+        } else if (log == Block::ACACIA_LOG) {
+            // The trunk bends to one side and carries a flat crown.
+            const int height = 5 + random.below(3), bend = 2 + random.below(2);
+            const int dx = random.below(3) - 1, dz = dx == 0 ? random.below(2) * 2 - 1 : 0;
+            int px = x, pz = z;
+            for (int y = 0; y < height; y++) {
+                if (y >= height - bend) { px += dx; pz += dz; }
+                paint.log(px, base + y, pz, log);
+            }
+            paint.layer(px, base + height, pz, 3.4f, leaves, random);
+            paint.layer(px, base + height + 1, pz, 1.8f, leaves, random);
+        } else {
+            const bool isLarge = log == Block::OAK_LOG && random.below(9) == 0;
+            const int height = (log == Block::BIRCH_LOG ? 6 : 4) + random.below(3) + (isLarge ? 3 : 0);
+            const float radius = isInSwamp ? 3.2f : isLarge ? 3.3f : 2.2f;
+            for (int y = 0; y < height; y++) paint.log(x, base + y, z, log);
+            if (isLarge) paint.layer(x, base + height - 4, z, 2.4f, leaves, random);
+            paint.layer(x, base + height - 3, z, isLarge ? radius : radius - 0.2f, leaves, random);
+            paint.layer(x, base + height - 2, z, radius, leaves, random);
+            paint.layer(x, base + height - 1, z, radius - 0.8f, leaves, random);
+            paint.layer(x, base + height, z, 1.2f, leaves, random);
+        }
+    }
+
+}
+
+std::vector<std::pair<glm::ivec3, Block>> TerrainGenerator::growTree(Block sapling, glm::ivec3 place, uint32_t seed, const IWorldAccessor& world) {
+    constexpr int SPACE = 6; // free blocks above the sapling, or it stays small
+    for (int y = 1; y <= SPACE; y++) {
+        const Block above = world.getBlockAt(place + glm::ivec3(0, y, 0));
+        if (above != Block::AIR && !isLeaves(above)) return {};
+    }
+    // The painter works on this copy of the few blocks it asks for.
+    struct Hash { size_t operator()(const glm::ivec3& p) const { return static_cast<size_t>(p.x * 73856093) ^ static_cast<size_t>(p.y * 19349663) ^ static_cast<size_t>(p.z * 83492791); } };
+    std::unordered_map<glm::ivec3, std::pair<Block, Block>, Hash> blocks; // before and after. The addresses in it stay valid.
+    const auto find = [&](int x, int y, int z) -> Block* {
+        if (!ChunkMath::isInsideHeight(y)) return nullptr;
+        const auto [it, isNew] = blocks.try_emplace({x, y, z});
+        if (isNew) it->second.first = it->second.second = world.getBlockAt({x, y, z});
+        return &it->second.second;
+    };
+    TreePainter<decltype(find)> paint{find};
+    Random random{seed};
+    paintTree(paint, place.x, place.y, place.z, logOf(sapling), false, random, [&](int x, int z) {
+        int y = place.y;
+        while (y > place.y - 3 && !isSolid(world.getBlockAt({x, y - 1, z}))) y--;
+        return y;
+    });
+    std::vector<std::pair<glm::ivec3, Block>> changes;
+    for (const auto& [position, block] : blocks) if (block.first != block.second) changes.push_back({position, block.second});
+    return changes;
 }
 
 // The chance that a cell has a tree
@@ -592,53 +672,7 @@ void TerrainGenerator::addTrees(ColumnWork& work) const {
         // What stands here. Mixed woods are more interesting than a hundred equal trees.
         const float kind = random.fraction();
         const Block log = chooseTree(land.biome, kind);
-        const Block leaves = leavesOf(log);
-
-        if (log == Block::SPRUCE_LOG) {
-            // A cone whose layers get wider and narrower again
-            const int height = 7 + random.below(7);
-            const int bare = 1 + random.below(3);
-            const float width = 2.2f + random.fraction() * 1.3f;
-            for (int y = bare; y <= height; y++) {
-                const float share = 1.0f - static_cast<float>(y - bare) / static_cast<float>(height - bare + 1);
-                const float radius = width * share * ((height - y) % 2 == 0 ? 0.62f : 1.0f) + 0.5f;
-                paint.layer(x, base + y, z, radius, leaves, random);
-            }
-            for (int y = 0; y < height; y++) paint.log(x, base + y, z, log);
-            paint.leaf(x, base + height + 1, z, leaves);
-        } else if (log == Block::DARK_OAK_LOG) {
-            // A trunk of 2x2 blocks below a wide, flat roof of leaves
-            const int height = 6 + random.below(3);
-            for (int part = 0; part < 4; part++) {
-                const int px = x + (part & 1), pz = z + (part >> 1);
-                for (int y = std::min(base, work.surfaceAt(px, pz) + 1); y < base + height; y++) paint.log(px, y, pz, log);
-            }
-            paint.layer(x, base + height - 2, z, 3.0f, leaves, random);
-            paint.layer(x + 1, base + height - 1, z + 1, 4.0f, leaves, random);
-            paint.layer(x, base + height, z, 3.4f, leaves, random);
-            paint.layer(x + 1, base + height + 1, z, 1.6f, leaves, random);
-        } else if (log == Block::ACACIA_LOG) {
-            // The trunk bends to one side and carries a flat crown.
-            const int height = 5 + random.below(3), bend = 2 + random.below(2);
-            const int dx = random.below(3) - 1, dz = dx == 0 ? random.below(2) * 2 - 1 : 0;
-            int px = x, pz = z;
-            for (int y = 0; y < height; y++) {
-                if (y >= height - bend) { px += dx; pz += dz; }
-                paint.log(px, base + y, pz, log);
-            }
-            paint.layer(px, base + height, pz, 3.4f, leaves, random);
-            paint.layer(px, base + height + 1, pz, 1.8f, leaves, random);
-        } else {
-            const bool isLarge = log == Block::OAK_LOG && random.below(9) == 0;
-            const int height = (log == Block::BIRCH_LOG ? 6 : 4) + random.below(3) + (isLarge ? 3 : 0);
-            const float radius = land.biome == Biome::SWAMP ? 3.2f : isLarge ? 3.3f : 2.2f;
-            for (int y = 0; y < height; y++) paint.log(x, base + y, z, log);
-            if (isLarge) paint.layer(x, base + height - 4, z, 2.4f, leaves, random);
-            paint.layer(x, base + height - 3, z, isLarge ? radius : radius - 0.2f, leaves, random);
-            paint.layer(x, base + height - 2, z, radius, leaves, random);
-            paint.layer(x, base + height - 1, z, radius - 0.8f, leaves, random);
-            paint.layer(x, base + height, z, 1.2f, leaves, random);
-        }
+        paintTree(paint, x, base, z, log, land.biome == Biome::SWAMP, random, [&](int px, int pz) { return work.surfaceAt(px, pz) + 1; });
 
     }
 

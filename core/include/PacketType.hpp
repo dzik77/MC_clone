@@ -12,7 +12,7 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 13;
+constexpr uint16_t PROTOCOL_VERSION = 14;
 constexpr size_t MAX_CHAT_LENGTH = 200; // bytes
 
 // When ENet gives up on a connection. While the world loads over a slow line, single packets get lost again and

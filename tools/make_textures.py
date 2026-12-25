@@ -579,6 +579,27 @@ def bucket(inside, light):
                               {"k": "3c3f45", "a": "9a9ea6", "b": "b9bdc4", "w": "f2f4f6", "m": "c8ccd2", "d": "84888f", "i": inside, "j": light}, 2, 2)
 
 
+def sapling(leaf, bark, shape):
+    """A thin stem with a small crown. Each row of the shape is the half width of the crown, from the top."""
+    def draw(rng):
+        image = empty()
+        for row in range(7, 16):
+            image[row, 7:9] = [*(hexcolor(bark) + rng.integers(-8, 9)), 255]
+        for i, width in enumerate(shape):
+            for x in range(8 - width, 8 + width):
+                if rng.random() < 0.88 or abs(x - 7.5) < 1:
+                    image[2 + i, x] = [*np.clip(hexcolor(leaf) * (0.8 + 0.35 * rng.random()), 0, 255), 255]
+        return image
+    return draw
+
+
+for wood, green, brown, rows in (
+        ("oak", "4f8a35", "6e5230", (2, 4, 5, 5, 4, 3, 2)), ("birch", "7fae52", "d8d4c4", (1, 3, 4, 4, 4, 3, 1)),
+        ("spruce", "2f5f42", "4d381f", (1, 1, 2, 2, 3, 3, 4, 5, 3)), ("dark_oak", "3a6b2a", "3d2b18", (3, 5, 6, 6, 5, 3)),
+        ("acacia", "7d9a35", "7a5a48", (3, 6, 6, 3))):
+    add(f"{wood}_sapling", sapling(green, brown, rows))
+
+
 def stalks(height, stem, ear):
     """Stalks side by side. The ripe ones end in an ear."""
     def draw(rng):

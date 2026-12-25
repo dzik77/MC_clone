@@ -1,6 +1,7 @@
 #pragma once
 #include <Biome.hpp>
 #include <Chunk.hpp>
+#include <IWorldAccesor.hpp>
 #include <ColumnGenerator.hpp>
 #include <FarTerrain.hpp>
 #include <FastNoise/FastNoise.h>
@@ -10,6 +11,7 @@
 #include <glm/glm.hpp>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // Creates the blocks of a column from the seed and its position, and nothing else. It keeps no state
@@ -28,6 +30,10 @@
 // columns come to the same result on their own.
 class TerrainGenerator : public ColumnGenerator {
     public:
+
+        // What changes when a sapling becomes a tree, drawn in the same way as the trees of the world. Empty if there is
+        // no room for it. The world has to be generated for eight blocks around.
+        static std::vector<std::pair<glm::ivec3, Block>> growTree(Block sapling, glm::ivec3 place, uint32_t seed, const IWorldAccessor& world);
 
         explicit TerrainGenerator(int seed);
 
