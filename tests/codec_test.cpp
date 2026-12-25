@@ -18,7 +18,7 @@ int main() {
                     case 1: blocks[i] = static_cast<Block>(i / 256); break;                    // flat layers, 16 types
                     case 2: blocks[i] = static_cast<Block>(random() % 7); break;               // noise, 4 bits
                     case 3: blocks[i] = static_cast<Block>(random() % 256); break;             // noise, 8 bits
-                    case 4: blocks[i] = random() % 500 ? Block::AIR : Block::LOG; break;       // almost empty
+                    case 4: blocks[i] = random() % 500 ? Block::AIR : Block::OAK_LOG; break;       // almost empty
                     case 5: blocks[i] = static_cast<Block>(random() % 17); break;              // one more than 4 bits can hold
                 }
             }
@@ -51,12 +51,12 @@ int main() {
     column.set(3, 70, 5, Block::AIR);
     CHECK(column.sections[4] == before); // back to the shared section of air
 
-    column.set(3, 70, 5, Block::LOG);
+    column.set(3, 70, 5, Block::OAK_LOG);
     std::vector<uint8_t> packet;
     ChunkCompression::encodeColumn(column, packet);
     ColumnBlocks received;
     CHECK(ChunkCompression::decodeColumn(packet.data(), packet.size(), received));
-    CHECK(received.get(3, 70, 5) == Block::LOG && received.get(0, 0, 0) == Block::AIR);
+    CHECK(received.get(3, 70, 5) == Block::OAK_LOG && received.get(0, 0, 0) == Block::AIR);
     for (size_t cut = 0; cut < packet.size(); cut++) CHECK(!ChunkCompression::decodeColumn(packet.data(), cut, received));
 
     // Random bytes must not crash the decoder (the sanitizer build checks the memory accesses).

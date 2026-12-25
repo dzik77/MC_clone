@@ -40,15 +40,15 @@ namespace {
             std::array<Block, PADDED * PADDED * PADDED> blocks;
     };
 
-    // Sections of only air, and solid sections buried in solid ones, have no visible face.
+    // Sections of only air, and opaque sections buried in opaque ones, have no visible face.
     bool hasNoFaces(const SectionNeighbourhood& neighbourhood) {
         const Section& center = *neighbourhood.at(0, 0, 0);
         if (!center.isUniform()) return false;
         if (center.get(0, 0, 0) == Block::AIR) return true;
-        if (!isSolid(center.get(0, 0, 0))) return false;
+        if (!isOpaque(center.get(0, 0, 0))) return false;
         for (const auto& [dx, dy, dz] : {std::array{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}}) {
             const SectionPtr& section = neighbourhood.at(dx, dy, dz);
-            if (!section || !section->isUniform() || !isSolid(section->get(0, 0, 0))) return false;
+            if (!section || !section->isUniform() || !isOpaque(section->get(0, 0, 0))) return false;
         }
         return true;
     }
@@ -90,12 +90,27 @@ namespace {
         return result;
     }();
 
-    // 0 is fully lit, 3 is a corner between two solid blocks.
+    // 0 is fully lit, 3 is a corner between two opaque blocks.
     uint32_t cornerOcclusion(const PaddedBlocks& blocks, int index, const CornerSteps& steps) {
-        const bool side1 = isSolid(blocks[index + steps.side1]);
-        const bool side2 = isSolid(blocks[index + steps.side2]);
+        const bool side1 = isOpaque(blocks[index + steps.side1]);
+        const bool side2 = isOpaque(blocks[index + steps.side2]);
         if (side1 && side2) return 3;
-        return side1 + side2 + isSolid(blocks[index + steps.diagonal]);
+        return side1 + side2 + isOpaque(blocks[index + steps.diagonal]);
+    }
+
+    // Plants: two crossed pictures. Each can be seen from both sides, but the graphics card leaves out
+    // faces seen from behind, so there are two faces for each picture.
+    void addPlants(const PaddedBlocks& blocks, std::vector<Face>& faces) {
+        for (int direction : {FIRST_CROSS_DIRECTION, FIRST_CROSS_DIRECTION + 1}) {
+            for (int y = 0; y < Section::SIZE; y++) for (int z = 0; z < Section::SIZE; z++) for (int x = 0; x < Section::SIZE; x++) {
+                const BlockInfo& info = infoOf(blocks[PaddedBlocks::index(x, y, z)]);
+                if (info.shape != BlockShape::CROSS) continue;
+                Face face = packFace(x, y, z, static_cast<Direction>(direction), 0, static_cast<uint32_t>(info.side), FULL_SKY_LIGHT);
+                faces.push_back(face);
+                face.shape |= FACE_FROM_BEHIND;
+                faces.push_back(face);
+            }
+        }
     }
 
 }
@@ -115,21 +130,23 @@ SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
                     const int index = PaddedBlocks::index(x, y, z);
                     const Block block = blocks[index];
                     if (block == Block::AIR) continue;
-                    // A solid block is visible through air and water, water only through air.
+                    // Everything is visible through what is not opaque. Between two blocks of glass or water
+                    // there is nothing to see, though.
                     const Block inFront = blocks[index + steps.normal];
-                    const bool isVisible = isSolid(block) ? !isSolid(inFront) : inFront == Block::AIR;
-                    if (!isVisible) continue;
+                    if (isOpaque(inFront) || (inFront == block && !isOpaque(block))) continue;
+                    if (infoOf(block).shape == BlockShape::CROSS) continue; // added at the end
 
                     uint32_t occlusion = 0;
                     for (int corner = 0; corner < 4; corner++) occlusion |= cornerOcclusion(blocks, index, steps.corners[corner]) << (corner * 2);
                     const Direction side = static_cast<Direction>(direction);
-                    (isSolid(block) ? mesh.opaque : mesh.transparent)
-                        .push_back(packFace(x, y, z, side, occlusion, getTextureID(block, side), FULL_SKY_LIGHT));
+                    (block == Block::WATER ? mesh.transparent : mesh.opaque)
+                        .push_back(packFace(x, y, z, side, occlusion, static_cast<uint32_t>(textureOf(block, side)), FULL_SKY_LIGHT));
 
                 }
             }
         }
     }
+    addPlants(blocks, mesh.opaque);
     return mesh;
 
 }

@@ -220,7 +220,7 @@ void testRulesAndLogin() {
                 return ann.get(position) == block && waitFor({&ann, &bob}, [&] { return bob.get(position) == block; });
             };
             CHECK(placeAndSee(edited, Block::STONE));
-            CHECK(!placeAndSee(edited, Block::LOG));                             // occupied
+            CHECK(!placeAndSee(edited, Block::OAK_LOG));                             // occupied
             CHECK(ann.get(edited) == Block::STONE);                              // and the author learns the truth
             CHECK(!placeAndSee(feet + glm::ivec3(20, 1, 0), Block::STONE));      // too far
             CHECK(!placeAndSee(feet, Block::STONE));                             // players stand here
@@ -287,7 +287,7 @@ void testStreamingAndEdits() {
         for (int round = 0; round < 20; round++) {
             const int before = first.updatesReceived + second.updatesReceived;
             if (round % 2 == 0) first.destroy(position);
-            else first.place(position, Block::LOG);
+            else first.place(position, Block::OAK_LOG);
             second.place(position, Block::DIRT);
             // An accepted edit is told to both, a refused one only to its author, and one is accepted at least.
             CHECK(waitFor({&first, &second}, [&] { return first.updatesReceived + second.updatesReceived >= before + 3; }));
@@ -317,7 +317,7 @@ void testStreamingAndEdits() {
             const glm::ivec3 edit(middle.x + (i * 37) % 900 - 450, 180 + i % 60, middle.y + (i * 91) % 500 - 250);
             if (first.get(edit) != Block::AIR) continue; // inside a mountain
             edits.push_back(edit);
-            first.place(edit, Block::LOG);
+            first.place(edit, Block::OAK_LOG);
             if (i % 20 == 0) {
                 for (int wait = 0; wait < 10; wait++) {
                     for (TestClient* client : {&first, &second, &third}) client->receive();
@@ -330,7 +330,7 @@ void testStreamingAndEdits() {
         CHECK(third.columnsReceived == columnsInReach); // and nothing is sent twice
         int lost = 0;
         for (const glm::ivec3& edit : edits) {
-            if (first.columns.contains(ChunkMath::columnOf(edit)) && third.get(edit) != Block::LOG) lost++;
+            if (first.columns.contains(ChunkMath::columnOf(edit)) && third.get(edit) != Block::OAK_LOG) lost++;
         }
         CHECK(lost == 0);
         CHECK(third.get(position) == lastBlock);

@@ -1,56 +1,167 @@
 #pragma once
-#include <cstdint>
 #include <Direction.hpp>
+#include <Textures.hpp>
+#include <array>
+#include <cstdint>
 
-// Ids below the threshold are solid: they stop players and hide the faces behind them.
-// Ids from the threshold on can be seen and walked through, and are drawn in a second pass.
-constexpr uint8_t TRANSPARENCY_THRESHOLD = 255;
-enum class Block: uint8_t {
-    AIR = 0,
-    DIRT = 1,
-    GRASS = 2,
-    STONE = 3,
-    LOG = 4,
-    LEAVES = 5,
-    WATER = 255
+// Every kind of block. The numbers are sent over the network and written into saved worlds, so new
+// blocks go to the end. What a block looks like and how it behaves is in the table below.
+enum class Block : uint8_t {
+    AIR, WATER, LAVA,
+    STONE, DIRT, GRASS, SAND, GRAVEL, COBBLESTONE, BEDROCK, SANDSTONE, SNOW, SNOWY_GRASS, ICE, CLAY, PODZOL, MUD, SLATE,
+    OAK_LOG, BIRCH_LOG, SPRUCE_LOG, DARK_OAK_LOG, ACACIA_LOG,
+    OAK_LEAVES, BIRCH_LEAVES, SPRUCE_LEAVES, DARK_OAK_LEAVES, ACACIA_LEAVES,
+    OAK_PLANKS, BIRCH_PLANKS, SPRUCE_PLANKS, DARK_OAK_PLANKS, ACACIA_PLANKS,
+    COAL_ORE, COPPER_ORE, IRON_ORE, GOLD_ORE, REDSTONE_ORE, LAPIS_ORE, DIAMOND_ORE, EMERALD_ORE,
+    GLASS, BRICKS, STONE_BRICKS, MOSSY_COBBLESTONE, CRAFTING_TABLE, BOOKSHELF, LAMP, TORCH, CACTUS,
+    TALL_GRASS, FERN, DEAD_BUSH, POPPY, BUTTERCUP, BLUEBELL, DAISY, MUSHROOM, REEDS,
+    IRON_BLOCK, GOLD_BLOCK, DIAMOND_BLOCK,
+    COUNT
 };
 
-// False for numbers that are no block, for example in a packet from a broken or dishonest client.
-inline bool isKnownBlock(Block block){
-    return static_cast<uint8_t>(block) <= static_cast<uint8_t>(Block::LEAVES) || block == Block::WATER;
-}
-inline bool isSolid(Block block){
-    return block != Block::AIR && (uint8_t)block < TRANSPARENCY_THRESHOLD;
-}
-inline bool isTransparent(Block block){
-    return (uint8_t)block >= TRANSPARENCY_THRESHOLD;
+enum class BlockShape : uint8_t {
+    NONE,   // nothing to draw
+    CUBE,
+    CROSS,  // two crossed pictures, for plants and torches
+    LIQUID,
+};
+
+enum class ToolKind : uint8_t { NONE, PICKAXE, AXE, SHOVEL, SWORD };
+
+struct BlockInfo {
+    const char* name = "unknown";
+    BlockShape shape = BlockShape::NONE;
+    bool isSolid = false;       // stops players
+    bool isOpaque = false;      // hides what is behind it and stops light
+    bool isReplaceable = false; // a new block can be placed here
+    uint8_t light = 0;          // 0 to 15
+    float hardness = 0.0f;      // seconds to break it by hand, below zero means never
+    ToolKind tool = ToolKind::NONE;
+    uint8_t toolLevel = 0;      // the block drops nothing for a weaker tool: 1 wood, 2 stone, 3 iron, 4 diamond
+    Texture side = Texture::none, top = Texture::none, bottom = Texture::none;
+};
+
+namespace BlockTable {
+
+    constexpr BlockInfo cube(const char* name, float hardness, ToolKind tool, uint8_t toolLevel, Texture side, Texture top, Texture bottom) {
+        return {name, BlockShape::CUBE, true, true, false, 0, hardness, tool, toolLevel, side, top, bottom};
+    }
+    constexpr BlockInfo cube(const char* name, float hardness, ToolKind tool, uint8_t toolLevel, Texture all) {
+        return cube(name, hardness, tool, toolLevel, all, all, all);
+    }
+    constexpr BlockInfo plant(const char* name, Texture texture, bool isReplaceable = false) {
+        return {name, BlockShape::CROSS, false, false, isReplaceable, 0, 0.0f, ToolKind::NONE, 0, texture, texture, texture};
+    }
+    constexpr BlockInfo liquid(const char* name, Texture texture, uint8_t light) {
+        return {name, BlockShape::LIQUID, false, false, true, light, -1.0f, ToolKind::NONE, 0, texture, texture, texture};
+    }
+    constexpr BlockInfo seeThrough(BlockInfo info) { info.isOpaque = false; return info; }
+    constexpr BlockInfo shining(BlockInfo info, uint8_t light) { info.light = light; return info; }
+
+    constexpr std::array<BlockInfo, 256> create() {
+        using enum Block;
+        using enum ToolKind;
+        using T = Texture;
+        std::array<BlockInfo, 256> table{};
+        auto set = [&](Block block, BlockInfo info) { table[static_cast<uint8_t>(block)] = info; };
+
+        table[0] = {"Air", BlockShape::NONE, false, false, true};
+        set(WATER, liquid("Water", T::water, 0));
+        set(LAVA, liquid("Lava", T::lava, 15));
+
+        set(STONE, cube("Stone", 7.5f, PICKAXE, 1, T::stone));
+        set(DIRT, cube("Dirt", 0.75f, SHOVEL, 0, T::dirt));
+        set(GRASS, cube("Grass", 0.9f, SHOVEL, 0, T::grass_side, T::grass_top, T::dirt));
+        set(SAND, cube("Sand", 0.75f, SHOVEL, 0, T::sand));
+        set(GRAVEL, cube("Gravel", 0.9f, SHOVEL, 0, T::gravel));
+        set(COBBLESTONE, cube("Cobblestone", 10.0f, PICKAXE, 1, T::cobblestone));
+        set(BEDROCK, cube("Bedrock", -1.0f, NONE, 0, T::bedrock));
+        set(SANDSTONE, cube("Sandstone", 4.0f, PICKAXE, 1, T::sandstone_side, T::sandstone_top, T::sandstone_top));
+        set(SNOW, cube("Snow", 0.5f, SHOVEL, 0, T::snow));
+        set(SNOWY_GRASS, cube("Snowy grass", 0.9f, SHOVEL, 0, T::snowy_grass_side, T::snow, T::dirt));
+        set(ICE, cube("Ice", 0.75f, PICKAXE, 0, T::ice));
+        set(CLAY, cube("Clay", 0.9f, SHOVEL, 0, T::clay));
+        set(PODZOL, cube("Podzol", 0.75f, SHOVEL, 0, T::podzol_side, T::podzol_top, T::dirt));
+        set(MUD, cube("Mud", 0.75f, SHOVEL, 0, T::mud));
+        set(SLATE, cube("Slate", 12.0f, PICKAXE, 1, T::slate));
+
+        const auto log = [](const char* name, T side, T top) { return cube(name, 3.0f, AXE, 0, side, top, top); };
+        set(OAK_LOG, log("Oak log", T::oak_log, T::oak_log_top));
+        set(BIRCH_LOG, log("Birch log", T::birch_log, T::birch_log_top));
+        set(SPRUCE_LOG, log("Spruce log", T::spruce_log, T::spruce_log_top));
+        set(DARK_OAK_LOG, log("Dark oak log", T::dark_oak_log, T::dark_oak_log_top));
+        set(ACACIA_LOG, log("Acacia log", T::acacia_log, T::acacia_log_top));
+        // Leaves count as opaque: the dark spots are painted. Real holes would mean several times as many faces.
+        set(OAK_LEAVES, cube("Oak leaves", 0.3f, NONE, 0, T::oak_leaves));
+        set(BIRCH_LEAVES, cube("Birch leaves", 0.3f, NONE, 0, T::birch_leaves));
+        set(SPRUCE_LEAVES, cube("Spruce leaves", 0.3f, NONE, 0, T::spruce_leaves));
+        set(DARK_OAK_LEAVES, cube("Dark oak leaves", 0.3f, NONE, 0, T::dark_oak_leaves));
+        set(ACACIA_LEAVES, cube("Acacia leaves", 0.3f, NONE, 0, T::acacia_leaves));
+        set(OAK_PLANKS, cube("Oak planks", 3.0f, AXE, 0, T::oak_planks));
+        set(BIRCH_PLANKS, cube("Birch planks", 3.0f, AXE, 0, T::birch_planks));
+        set(SPRUCE_PLANKS, cube("Spruce planks", 3.0f, AXE, 0, T::spruce_planks));
+        set(DARK_OAK_PLANKS, cube("Dark oak planks", 3.0f, AXE, 0, T::dark_oak_planks));
+        set(ACACIA_PLANKS, cube("Acacia planks", 3.0f, AXE, 0, T::acacia_planks));
+
+        set(COAL_ORE, cube("Coal ore", 10.0f, PICKAXE, 1, T::coal_ore));
+        set(COPPER_ORE, cube("Copper ore", 10.0f, PICKAXE, 2, T::copper_ore));
+        set(IRON_ORE, cube("Iron ore", 10.0f, PICKAXE, 2, T::iron_ore));
+        set(GOLD_ORE, cube("Gold ore", 10.0f, PICKAXE, 3, T::gold_ore));
+        set(REDSTONE_ORE, cube("Redstone ore", 10.0f, PICKAXE, 3, T::redstone_ore));
+        set(LAPIS_ORE, cube("Lapis ore", 10.0f, PICKAXE, 2, T::lapis_ore));
+        set(DIAMOND_ORE, cube("Diamond ore", 10.0f, PICKAXE, 3, T::diamond_ore));
+        set(EMERALD_ORE, cube("Emerald ore", 10.0f, PICKAXE, 3, T::emerald_ore));
+
+        set(GLASS, seeThrough(cube("Glass", 0.45f, NONE, 0, T::glass)));
+        set(BRICKS, cube("Bricks", 10.0f, PICKAXE, 1, T::bricks));
+        set(STONE_BRICKS, cube("Stone bricks", 7.5f, PICKAXE, 1, T::stone_bricks));
+        set(MOSSY_COBBLESTONE, cube("Mossy cobblestone", 10.0f, PICKAXE, 1, T::mossy_cobblestone));
+        set(CRAFTING_TABLE, cube("Crafting table", 3.75f, AXE, 0, T::crafting_table_side, T::crafting_table_top, T::oak_planks));
+        set(BOOKSHELF, cube("Bookshelf", 2.25f, AXE, 0, T::bookshelf, T::oak_planks, T::oak_planks));
+        set(LAMP, shining(cube("Lamp", 0.45f, NONE, 0, T::lamp), 15));
+        set(TORCH, shining(plant("Torch", T::torch), 14));
+        set(CACTUS, cube("Cactus", 0.6f, NONE, 0, T::cactus_side, T::cactus_top, T::cactus_top));
+
+        set(TALL_GRASS, plant("Tall grass", T::tall_grass, true));
+        set(FERN, plant("Fern", T::fern, true));
+        set(DEAD_BUSH, plant("Dead bush", T::dead_bush, true));
+        set(POPPY, plant("Poppy", T::poppy));
+        set(BUTTERCUP, plant("Buttercup", T::buttercup));
+        set(BLUEBELL, plant("Bluebell", T::bluebell));
+        set(DAISY, plant("Daisy", T::daisy));
+        set(MUSHROOM, shining(plant("Mushroom", T::mushroom), 3));
+        set(REEDS, plant("Reeds", T::reeds));
+        set(IRON_BLOCK, cube("Block of iron", 12.0f, PICKAXE, 2, T::iron_block));
+        set(GOLD_BLOCK, cube("Block of gold", 9.0f, PICKAXE, 3, T::gold_block));
+        set(DIAMOND_BLOCK, cube("Block of diamond", 15.0f, PICKAXE, 3, T::diamond_block));
+        return table;
+    }
+
+    inline constexpr std::array<BlockInfo, 256> TABLE = create();
+
+    // The questions asked for every block of a section get a small table of their own, so that the
+    // answers stay in the processor's cache.
+    enum Flag : uint8_t { SOLID = 1, OPAQUE = 2, REPLACEABLE = 4 };
+    inline constexpr std::array<uint8_t, 256> FLAGS = [] {
+        std::array<uint8_t, 256> flags{};
+        for (int i = 0; i < 256; i++) flags[i] = TABLE[i].isSolid * SOLID | TABLE[i].isOpaque * OPAQUE | TABLE[i].isReplaceable * REPLACEABLE;
+        return flags;
+    }();
+
 }
 
-// Position of the texture in Game::texturePaths, counted from 1. 0 means no texture.
-inline int getTextureID(Block block, Direction direction){
-    switch (block) {
-        case Block::AIR:
-            return 0;
-        case Block::DIRT:
-            return 1;
-        case Block::GRASS:
-            if (direction == Direction::UP) 
-                return 3;
-            else if (direction == Direction::DOWN)
-                return 1;
-            else
-                return 2;
-        case Block::STONE:
-            return 4;
-        case Block::WATER:
-            return 5;
-        case Block::LOG:
-            if (direction == Direction::UP || direction == Direction::DOWN)
-                return 6;
-            else
-                return 7;
-        case Block::LEAVES:
-            return 8;
-    }
-    return 0;
+constexpr const BlockInfo& infoOf(Block block) { return BlockTable::TABLE[static_cast<uint8_t>(block)]; }
+
+// False for numbers that are no block, for example in a packet from a broken or dishonest client.
+constexpr bool isKnownBlock(Block block) { return block < Block::COUNT; }
+constexpr bool isSolid(Block block) { return BlockTable::FLAGS[static_cast<uint8_t>(block)] & BlockTable::SOLID; }
+constexpr bool isOpaque(Block block) { return BlockTable::FLAGS[static_cast<uint8_t>(block)] & BlockTable::OPAQUE; }
+constexpr bool isReplaceable(Block block) { return BlockTable::FLAGS[static_cast<uint8_t>(block)] & BlockTable::REPLACEABLE; }
+constexpr bool isLiquid(Block block) { return block == Block::WATER || block == Block::LAVA; }
+// Something a player can aim at and break: plants too, but not water.
+constexpr bool isTargetable(Block block) { return block != Block::AIR && !isLiquid(block); }
+
+constexpr Texture textureOf(Block block, Direction direction) {
+    const BlockInfo& info = infoOf(block);
+    return direction == Direction::UP ? info.top : direction == Direction::DOWN ? info.bottom : info.side;
 }

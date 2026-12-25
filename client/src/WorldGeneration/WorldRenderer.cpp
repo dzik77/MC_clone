@@ -103,9 +103,9 @@ void WorldRenderer::upload(FaceRange& range, const std::vector<Face>& faces) {
     range.count = static_cast<uint32_t>(faces.size());
     if (faces.empty()) return range.release();
 
-    std::array<uint16_t, 6> perDirection{};
+    std::array<uint16_t, FACE_DIRECTIONS> perDirection{};
     for (const Face& face : faces) perDirection[(face.shape >> 12) & 7]++;
-    for (int direction = 0; direction < 6; direction++) {
+    for (int direction = 0; direction < FACE_DIRECTIONS; direction++) {
         range.directionStarts[direction + 1] = range.directionStarts[direction] + perDirection[direction];
     }
     // Ordered with the draw calls by the driver, so this needs no fence.
@@ -124,25 +124,27 @@ void WorldRenderer::uploadMesh(Chunk& section, const SectionMesh& mesh) {
 
 namespace {
 
+    constexpr uint32_t PLANTS = 0b11 << FIRST_CROSS_DIRECTION; // can be seen from everywhere
+
     // One bit per direction, set when a face of the box pointing there can be visible. A face can only be
     // seen from the side it points to. The faces nearest to the opposite end of the box decide.
     uint32_t findVisibleDirections(glm::vec3 lowest, glm::vec3 highest, glm::vec3 camera) {
         auto bit = [](Direction direction, bool isVisible) { return static_cast<uint32_t>(isVisible) << static_cast<int>(direction); };
         return bit(Direction::FORWARD, camera.z > lowest.z) | bit(Direction::BACKWARD, camera.z < highest.z)
              | bit(Direction::RIGHT, camera.x > lowest.x) | bit(Direction::LEFT, camera.x < highest.x)
-             | bit(Direction::UP, camera.y > lowest.y) | bit(Direction::DOWN, camera.y < highest.y);
+             | bit(Direction::UP, camera.y > lowest.y) | bit(Direction::DOWN, camera.y < highest.y) | PLANTS;
     }
-    constexpr uint32_t ALL_DIRECTIONS = 0b111111;
+    constexpr uint32_t ALL_DIRECTIONS = 0b11111111;
 
 }
 
 void WorldRenderer::addCommands(Commands& commands, const Chunk& section, const FaceRange& range, uint32_t visibleDirections) {
     if (range.count == 0) return;
-    for (int direction = 0; direction < 6; direction++) {
+    for (int direction = 0; direction < FACE_DIRECTIONS; direction++) {
         if (!(visibleDirections >> direction & 1)) continue;
         // Visible directions next to each other in the buffer share a command.
         const uint32_t start = range.directionStarts[direction];
-        while (direction < 5 && (visibleDirections >> (direction + 1) & 1)) direction++;
+        while (direction < FACE_DIRECTIONS - 1 && (visibleDirections >> (direction + 1) & 1)) direction++;
         const uint32_t count = range.directionStarts[direction + 1] - start;
         if (count == 0) continue;
         DrawElementsIndirectCommand command;

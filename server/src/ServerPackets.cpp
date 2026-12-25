@@ -141,7 +141,7 @@ void Server::handleMove(Player& player, const PlayerMovePacket& packet) {
 
 std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block block) const {
     if (!ChunkMath::isInsideHeight(position.y)) return "outside the world";
-    if (!isKnownBlock(block) || isTransparent(block)) return "not a block that can be placed";
+    if (!isKnownBlock(block) || isLiquid(block)) return "not a block that can be placed";
     const glm::vec3 lowest(position), highest = lowest + 1.0f;
     if (options.checksReach) {
         const glm::vec3 eyes = player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f);
@@ -151,8 +151,9 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
     if (!world.isGenerated(column) || !player.loadedChunkColumns.contains(column)) return "not loaded";
 
     const Block current = world.getBlockAt(position);
-    if (block == Block::AIR) return isSolid(current) ? "" : "nothing to break";
-    if (isSolid(current)) return "occupied";
+    if (block == Block::AIR) return isTargetable(current) && infoOf(current).hardness >= 0.0f ? "" : "nothing to break";
+    if (!isReplaceable(current)) return "occupied";
+    if (!isSolid(block)) return "";
     for (const auto& [id, other] : players) {
         Entity body;
         body.position = other.position;

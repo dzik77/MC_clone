@@ -38,10 +38,14 @@ namespace {
         for (int y = 0; y < SIZE; y++) for (int z = 0; z < SIZE; z++) for (int x = 0; x < SIZE; x++) {
             const Block block = blocks.at({x, y, z});
             if (block == Block::AIR) continue;
+            if (infoOf(block).shape == BlockShape::CROSS) {
+                for (int direction : {6, 6, 7, 7}) expected[0].push_back(x | y << 4 | z << 8 | direction << 12);
+                continue;
+            }
             for (int direction = 0; direction < 6; direction++) {
                 const Block inFront = blocks.at(glm::ivec3(x, y, z) + NORMALS[direction]);
-                if (isSolid(block) ? isSolid(inFront) : inFront != Block::AIR) continue;
-                expected[isSolid(block) ? 0 : 1].push_back(x | y << 4 | z << 8 | direction << 12);
+                if (isOpaque(inFront) || (inFront == block && !isOpaque(block))) continue;
+                expected[block == Block::WATER ? 1 : 0].push_back(x | y << 4 | z << 8 | direction << 12);
             }
         }
         for (const Face& face : mesh.opaque) actual[0].push_back(face.shape & 0x7FFF);
@@ -66,7 +70,7 @@ int main() {
         for (const Face& face : mesh.opaque) {
             const Direction direction = static_cast<Direction>((face.shape >> 12) & 7);
             CHECK((face.shape & 0xFFF) == (5 | 6 << 4 | 7 << 8));
-            CHECK((face.shape >> 24) == static_cast<uint32_t>(getTextureID(Block::GRASS, direction)));
+            CHECK((face.shape >> 24) == static_cast<uint32_t>(textureOf(Block::GRASS, direction)));
             CHECK(((face.shape >> 16) & 0xFF) == 0);
         }
     }
@@ -99,13 +103,15 @@ int main() {
             if ((x + y + z) % 2) blocks.at({x, y, z}) = Block::STONE;
         }
         CHECK(blocks.mesh().opaque.size() == 12288);
+        std::fill(blocks.blocks.begin(), blocks.blocks.end(), Block::POPPY);
+        CHECK(blocks.mesh().opaque.size() == 16384);
     }
 
     std::mt19937 random(3);
     for (int round = 0; round < 40; round++) {
         TestBlocks blocks;
-        constexpr Block KINDS[] = {Block::AIR, Block::STONE, Block::WATER, Block::GRASS};
-        for (Block& block : blocks.blocks) block = KINDS[random() % (round % 4 + 1)];
+        constexpr Block KINDS[] = {Block::AIR, Block::STONE, Block::WATER, Block::GRASS, Block::GLASS, Block::TORCH, Block::LAVA};
+        for (Block& block : blocks.blocks) block = KINDS[random() % (round % 7 + 1)];
         compareWithRules(blocks);
     }
     return testResult();

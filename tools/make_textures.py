@@ -1,17 +1,572 @@
 #!/usr/bin/env python3
-"""Draws the game's own textures: tools/make_textures.py
+"""Draws the game's own textures: tools/make_textures.py [--sheet <file>]
 
-Everything is original pixel art, drawn by this script. Same script, same pictures."""
+Everything is original pixel art, drawn by this script. Same script, same pictures: every texture has
+its own random numbers, so changing one does not change the others. The list of names is in
+core/include/Textures.hpp; the script complains when the two do not fit together.
+
+Alpha has a meaning, see fragmentWorld.glsl:
+  255  drawn, and coloured by the biome if the texture belongs to a tinted group
+  191  drawn as it is, also in a tinted group (the soil below the grass)
+    0  a hole
+--sheet also saves all of them in one large picture, to look at."""
 import pathlib
+import re
+import sys
+import zlib
 
 import numpy as np
 from PIL import Image
 
-OUT = pathlib.Path(__file__).resolve().parent.parent / "client" / "textures"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "client" / "textures"
+TILES = {}
 
+
+def tile(function):
+    """Registers a function that draws one tile. It gets its own random generator."""
+    name = function.__name__
+    TILES[name] = lambda: function(np.random.default_rng(zlib.crc32(name.encode())))
+    return function
+
+
+def add(name, draw):
+    draw.__name__ = name
+    tile(draw)
+
+
+# ------------------------------------------------------------------------------------------------
+# Building blocks. A picture is a 16x16x4 array of floats, row 0 on top.
+# ------------------------------------------------------------------------------------------------
+
+def hexcolor(text):
+    return np.array([int(text[i:i + 2], 16) for i in (0, 2, 4)], dtype=float)
+
+
+def flat(color, alpha=255):
+    image = np.zeros((16, 16, 4))
+    image[..., :3] = hexcolor(color)
+    image[..., 3] = alpha
+    return image
+
+
+def empty():
+    return np.zeros((16, 16, 4))
+
+
+def smooth_noise(rng, cells):
+    """Soft blotches from 0 to 1 that continue across the edges, so that tiles fit together."""
+    grid = rng.random((cells, cells))
+    scale = 16 // cells
+    big = np.repeat(np.repeat(grid, scale, 0), scale, 1)
+    for _ in range(scale // 2):
+        big = (big * 2 + np.roll(big, 1, 0) + np.roll(big, -1, 0) + np.roll(big, 1, 1) + np.roll(big, -1, 1)) / 6
+    return (big - big.min()) / max(1e-9, big.max() - big.min())
+
+
+def palette(values, colors):
+    """Turns numbers from 0 to 1 into a few colours from dark to light, as pixel artists do."""
+    colors = np.array([hexcolor(c) for c in colors])
+    index = np.clip((values * len(colors)).astype(int), 0, len(colors) - 1)
+    image = np.zeros((16, 16, 4))
+    image[..., :3] = colors[index]
+    image[..., 3] = 255
+    return image
+
+
+def speckled(rng, colors, soft=0.5, cells=4):
+    """Natural ground: soft blotches mixed with single grains."""
+    values = soft * smooth_noise(rng, cells) + (1 - soft) * rng.random((16, 16))
+    order = values.ravel().argsort().argsort().reshape(16, 16) / 256
+    return palette(order, colors)
+
+
+def shade(image, mask, amount):
+    image[..., :3] = np.where(mask[..., None], np.clip(image[..., :3] + amount, 0, 255), image[..., :3])
+
+
+def sprite(rows, colors, top=0, left=0, image=None):
+    """Draws rows of characters; every character is a colour, '.' is a hole."""
+    image = empty() if image is None else image
+    for y, row in enumerate(rows):
+        for x, char in enumerate(row):
+            if char != "." and 0 <= y + top < 16 and 0 <= x + left < 16:
+                image[y + top, x + left, :3] = hexcolor(colors[char])
+                image[y + top, x + left, 3] = 255
+    return image
+
+
+# ------------------------------------------------------------------------------------------------
+# Ground
+# ------------------------------------------------------------------------------------------------
+
+DIRT = ["5d412c", "6f4e35", "80593c", "8d6545", "9a7150"]
+STONE = ["686a6e", "74767a", "7c7e82", "85878b", "909296"]
+GRASS = ["8f8f8f", "a3a3a3", "b4b4b4", "c4c4c4", "d6d6d6"]
+
+add("dirt", lambda rng: speckled(rng, DIRT))
+add("sand", lambda rng: speckled(rng, ["cdbd8a", "d6c795", "ddcf9f", "e4d8ab"], 0.35))
+add("mud", lambda rng: speckled(rng, ["3a302a", "443830", "4e4138", "594b40"], 0.7))
+add("clay", lambda rng: speckled(rng, ["9298a3", "9aa1ac", "a2a9b4", "a9b0ba"], 0.75))
+add("snow", lambda rng: speckled(rng, ["e4ecf2", "ebf2f7", "f2f7fa", "f9fcfd"], 0.7))
+add("grass_top", lambda rng: speckled(rng, GRASS, 0.4))
+add("podzol_top", lambda rng: speckled(rng, ["4a3320", "5b4027", "6b4c2e", "7d5a36", "8c6a3f"], 0.4))
+
+
+@tile
+def stone(rng):
+    image = speckled(rng, STONE, 0.85)
+    # A few short cracks: a dark line with light below it
+    for _ in range(5):
+        x, y, length = rng.integers(16), rng.integers(16), rng.integers(3, 6)
+        for i in range(length):
+            image[y, (x + i) % 16, :3] = hexcolor("63656a")
+            image[(y + 1) % 16, (x + i) % 16, :3] = hexcolor("989a9e")
+    return image
+
+
+@tile
+def slate(rng):
+    layers = np.repeat(rng.random((16, 1)), 16, 1) * 0.6 + 0.4 * smooth_noise(rng, 4)
+    return palette(layers / layers.max(), ["35373f", "3d4048", "464952", "50535c"])
+
+
+@tile
+def gravel(rng):
+    return pebbles(rng, 26, ["6c6664", "827b78", "989190", "a89f9a", "7a6a60"], "5d5856", 0.32)
+
+
+@tile
+def bedrock(rng):
+    return speckled(rng, ["1f1f22", "35353a", "55555b", "77777d"], 0.6, 8)
+
+
+@tile
+def ice(rng):
+    image = speckled(rng, ["8fb8e8", "9ac1ee", "a6cbf3", "b3d5f7"], 0.9)
+    for i in range(16):
+        for start in (3, 12):
+            if (i + start) % 7 > 2:
+                image[i, (start - i) % 16, :3] = hexcolor("cfe6fb")
+    return image
+
+
+def pebbles(rng, count, colors, gap, gap_width):
+    """Round stones: every pixel belongs to the nearest of some random points, across the edges."""
+    points = rng.random((count, 2)) * 16
+    tones = rng.integers(len(colors), size=count)
+    y, x = np.mgrid[0:16, 0:16] + 0.5
+    distance = []
+    for py, px in points:
+        dy, dx = np.abs(y - py), np.abs(x - px)
+        distance.append(np.hypot(np.minimum(dy, 16 - dy), np.minimum(dx, 16 - dx)))
+    distance = np.array(distance)
+    nearest = distance.argmin(0)
+    ordered = np.sort(distance, 0)
+    image = np.zeros((16, 16, 4))
+    image[..., 3] = 255
+    image[..., :3] = np.array([hexcolor(c) for c in colors])[tones[nearest]]
+    # Lit from the upper left, dark between the stones
+    light = (points[nearest, 0] - y + 8) % 16 - 8 + (points[nearest, 1] - x + 8) % 16 - 8
+    image[..., :3] = np.clip(image[..., :3] + light[..., None] * 2.2 + rng.integers(-5, 6, (16, 16, 1)), 0, 255)
+    image[ordered[1] - ordered[0] < gap_width, :3] = hexcolor(gap)
+    return image
+
+
+add("cobblestone", lambda rng: pebbles(rng, 13, ["7a7c80", "888a8e", "95979b", "808286"], "5c5e62", 0.62))
+
+
+@tile
+def mossy_cobblestone(rng):
+    image = TILES["cobblestone"]()
+    moss = smooth_noise(rng, 4) + 0.25 * rng.random((16, 16)) > 0.72
+    green = speckled(rng, ["4c6b33", "587a3b", "668a45"])
+    image[moss] = green[moss]
+    return image
+
+
+def soil_side(rng, cover, tinted):
+    """Soil with something growing over its upper edge."""
+    image = TILES["dirt"]()
+    image[..., 3] = 191 if tinted else 255
+    depth = 3 + (rng.random(16) * 2.6).astype(int)
+    for x in range(16):
+        image[:depth[x], x] = cover[:depth[x], x]
+        image[depth[x], x, :3] *= 0.72
+    return image
+
+
+add("grass_side", lambda rng: soil_side(rng, TILES["grass_top"](), True))
+add("snowy_grass_side", lambda rng: soil_side(rng, TILES["snow"](), False))
+add("podzol_side", lambda rng: soil_side(rng, TILES["podzol_top"](), False))
+
+
+@tile
+def sandstone_side(rng):
+    image = speckled(rng, ["cbb985", "d4c48f", "dbcc99"], 0.4)
+    for y, amount in ((0, 14), (3, -22), (4, 8), (9, -14), (10, 8), (15, -26)):
+        shade(image, np.arange(16)[:, None] * np.ones((1, 16)) == y, amount)
+    return image
+
+
+add("sandstone_top", lambda rng: speckled(rng, ["d4c48f", "dbcc99", "e2d5a5"], 0.6))
+
+
+@tile
+def water(rng):
+    image = palette(smooth_noise(rng, 4) * 0.6 + smooth_noise(rng, 8) * 0.4, ["b0b0b0", "bcbcbc", "c8c8c8", "dadada"])
+    image[..., 3] = 176
+    return image
+
+
+@tile
+def lava(rng):
+    return palette(smooth_noise(rng, 4) * 0.7 + smooth_noise(rng, 8) * 0.3, ["a8280a", "c83c0c", "e25a10", "f28420", "ffc04a"])
+
+
+# ------------------------------------------------------------------------------------------------
+# Wood and leaves
+# ------------------------------------------------------------------------------------------------
+
+WOODS = {  # bark from dark to light, wood from dark to light
+    "oak": (["4a3720", "5b4528", "6b5231", "7b603b"], ["8f7044", "a17f4f", "b18e5b", "bd9b67"]),
+    "birch": (["c9c8c0", "d6d5cd", "e0dfd8", "e9e8e2"], ["b7a474", "c6b382", "d1bf8f", "dccb9d"]),
+    "spruce": (["2c2017", "38291d", "443324", "503d2c"], ["5f4527", "6e5130", "7c5d39", "886943"]),
+    "dark_oak": (["241a10", "30230f", "3b2c17", "46351f"], ["38260f", "452f15", "51391c", "5d4323"]),
+    "acacia": (["55504a", "625c55", "6e6861", "7b746c"], ["974c26", "a9572c", "b86335", "c57041"]),
+}
+
+
+def bark(rng, name, colors):
+    stripes = np.repeat(rng.random((1, 16)), 16, 0) * 0.65 + 0.35 * np.repeat(rng.random((4, 16)), 4, 0)
+    image = palette(stripes.ravel().argsort().argsort().reshape(16, 16) / 256, colors)
+    if name == "birch":
+        for _ in range(9):
+            x, y, length = rng.integers(16), rng.integers(16), rng.integers(2, 5)
+            for i in range(length):
+                image[y, (x + i) % 16, :3] = hexcolor("3b3a36")
+    return image
+
+
+def log_top(rng, bark_colors, wood_colors):
+    y, x = np.mgrid[0:16, 0:16] - 7.5
+    ring = np.maximum(np.abs(x), np.abs(y))
+    image = palette((ring.astype(int) % 2) * 0.45 + 0.25 + rng.random((16, 16)) * 0.2, wood_colors)
+    edge = palette(rng.random((16, 16)), bark_colors)
+    image[ring > 7] = edge[ring > 7]
+    image[ring < 1, :3] *= 0.85
+    return image
+
+
+def planks(rng, colors):
+    image = np.zeros((16, 16, 4))
+    for board in range(4):
+        grain = np.repeat(rng.random((4, 1)), 16, 1) * 0.5 + np.repeat(rng.random((4, 4)), 4, 1) * 0.5
+        full = np.zeros((16, 16))
+        full[board * 4:board * 4 + 4] = grain
+        image[board * 4:board * 4 + 4] = palette(full, colors)[board * 4:board * 4 + 4]
+        image[board * 4 + 3, :, :3] *= 0.68
+        joint = (board * 7 + 3) % 16
+        image[board * 4:board * 4 + 3, joint, :3] *= 0.74
+    return image
+
+
+def leaves(rng, dark):
+    """Grey clumps with deep shadows between them. The colour comes from the biome."""
+    values = 0.45 * smooth_noise(rng, 8) + 0.55 * rng.random((16, 16))
+    order = values.ravel().argsort().argsort().reshape(16, 16) / 256
+    image = palette(order, ["3c3c3c", "6a6a6a", "8a8a8a", "a4a4a4", "bebebe", "d4d4d4"])
+    image[..., :3] *= dark
+    return image
+
+
+for wood, (bark_colors, wood_colors) in WOODS.items():
+    add(f"{wood}_log", lambda rng, n=wood, b=bark_colors: bark(rng, n, b))
+    add(f"{wood}_log_top", lambda rng, b=bark_colors, w=wood_colors: log_top(rng, b, w))
+    add(f"{wood}_planks", lambda rng, w=wood_colors: planks(rng, w))
+    add(f"{wood}_leaves", lambda rng, d={"spruce": 0.78, "dark_oak": 0.85, "birch": 1.12}.get(wood, 1.0): leaves(rng, d))
+
+
+# ------------------------------------------------------------------------------------------------
+# Ores: lumps in the stone, each with a dark lower edge and a bright spot
+# ------------------------------------------------------------------------------------------------
+
+def ore(rng, dark, middle, light, lumps=6):
+    image = TILES["stone"]()
+    centers = [(2, 3), (4, 11), (7, 6), (10, 13), (12, 3), (13, 9), (8, 1)]
+    for y, x in centers[:lumps]:
+        y, x = y + rng.integers(-1, 2), x + rng.integers(-1, 2)
+        for dy, dx, color in ((0, 0, middle), (0, 1, middle), (1, 0, middle), (1, 1, dark), (1, 2, dark), (-1, 0, light), (-1, 1, middle), (0, -1, light)):
+            if (dy, dx) in ((-1, 1), (1, 2), (0, -1)) and rng.random() < 0.35:
+                continue
+            image[(y + dy) % 16, (x + dx) % 16, :3] = hexcolor(color)
+    return image
+
+
+for name, colors in {
+    "coal": ("16171a", "25272b", "3b3e44"), "copper": ("9c4f2c", "c96f43", "5fa98c"), "iron": ("a37c62", "cda287", "ecd0bb"),
+    "gold": ("c08a1c", "f0c23a", "fff08a"), "redstone": ("7d0b0b", "c71515", "ff5a4a"), "lapis": ("15338c", "2650c4", "5d86ea"),
+    "diamond": ("2aa7a5", "56dbd8", "c8fbf8"), "emerald": ("0c8a3e", "20c862", "9bf5b8"),
+}.items():
+    add(f"{name}_ore", lambda rng, c=colors: ore(rng, *c))
+
+
+# ------------------------------------------------------------------------------------------------
+# Things that are made
+# ------------------------------------------------------------------------------------------------
+
+def masonry(rng, colors, gap, height, width):
+    image = palette(rng.random((16, 16)) * 0.5 + 0.5 * smooth_noise(rng, 8), colors)
+    for y in range(16):
+        course = y // height
+        for x in range(16):
+            along = (x + (width // 2) * (course % 2)) % width
+            if y % height == height - 1 or along == width - 1:
+                image[y, x, :3] = hexcolor(gap)
+            elif y % height == 0 or along == 0:
+                image[y, x, :3] = np.clip(image[y, x, :3] + 14, 0, 255)
+    return image
+
+
+add("bricks", lambda rng: masonry(rng, ["8e4433", "9b4d3a", "a85743"], "b3a698", 4, 8))
+add("stone_bricks", lambda rng: masonry(rng, ["74767a", "7e8084", "888a8e"], "54565a", 8, 16))
+
+
+@tile
+def glass(rng):
+    image = empty()
+    image[[0, 15], :] = image[:, [0, 15]] = [*hexcolor("d5e9ee"), 255]
+    for x, y in ((3, 5), (4, 4), (5, 3), (3, 6), (10, 12), (11, 11), (12, 10)):
+        image[y, x] = [*hexcolor("f2fbfd"), 255]
+    return image
+
+
+@tile
+def crafting_table_top(rng):
+    image = planks(rng, WOODS["oak"][1])
+    for line in (0, 15):
+        image[line, :, :3] = image[:, line, :3] = hexcolor("5a4226")
+    for line in (5, 10):
+        image[1:15, line, :3] = image[line, 1:15, :3] = hexcolor("6e5230")
+    return image
+
+
+@tile
+def crafting_table_side(rng):
+    image = planks(rng, WOODS["oak"][1])
+    image[0:3, :, :3] = hexcolor("6e5230")
+    image[2, :, :3] = hexcolor("4d381f")
+    sprite(["ss..", "sss.", ".hss", ".h.s", ".h..", ".h.."], {"s": "a9abb0", "h": "5a4226"}, 5, 2, image)
+    sprite(["ssssss", "s.s.s.", "hh....", "hh...."], {"s": "c0c2c6", "h": "5a4226"}, 6, 8, image)
+    return image
+
+
+@tile
+def bookshelf(rng):
+    image = planks(rng, WOODS["oak"][1])
+    for top in (1, 9):
+        image[top:top + 6, 1:15, :3] = hexcolor("33261a")
+        x = 1
+        while x < 14:
+            color = hexcolor(["8c2f2b", "2f5d8c", "3f7a45", "a8842c", "6a3f80", "a35a2c"][rng.integers(6)])
+            height, width = rng.integers(4, 7), min(rng.integers(1, 3), 15 - x)
+            image[top + 6 - height:top + 6, x:x + width, :3] = color
+            image[top + 6 - height + 1, x:x + width, :3] = np.clip(color + 60, 0, 255)
+            x += width + (rng.random() < 0.2)
+    return image
+
+
+@tile
+def lamp(rng):
+    y, x = np.mgrid[0:16, 0:16] - 7.5
+    glow = 1 - np.hypot(x, y) / 11
+    image = palette(glow * 0.85 + rng.random((16, 16)) * 0.12, ["b8762a", "dc9c3c", "f4c25a", "ffe08a", "fff6cc"])
+    image[[0, 15], :, :3] = image[:, [0, 15], :3] = hexcolor("6b4a22")
+    return image
+
+
+def metal(rng, colors):
+    image = palette(np.repeat(rng.random((16, 1)), 16, 1) * 0.5 + 0.3, colors)
+    image[0, :, :3] = image[:, 0, :3] = hexcolor(colors[-1])
+    image[15, :, :3] = image[:, 15, :3] = hexcolor(colors[0]) * 0.8
+    return image
+
+
+add("iron_block", lambda rng: metal(rng, ["b5b7ba", "cfd1d3", "dddfe0", "f0f1f1"]))
+add("gold_block", lambda rng: metal(rng, ["d59a20", "f0c035", "f8d552", "fff09a"]))
+add("diamond_block", lambda rng: metal(rng, ["38b2ae", "58d3cf", "7fe6e2", "c9fbf8"]))
+
+
+# ------------------------------------------------------------------------------------------------
+# Plants
+# ------------------------------------------------------------------------------------------------
+
+def blades(rng, count, height):
+    """Leaves of grass: each a line that bends to one side, darker at the bottom."""
+    image = empty()
+    for _ in range(count):
+        x, lean = rng.uniform(2, 14), rng.uniform(-0.28, 0.28)
+        length = rng.integers(height // 2, height + 1)
+        for i in range(length):
+            column = int(np.clip(x + lean * i * (0.4 + i / length), 0, 15))
+            image[15 - i, column, :3] = 105 + 110 * i / height + rng.integers(-10, 11)
+            image[15 - i, column, 3] = 255
+    return np.clip(image, 0, 255)
+
+
+add("tall_grass", lambda rng: blades(rng, 15, 13))
+
+
+@tile
+def fern(rng):
+    image = empty()
+    for i in range(14):
+        width = int((14 - i) * 0.55) if i > 2 else i
+        for dx in range(-width, width + 1):
+            if (i + abs(dx)) % 2 == 0 or dx == 0:
+                row = 15 - i + abs(dx) // 3
+                if row < 16:
+                    image[row, 8 + dx] = [*(np.ones(3) * (120 + i * 6 + rng.integers(-12, 13))), 255]
+    return image
+
+
+@tile
+def reeds(rng):
+    image = empty()
+    for x in (2, 6, 7, 11, 13):
+        for y in range(rng.integers(0, 3), 16):
+            image[y, x] = [*(np.ones(3) * (205 if (y + x) % 5 else 130)), 255]
+            if (y + x) % 5 == 0 and x < 15:
+                image[y, x + 1] = [*(np.ones(3) * 170), 255]
+    return image
+
+
+@tile
+def dead_bush(rng):
+    return sprite(["..b.........b...", "...b..b....b....", "b...b.b...b...b.", ".b...bb..b...b..", "..b...b.b...b...",
+                   "...bb.bb...b....", ".....bbb.bb.....", "......bbb.......", ".......b........", ".......b........"],
+                  {"b": "8a6a3c"}, 6)
+
+
+def flower(petals, colors):
+    stem = ["...s....", ".l.s....", "..ls.l..", "...sl...", "...s....", "...s...."]
+    return lambda rng: sprite(petals + stem, {"s": "3f7a30", "l": "57993f", **colors}, 16 - len(petals) - 6, 4)
+
+
+add("poppy", flower([".rrr...", "rRrRr..", "rrkrr..", ".rrr..."], {"r": "d02a24", "R": "ee5548", "k": "2a1512"}))
+add("buttercup", flower(["..y....", ".yyy...", "yyoyy..", ".yyy..."], {"y": "f7d62e", "o": "dd9a14"}))
+add("bluebell", flower(["..bb...", ".bBbb..", ".bbBb..", "b.b.b.."], {"b": "4a63d8", "B": "8398f2"}))
+add("daisy", flower([".w.w...", "wwyww..", ".wyw...", "w.w.w.."], {"w": "f2f3ee", "y": "f0c22c"}))
+
+
+@tile
+def mushroom(rng):
+    return sprite(["..rrrr..", ".rrwrrr.", "rwrrrwrr", "rrrrrrrr", "..tttt..", "...tt...", "...tt...", "..tttt.."],
+                  {"r": "b8372c", "w": "f1e6da", "t": "d9cbb8"}, 8, 4)
+
+
+@tile
+def torch(rng):
+    return sprite([".y.", "yoy", "oro", "hh", "hd", "hh", "hd", "hh", "hd", "hd"],
+                  {"y": "fff2a0", "o": "ffc23c", "r": "f0801c", "h": "8a6a3e", "d": "6b5030"}, 6, 7)
+
+
+@tile
+def cactus_side(rng):
+    image = palette(rng.random((16, 16)) * 0.4 + 0.3, ["2e6b2a", "387d32", "438d3b", "4f9c46"])
+    for x in (1, 5, 9, 13):
+        image[:, x, :3] = hexcolor("265c24")
+        for y in range((x * 3) % 4, 16, 4):
+            image[y, x, :3] = hexcolor("e8ecc8")
+    return image
+
+
+@tile
+def cactus_top(rng):
+    image = palette(rng.random((16, 16)) * 0.4 + 0.45, ["2e6b2a", "387d32", "438d3b", "5aa850"])
+    image[[0, 15], :, :3] = image[:, [0, 15], :3] = hexcolor("265c24")
+    image[6:10, 6:10, :3] = hexcolor("7cbb66")
+    return image
+
+
+# ------------------------------------------------------------------------------------------------
+# Items
+# ------------------------------------------------------------------------------------------------
+
+HANDLE = {"h": "8a6a3e", "d": "5d4526"}
+METALS = {  # dark, middle, light
+    "wooden": ("6f5530", "9a7a48", "b99762"), "stone": ("595b5f", "85878b", "abadb1"),
+    "iron": ("8d9094", "cfd2d5", "f5f6f7"), "diamond": ("1f8f8c", "4bd5d0", "bdf8f5"),
+}
+TOOLS = {
+    "pickaxe": ["....kmmmmk......", "...kmlllllmk....", "....kkkkkllmk...", ".........hklmk..", "........hdhklmk.", ".......hdh.klmk.",
+                "......hdh...klk.", ".....hdh....kmk.", "....hdh.....kmk.", "...hdh.......k..", "..hdh...........", ".hdh............", ".dh............."],
+    "axe": ["........kkk.....", ".......kmmmk....", "......kmllmmk...", "......kmlllhd...", "......kmmlhdhk..", ".......kkhdhmmk.",
+            "........hdhkmk..", ".......hdh.kk...", "......hdh.......", ".....hdh........", "....hdh.........", "...hdh..........", "...dh..........."],
+    "shovel": ["..........kkkk..", ".........kmllmk.", "........kmlllmk.", "........kmllmmk.", "........hkmmmk..", ".......hdhkkk...", "......hdh.......",
+               ".....hdh........", "....hdh.........", "...hdh..........", "..hdh...........", ".hdh............", ".dh............."],
+    "sword": [".............kk.", "............kmlk", "...........kmlk.", "..........kmlk..", ".........kmlk...", "........kmlk....", ".......kmlk.....",
+              "..kk..kmlk......", "..kmkkmlk.......", "...kmmlk........", "....kmk.........", "...hdkmk........", "..hdh.kk........", ".kdh............", ".kk............."],
+}
+for material, (dark, middle, light) in METALS.items():
+    for kind, rows in TOOLS.items():
+        add(f"{material}_{kind}", lambda rng, r=rows, c={"k": dark, "m": middle, "l": light, **HANDLE}: sprite(r, c, 1))
+
+INGOT = ["......kkkkkk....", "....kkllllllk...", "..kkllllllllmk..", ".kllllllllmmmk..", ".kmmmmmmmmmmmk..", ".kmmmmmmmmmkk...", "..kkkkkkkkk....."]
+LUMP = ["....kkkk....", "..kkmllmk...", ".kmmllmmmkk.", "kmlmmmmkmmmk", "kmmmkmmmllmk", ".kmmmmkmlmmk", ".kkmmmmmmkk.", "...kkkkkk..."]
+GEM = ["....kkkk....", "..kkllmmkk..", ".kllllmmmmk.", "kmmllmmmkkmk", ".kmmlmmkkmk.", "..kmmmkkmk..", "...kmmkmk...", "....kmmk....", ".....kk....."]
+for name, rows, colors in [
+    ("coal", LUMP, ("101114", "2a2c31", "4a4d54")), ("raw_copper", LUMP, ("7d3f22", "c96f43", "69b596")),
+    ("raw_iron", LUMP, ("86634d", "cda287", "efd8c6")), ("raw_gold", LUMP, ("a87415", "f0c23a", "fff08a")),
+    ("copper_ingot", INGOT, ("7d3f22", "cf7748", "f0a67c")), ("iron_ingot", INGOT, ("77797d", "d0d2d5", "f7f8f8")),
+    ("gold_ingot", INGOT, ("a87415", "f3c638", "fff3a0")), ("diamond", GEM, ("1f8f8c", "4bd5d0", "d4fcfa")),
+    ("emerald", GEM, ("0a6b30", "20c862", "a6f7c1")), ("lapis", LUMP, ("10276d", "2650c4", "6f95f0")),
+]:
+    add(name, lambda rng, r=rows, c=dict(zip("kml", colors)): sprite(r, c, 4, (16 - len(r[0])) // 2))
+
+
+@tile
+def redstone(rng):
+    image = empty()
+    for _ in range(70):
+        y, x = rng.normal(10.5, 1.7), rng.normal(8, 3)
+        if 0 <= y < 16 and 0 <= x < 16:
+            image[int(y), int(x)] = [*hexcolor(["7d0b0b", "c71515", "f03a2c"][rng.integers(3)]), 255]
+    return image
+
+
+@tile
+def stick(rng):
+    return sprite([".........hh", "........hdh", ".......hdh.", "......hdh..", ".....hdh...", "....hdh....", "...hdh.....", "..hdh......", ".hdh.......", ".dh........"],
+                  HANDLE, 3, 2)
+
+
+@tile
+def apple(rng):
+    return sprite(["......s....", ".....s.gg..", ".kkk.skkk..", "krrrkrrrrk.", "krwrrrrrrrk", "krwrrrrrrrk", "krrrrrrrrrk", "krrrrrrrrdk", ".krrrrrrdk.", "..krrrddk..", "...kk.kk..."],
+                  {"k": "6d1010", "r": "d32a22", "d": "a81c18", "w": "ff9a8a", "s": "5a4020", "g": "4f9c3a"}, 3, 2)
+
+
+def meat(outside, middle, light):
+    return lambda rng: sprite(["......kkkk..", "....kkmmmmk.", "..kkmmlllmmk", ".kmmmllmmmmk", ".kmmmmmmmmmk", "kmmmmmmmmmk.", "kwwmmmmmkk..", ".kwwwkkk....", "..kkk......."],
+                              {"k": outside, "m": middle, "l": light, "w": "f0dcc8"}, 4, 2)
+
+
+add("raw_meat", meat("8c2f36", "d9606a", "f29aa0"))
+add("cooked_meat", meat("4a2814", "8f5528", "b97c42"))
+
+
+@tile
+def bone(rng):
+    return sprite([".........ww.", ".........wwg", "........wwww", ".......wwgww", "......wwg...", ".....wwg....", "....wwg.....", ".wwwwg......", ".wwwg.......", "..gww.......", "...wg......."],
+                  {"w": "eeebdd", "g": "bdb8a4"}, 3, 2)
+
+
+# ------------------------------------------------------------------------------------------------
+# The skin of the players
+# ------------------------------------------------------------------------------------------------
 
 def grain(rng, height, width, color, amount):
-    """A flat colour with a little noise."""
     noise = rng.integers(-amount, amount + 1, (height, width, 1))
     return np.clip(np.array(color) + noise, 0, 255)
 
@@ -55,6 +610,26 @@ def player_skin():
     Image.fromarray(image).save(OUT / "skin_player.png")
 
 
-if __name__ == "__main__":
+def main():
     player_skin()
-    print("textures written to", OUT)
+    folder = OUT / "tiles"
+    folder.mkdir(exist_ok=True)
+    listed = set(re.findall(r"\bX\((\w+)\)", (ROOT / "core/include/Textures.hpp").read_text())) - {"name"}
+    if listed != set(TILES):
+        sys.exit(f"Textures.hpp and this script differ. Not drawn: {sorted(listed - set(TILES))}, not listed: {sorted(set(TILES) - listed)}")
+    images = {}
+    for name in sorted(TILES):
+        images[name] = Image.fromarray(np.clip(TILES[name](), 0, 255).astype(np.uint8))
+        images[name].save(folder / f"{name}.png", optimize=True)
+    if "--sheet" in sys.argv:
+        columns, size = 14, 88
+        sheet = Image.new("RGB", (columns * size, (len(images) + columns - 1) // columns * size), (70, 78, 90))
+        for i, name in enumerate(images):
+            big = images[name].resize((80, 80), 0)
+            sheet.paste(big.convert("RGB"), (i % columns * size + 4, i // columns * size + 4), big.getchannel("A").point(lambda a: 255 if a > 100 else 0))
+        sheet.save(sys.argv[sys.argv.index("--sheet") + 1])
+    print(len(images), "tiles written to", folder)
+
+
+if __name__ == "__main__":
+    main()

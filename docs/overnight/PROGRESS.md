@@ -42,6 +42,8 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 3.6 Names
 - [x] 3.7 World saving
 - [x] 3.8 Load test
+- [x] 4.1 One table for blocks and items
+- [x] 4.2 Own textures
 
 ## Parked
 

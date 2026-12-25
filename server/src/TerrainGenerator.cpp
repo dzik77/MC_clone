@@ -136,13 +136,13 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
                 int localTreeZ = worldZ - startz;
 
                 for (int y = height + 1; y <= height + 5; y++){
-                    setBlockIfAir(localTreeX, y, localTreeZ, Block::LOG);
+                    setBlockIfAir(localTreeX, y, localTreeZ, Block::OAK_LOG);
                 }
                 for (int y = height + 3; y <= height + 4; y++){
                     for (int dx = -2; dx <= 2; dx++){
                         for (int dz = -2; dz <= 2; dz++){
                             if (dx*dx+dz*dz <= 4){
-                                setBlockIfAir(localTreeX + dx, y, localTreeZ + dz, Block::LEAVES);
+                                setBlockIfAir(localTreeX + dx, y, localTreeZ + dz, Block::OAK_LEAVES);
                             }
                         }
                     }
@@ -150,11 +150,11 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
                 for (int dx = -1; dx <= 1; dx++){
                     for (int dz = -1; dz <= 1; dz++){
                         if (dx*dx+dz*dz <= 1){
-                            setBlockIfAir(localTreeX + dx, height + 5, localTreeZ + dz, Block::LEAVES);
+                            setBlockIfAir(localTreeX + dx, height + 5, localTreeZ + dz, Block::OAK_LEAVES);
                         }
                     }
                 }
-                setBlockIfAir(localTreeX, height + 6, localTreeZ, Block::LEAVES);
+                setBlockIfAir(localTreeX, height + 6, localTreeZ, Block::OAK_LEAVES);
                
 
             }

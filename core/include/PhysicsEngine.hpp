@@ -38,9 +38,11 @@ struct RaycastResult {
     glm::vec3 hitVoxel;
     glm::vec3 placementVoxel;
 };
-// Walks from block to block along the ray, without skipping any, until it meets a solid one.
+// What stops a ray: SOLID for walls (camera, line of sight), TARGETABLE also for plants (hands).
+enum class RayStop { SOLID, TARGETABLE };
+// Walks from block to block along the ray, without skipping any, until something stops it.
 // hitVoxel is that block, placementVoxel the free one in front of it.
-RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, const IWorldAccessor& worldAccessor);
+RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, const IWorldAccessor& worldAccessor, RayStop stop = RayStop::SOLID);
 
 constexpr float gravity = -32.0f; // m/s^2
 void applyGravity(Entity& entity, float deltaTime);

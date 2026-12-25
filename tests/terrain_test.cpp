@@ -19,7 +19,7 @@ namespace {
     int groundHeight(const ChunkColumn& column, int x, int z) {
         for (int y = WorldConfig::MAX_HEIGHT - 1; y > 0; y--) {
             const Block block = column.blocks.get(x, y, z);
-            if (isSolid(block) && block != Block::LOG && block != Block::LEAVES) return y;
+            if (isSolid(block) && block != Block::OAK_LOG && block != Block::OAK_LEAVES) return y;
         }
         return 0;
     }
@@ -47,12 +47,12 @@ int main() {
                 // Leaves are placed two blocks around a trunk, so a tree next to the border must
                 // leave a matching half on the other side. A log at the edge proves it.
                 for (int y = 1; y < WorldConfig::MAX_HEIGHT - 3; y++) {
-                    if (a->blocks.get(LAST, y, z) != Block::LOG || a->blocks.get(LAST, y - 1, z) != Block::LOG) continue;
+                    if (a->blocks.get(LAST, y, z) != Block::OAK_LOG || a->blocks.get(LAST, y - 1, z) != Block::OAK_LOG) continue;
                     treeBlocks++;
                 }
                 for (int y = 4; y < WorldConfig::MAX_HEIGHT; y++) {
-                    const bool isFourthLog = a->blocks.get(LAST, y, z) == Block::LOG && a->blocks.get(LAST, y - 3, z) == Block::LOG
-                                          && a->blocks.get(LAST, y - 4, z) != Block::LOG;
+                    const bool isFourthLog = a->blocks.get(LAST, y, z) == Block::OAK_LOG && a->blocks.get(LAST, y - 3, z) == Block::OAK_LOG
+                                          && a->blocks.get(LAST, y - 4, z) != Block::OAK_LOG;
                     if (isFourthLog) CHECK(right->blocks.get(0, y, z) != Block::AIR);
                 }
             }

@@ -9,7 +9,7 @@ int main() {
 
     ColumnBlocks column;
     column.set(1, 2, 3, Block::STONE);
-    column.set(15, 200, 0, Block::LOG);
+    column.set(15, 200, 0, Block::OAK_LOG);
     const glm::ivec2 negative(-1, -33), positive(40, 5);
     {
         WorldSave save(folder, 123);
@@ -29,7 +29,7 @@ int main() {
         const auto edits = save.getEdits(negative);
         CHECK(edits.size() == 2);
         CHECK(edits.at(0)->get(1, 2, 3) == Block::STONE && edits.at(0)->get(1, 2, 4) == Block::DIRT);
-        CHECK(edits.at(12)->get(15, 8, 0) == Block::LOG);
+        CHECK(edits.at(12)->get(15, 8, 0) == Block::OAK_LOG);
         CHECK(save.getEdits(positive).size() == 1);
         CHECK(save.getEdits({0, 0}).empty());
         CHECK(save.findPlayer("Ann") && save.findPlayer("Ann")->position == glm::vec3(1.5f, 70.0f, -8.25f));

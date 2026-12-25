@@ -4,6 +4,7 @@
 #include <ankerl/unordered_dense.h>
 #include <glm/glm.hpp>
 #include <hash.hpp>
+#include <WorldGeneration/Face.hpp>
 #include <array>
 #include <memory>
 
@@ -25,7 +26,7 @@ struct FaceRange {
     uint32_t count = 0;    // faces to draw
     // Where the faces of each direction start. They are stored direction by direction, so that the
     // ones facing away from the camera can be left out.
-    std::array<uint16_t, 7> directionStarts{};
+    std::array<uint16_t, FACE_DIRECTIONS + 1> directionStarts{};
 };
 
 // The mesh of one 16x16x16 section.

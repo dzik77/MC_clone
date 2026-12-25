@@ -51,7 +51,7 @@ void Player::useHands(uint8_t input) {
     if (ticksUntilAction-- > 0) return;
     ticksUntilAction = TICKS_BETWEEN_ACTIONS - 1;
 
-    const RaycastResult aim = raycast(getEyePosition(), camera.getFront(), PLAYER_REACH, *worldAccessor);
+    const RaycastResult aim = raycast(getEyePosition(), camera.getFront(), PLAYER_REACH, *worldAccessor, RayStop::TARGETABLE);
     if (!aim.hit) return;
     if (input & PlayerInput::BREAK) {
         blockUpdates.push_back({glm::ivec3(aim.hitVoxel), Block::AIR});

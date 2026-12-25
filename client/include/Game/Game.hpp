@@ -57,16 +57,6 @@ class Game{
         //Texture
         TextureArray textureArray;
         void loadTextures();
-        const std::vector<std::filesystem::path> texturePaths = {
-            "textures/dirt.png",
-            "textures/grass_block_side.png",
-            "textures/grass_block_top_item.png",
-            "textures/stone.png",
-            "textures/water_still.png",
-            "textures/log.png",
-            "textures/top_log.png",
-            "textures/leaves.png"
-        };
 
         // The other players
         RemoteEntities entities;

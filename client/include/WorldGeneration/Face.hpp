@@ -6,8 +6,8 @@
 // One visible side of a block, exactly as the GPU reads it. vertexWorld.glsl unpacks it and builds
 // the four corners, so any change here has to be made there too.
 struct Face {
-    // Bits: x 4, y 4, z 4 (block inside its section), direction 3, one unused, ambient occlusion
-    // 4 x 2 (one per corner), texture 8
+    // Bits: x 4, y 4, z 4 (block inside its section), direction 3 (6 and 7 are the two diagonals of a
+    // plant), seen from behind 1, ambient occlusion 4 x 2 (one per corner), texture 8
     uint32_t shape;
     // One byte per corner: sky light in the upper four bits, light of lamps in the lower four.
     uint32_t light;
@@ -19,5 +19,9 @@ inline Face packFace(int x, int y, int z, Direction direction, uint32_t ambientO
                 | static_cast<uint32_t>(direction) << 12 | ambientOcclusion << 16 | texture << 24,
             light};
 }
+
+constexpr int FIRST_CROSS_DIRECTION = 6;
+constexpr uint32_t FACE_FROM_BEHIND = 1u << 15; // the corners go round the other way
+constexpr int FACE_DIRECTIONS = 8;
 
 constexpr uint32_t FULL_SKY_LIGHT = 0xF0F0F0F0;

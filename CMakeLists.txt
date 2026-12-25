@@ -204,6 +204,9 @@ add_executable(entities_test tests/entities_test.cpp client/src/Entities/RemoteE
 target_include_directories(entities_test PRIVATE client/include)
 target_link_libraries(entities_test PRIVATE core_lib)
 
-foreach(test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
+add_executable(items_test tests/items_test.cpp)
+target_link_libraries(items_test PRIVATE core_lib)
+
+foreach(test items_test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()

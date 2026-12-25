@@ -135,7 +135,7 @@ glm::vec3 World::getSpawn() {
         while (y > 0 && column->blocks.get(MIDDLE, y, MIDDLE) == Block::AIR) y--;
         const Block ground = column->blocks.get(MIDDLE, y, MIDDLE);
         spawn = glm::vec3(position.x * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f, y + 1, position.y * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f);
-        if (isSolid(ground) && ground != Block::LEAVES) break;
+        if (isSolid(ground) && ground != Block::OAK_LEAVES) break;
     }
     return *spawn; // nothing but water around: on the surface
 }

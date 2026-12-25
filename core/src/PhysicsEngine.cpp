@@ -235,7 +235,7 @@ bool checkOnGround(const Entity &entity, const IWorldAccessor &worldAccessor) {
 }
 
 
-RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, const IWorldAccessor& worldAccessor) {
+RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, const IWorldAccessor& worldAccessor, RayStop stop) {
 
     RaycastResult result;
     result.hit = false;
@@ -263,7 +263,7 @@ RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, 
 
         glm::ivec3 blockPos = glm::floor(currentPosition);
         Block block = worldAccessor.getBlockAt(blockPos);
-        if (isSolid(block)) {
+        if (stop == RayStop::SOLID ? isSolid(block) : isTargetable(block)) {
             result.hit = true;
             result.hitVoxel = glm::vec3(blockPos);
             result.placementVoxel = glm::vec3(glm::floor(previousPosition));

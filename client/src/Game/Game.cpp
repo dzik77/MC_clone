@@ -128,7 +128,9 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
 void Game::loadTextures() {
     std::cout << "Loading textures..." << std::endl;
-    textureArray.createTextureArray(texturePaths,16,16);
+    std::vector<std::filesystem::path> paths;
+    for (const char* name : TEXTURE_NAMES) paths.push_back("textures/tiles/" + std::string(name) + ".png");
+    textureArray.createTextureArray(paths, 16, 16);
     std::cout << "Textures loaded." << std::endl; 
 }
 
@@ -163,6 +165,10 @@ int Game::run() {
 
     shaderWorld.use();
     shaderWorld.setInt("textureArray", 0);
+    shaderWorld.setIVec3("lastTinted", glm::ivec3(static_cast<int>(LAST_GRASS_TINTED), static_cast<int>(LAST_FOLIAGE_TINTED), static_cast<int>(LAST_WATER_TINTED)));
+    shaderWorld.setVec3("grassTint", glm::vec3(0.50f, 0.74f, 0.34f));
+    shaderWorld.setVec3("foliageTint", glm::vec3(0.40f, 0.66f, 0.26f));
+    shaderWorld.setVec3("waterTint", glm::vec3(0.27f, 0.47f, 0.92f));
     projection = glm::perspective(glm::radians(90.0f), (float)options.width / (float)options.height, 0.1f, 1000.f);
     shaderWorld.setMat4("model", glm::mat4(1.f));
 
