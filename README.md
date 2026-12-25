@@ -161,7 +161,8 @@ Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 tools/check.sh
 ```
 
-Buduje projekt, uruchamia testy jednostkowe i krótką grę w ukrytym oknie na obu kartach graficznych. Zrzuty ekranu trafiają
+Buduje projekt, uruchamia testy jednostkowe i 35 krótkich gier w ukrytym oknie, na obu kartach graficznych (ok. 3 minuty).
+`tools/play_test.py look --line 2000` udaje wolne łącze 2 Mbit/s. Zrzuty ekranu trafiają
 do `test-output/`. `tools/benchmark.py --dry-run test` mierzy wydajność.
 
 ## Opcje deweloperskie

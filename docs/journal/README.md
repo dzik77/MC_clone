@@ -7,7 +7,7 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 - **Play**: `./play.sh`, then Singleplayer. Your name can be typed into the title screen.
 - **Understand the code**: open [the guide](../guide/index.html) in a browser
 - **What each step did**: the list below, one page per step
-- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-7`. Worlds of a later version do not open in an older one
+- **Go back**: `git switch main`, or to the end of a phase with `git switch --detach night-phase-9`. Worlds of a later version do not open in an older one
 
 ![The village by the coast, with the map](images/phase8-map.jpg)
 
@@ -16,17 +16,18 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 - **The world**: 13 biomes up to 512 blocks high, rivers, caves with ores, villages, ruins with cellars, day and night, rain and snow. Real
   blocks for 512 blocks around you, and coarse land up to 1536.
 - **The game**: title screen, single player, multiplayer, settings. Survival and creative mode, inventory, tools, crafting, food.
-  Water flows and fits into buckets. Grazers, cluckers, bristlers and fish by day,
+  Water flows and fits into buckets. Wheat, bread, saplings, doors, and beds to sleep through the night. Grazers, cluckers, bristlers and fish by day,
   ghouls and skitters by night, and settlers in the villages.
 - **Together**: up to 32 players with names, chat and a map. The server checks everything, and saves the world every ten seconds.
 - **The quiet places**: somewhere in a forest there is a door that belongs to no house. How much happens there is the setting
   "Creepy events".
-- **Tests**: `tools/check.sh` builds everything, runs 17 unit tests and plays about 28 short games in a hidden window. Two minutes.
+- **Tests**: `tools/check.sh` builds everything, runs 17 unit test programs and plays 35 short games in a hidden window. About three minutes.
 
 ### Try these first
 
 - `./play.sh`, a new world with the seed `67`. The village is at x 345, z 64: type `/help` in the chat (`T`), and follow the map (`M`).
-- Three iron ingots make a bucket. Pour it out on top of a hill.
+- Three iron ingots make a bucket. Pour it out on top of a hill, and watch the water find its way down.
+- Seeds from tall grass, wheat, and then a bed from planks and wheat. Put a door in front of it and stay for the night.
 - `/time midnight`, with a sword in your hand.
 - The door in the forest: x 328, z 152.
 
@@ -35,12 +36,13 @@ Work on the branch `overnight`, started on 25 December 2026. `main` holds the st
 | | Before | Now |
 |---|---|---|
 | One picture, RTX 5060 | 0.89 ms | 0.74 ms, with land three times as far, light, shadows in corners, weather |
-| One picture, integrated graphics | 6.9 ms | 5.7 to 6.3 ms |
+| One picture, integrated graphics | 6.9 ms | 5.4 to 6.3 ms |
 | Until the world is there | 2.5 s | 1.2 s |
 | Memory of the game | 718 MB | 359 MB |
 | Memory on the graphics card | 1025 MB | 150 MB |
-| Server with 16 players, one tick | 2.08 ms | 0.14 ms |
+| Server with 16 players, one tick | 2.08 ms | 0.17 ms |
 | Memory of that server | 3336 MB | 159 MB |
+| Joining over 2 Mbit/s | not measured, broke off until 9.3 | works, whole world after 102 s |
 
 Every step was measured, see [benchmarks.md](benchmarks.md).
 

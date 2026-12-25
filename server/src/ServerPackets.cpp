@@ -301,7 +301,7 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
     if (needsGround(block) && !carries(world.getBlockAt(position - glm::ivec3(0, 1, 0)), block)) return "needs ground";
     if (!isReplaceable(current)) return "occupied";
     if (!isSolid(block)) return "";
-    return isSomebodyIn(player.dimension, position) ? "a player is in the way" : "";
+    return isSomebodyIn(player.dimension, position) || (isDoor(block) && isSomebodyIn(player.dimension, position + glm::ivec3(0, 1, 0))) ? "a player is in the way" : "";
 }
 
 void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block, uint8_t teleportCount) {

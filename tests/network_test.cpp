@@ -423,6 +423,13 @@ void testBeds() {
         ann.place(door - glm::ivec3(0, 1, 0), Block::STONE);
         CHECK(wait([&] { return bob.get(door - glm::ivec3(0, 1, 0)) == Block::STONE; }));
         CHECK(bob.get(door) == Block::AIR);
+        bob.moveTo(glm::vec3(top) + glm::vec3(0.5f, 0.0f, 0.5f), sequence++); // somebody floats where the upper half would be
+        talkFor({&ann, &bob}, std::chrono::milliseconds(300));
+        ann.place(door, Block::DOOR);
+        talkFor({&ann, &bob}, std::chrono::milliseconds(300));
+        CHECK(bob.get(door) == Block::AIR && bob.get(top) == Block::AIR);
+        bob.moveTo(home, sequence++);
+        talkFor({&ann, &bob}, std::chrono::milliseconds(300));
         ann.place(door, doorOf(DoorForm::ALONG_Z));
         CHECK(wait([&] { return isForm(DoorForm::ALONG_Z); }));
         UseBlockPacket knock;

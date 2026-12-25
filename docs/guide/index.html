@@ -116,7 +116,7 @@ instant. Both are built from the same shared code. This page describes the code 
 // Content. Change the text here; the code below only draws it.
 // `code` inside text becomes code. "links" are the ids of parts it talks to.
 // ---------------------------------------------------------------------------------------------
-const STATE = "phase 8 (villages, flowing water, chat, a map)";
+const STATE = "phase 9 (farming, beds, doors, saplings, slow lines)";
 
 const SIDES = {
   client: "Runs on each player's computer",
@@ -202,6 +202,9 @@ const PARTS = [
   {id: "water", side: "server", name: "Flowing water", links: ["serverLoop", "serverWorld", "blocks"],
    files: ["server/src/WaterFlow.cpp", "core/src/Water.cpp"],
    text: "Looks only at places where something has changed, six times per second. Each place decides from its neighbours whether there should be water and how high. The sea stands still and costs nothing."},
+  {id: "living", side: "server", name: "Growing and sleeping", links: ["serverLoop", "serverWorld", "blocks"],
+   files: ["server/src/Server.cpp", "server/src/ServerSleep.cpp", "server/src/TerrainGenerator.cpp"],
+   text: "`growPlants` looks at a few random places around each player in every tick, and wheat and saplings there may grow. Nobody keeps a list of them. A sapling uses the same drawing code as the trees of the world. `updateSleep` makes it morning when everybody is in bed."},
   {id: "creatures", side: "server", name: "Creatures", links: ["physics", "serverLoop", "items"],
    files: ["server/src/Creatures.cpp"],
    text: "Animals, fish, monsters, settlers and things lying on the ground. Each has a direction and a timer for its next idea, and moves with the same physics as players. They appear near players and disappear when nobody is close."},
@@ -220,8 +223,8 @@ const WALKS = {
   water: [
     {side: "client", title: "A bucket is emptied", where: "Player::useHands", text: "The game sends only the place. It shows nothing yet, because the server decides."},
     {side: "server", title: "The server checks", where: "Server::useBucket", text: "Is there a full bucket in the hand, is the place near enough and free? Then a still block of water appears there, and the bucket is empty."},
-    {side: "server", title: "The neighbours wake up", where: "Server::changeBlock, WaterFlow::touch", text: "Every change of a block, by whomever, puts that place and the six around it on a list."},
-    {side: "server", title: "Each place decides", where: "WaterFlow::decide", text: "Water above? Then it is full. Water beside it that stands on something? Then one level lower than that. Nothing? Then dry. Whatever changes wakes up its own neighbours for the next step, a sixth of a second later."},
+    {side: "server", title: "The neighbours wake up", where: "Server::changeBlock, WaterFlow::touch", text: "Every change of a block, by whomever, puts that place and the six around it on a list. If a wall or a hole changed, everything within five blocks."},
+    {side: "server", title: "Each place decides", where: "WaterFlow::decide", text: "Water above? Then it is full. Water beside it that stands on something and flows this way? Then one level lower than that. Water prefers the nearest way down (`waysOf`). Nothing? Then dry. Whatever changes wakes up its own neighbours for the next step, a sixth of a second later."},
     {side: "client", title: "A slope appears", where: "ChunkMesher, waterDrop", text: "The blocks arrive like any other change. At each corner the four blocks around it agree on one height, so the surface has no gaps."},
     {side: "client", title: "It carries you along", where: "flowDirection", text: "Client and server work out the direction with the same function, so the stream needs no corrections."},
   ],
@@ -300,7 +303,7 @@ const STORY = [
   ["12 to 17 August", "The server streams the world", "The client stopped asking for chunks; the server now decides what each player needs. Unloading, a rewrite of the generator, and the hunt for memory leaks followed."],
   ["20 August", "A body", "First version of the player model, for the view from outside."],
   ["28 October", "Tidying up", "Build files left the repository, the shaders were updated and the README was written."],
-  ["25 December", "The overnight run", "New graphics, a new world, creatures, survival, menus, strange places behind a door, villages, flowing water, chat and a map, with automatic tests for all of it. What happened that night is in <code>docs/journal/</code>."],
+  ["25 December", "The overnight run", "New graphics, a new world, creatures, survival, menus, strange places behind a door, villages, flowing water, chat, a map, farming, beds and doors, with automatic tests for all of it. What happened that night is in <code>docs/journal/</code>."],
 ];
 const WORDS = [
   ["Ambient occlusion (AO)", "Soft darkening where blocks meet. For each corner of a face, up to three neighbouring blocks are counted."],
