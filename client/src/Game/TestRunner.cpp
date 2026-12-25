@@ -44,6 +44,7 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
 }
 
 TestRunner::~TestRunner() {
+    glDebugMessageCallback(nullptr, nullptr); // it points to this object
     glDeleteQueries(4, timeQueries);
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteRenderbuffers(1, &depthBuffer);

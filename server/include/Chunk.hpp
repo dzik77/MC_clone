@@ -3,6 +3,7 @@
 #include <WorldConfig.hpp>
 #include <cstring>
 #include <enet/enet.h>
+#include <glm/glm.hpp>
 #include <memory>
 
 struct ChunkColumn{

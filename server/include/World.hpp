@@ -1,7 +1,7 @@
 #pragma once
 
-#include <FastNoise/FastNoise.h>
-#include <TerrainSpline.hpp>
+#include <TerrainGenerator.hpp>
+#include <ChunkMath.hpp>
 #include <WorldConfig.hpp>
 #include <glm/glm.hpp>
 #include <PacketType.hpp>
@@ -29,7 +29,6 @@ class World : public IWorldAccessor {
     public:
 
         explicit World(int seed);
-        ~World();
 
         // terain generation
         void playerLoadedChunkColumn(glm::ivec2 chunkColumnPosition){
@@ -43,7 +42,6 @@ class World : public IWorldAccessor {
             }
         }
         void sentAndLoadChunkColumn(glm::ivec2 chunkColumnPosition, ENetPeer* peer);
-        void generateTerrain(glm::ivec2 chunkColumnPosition, ENetPeer* peer);
         ChunkSendBuffer* chunkColumnToPacket(ChunkColumn& chunkColumn);
         void uploadChunk(std::shared_ptr<ChunkColumn> chunkColumn){
             chunkColumns[chunkColumn->position] = std::move(chunkColumn);
@@ -79,37 +77,7 @@ class World : public IWorldAccessor {
 
     private:
         
-    // Noise generator for terrain generation
-    FastNoise::SmartNode<FastNoise::Simplex> continentalness, erosion, peaksAndValleys, vegetation;
-    FastNoise::SmartNode<FastNoise::FractalFBm> erosionFractal;
-    FastNoise::SmartNode<FastNoise::FractalFBm> peaksAndValleysFractal;
-    
-    // Terrain spline for height evaluation
-    TerrainSpline continentalnessSpline;
-    TerrainSpline erosionSpline;
-    TerrainSpline peaksAndValleysSpline;
-
-    uint32_t squirrel3(uint32_t n, uint32_t seed) {
-        constexpr uint32_t BIT_NOISE1 = 0x68E31DA4;
-        constexpr uint32_t BIT_NOISE2 = 0xB5297A4D;
-        constexpr uint32_t BIT_NOISE3 = 0x1B56C4E9;
-        n *= BIT_NOISE1;
-        n += seed;
-        n ^= (n >> 8);
-        n += BIT_NOISE2;
-        n ^= (n << 8);
-        n *= BIT_NOISE3;
-        n ^= (n >> 8);
-        return n;
-    }
-    uint32_t hashCell(int cellX, int cellZ) {
-        constexpr uint32_t PRIME = 198491317u;
-        return squirrel3(static_cast<uint32_t>(cellX) + PRIME * static_cast<uint32_t>(cellZ), static_cast<uint32_t>(seed));
-    }
-
-    // Margin of extra noise sampled past each column's edge, for a future decoration pass to read without needing neighboring columns generated
-    static constexpr int borderMargin = 8;
-    static constexpr int treeMargin = 5;
+    const TerrainGenerator generator;
 
     // Chunk data
     ankerl::unordered_dense::map<glm::ivec2, std::shared_ptr<ChunkColumn>, IVec2Hash> chunkColumns; // access only on main thread
@@ -127,22 +95,5 @@ class World : public IWorldAccessor {
     std::mutex chunksToGenerateMutex;
 
     Block getBlockAt(const glm::ivec3& position) const override;
-
-    Block getBlockFromHeight(int y, int height){
-        if (y <= height-3){
-            return Block::STONE;
-        } else if (y <= height-1 || (y == height && height < waterLevel)){
-            return Block::DIRT;
-        } else if (y == height){
-            return Block::GRASS;
-        } else if (y > height && y <= waterLevel){
-            return Block::WATER;
-        } else {
-            return Block::AIR;
-        }
-    }
-    const int waterLevel = 62; // Water level in the world
-
-    const int seed;
 
 };

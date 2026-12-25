@@ -16,6 +16,6 @@ class TerrainSpline {
     TerrainSpline();
     TerrainSpline(std::vector<SplinePoint> points);
     void addPoint(SplinePoint point);
-    float evaluateHeight(float noiseValue);
+    float evaluateHeight(float noiseValue) const;
 
 };

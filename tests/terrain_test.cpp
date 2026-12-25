@@ -1,7 +1,7 @@
 // Terrain must depend only on the seed and the position. Then the same column can be generated
 // on any thread, at any time, and still fit its neighbours.
 #include "check.hpp"
-#include <World.hpp>
+#include <TerrainGenerator.hpp>
 #include <cstdlib>
 #include <cstring>
 
@@ -14,30 +14,23 @@ namespace {
         }
         return 0;
     }
-
-    std::shared_ptr<ChunkColumn> generate(World& world, glm::ivec2 position) {
-        world.generateTerrain(position, nullptr);
-        auto column = world.chunksToSend.back().chunkPacket;
-        world.chunksToSend.pop();
-        return column;
-    }
 }
 
 int main() {
     constexpr int LAST = WorldConfig::CHUNK_SIZE - 1;
-    World first(67), second(67), other(68);
+    const TerrainGenerator first(67), second(67), other(68);
     int differentFromOtherSeed = 0, treeBlocks = 0;
 
     for (int cx = -12; cx < 12; cx++) {
         for (int cz = -12; cz < 12; cz++) {
-            const auto a = generate(first, {cx, cz});
-            const auto b = generate(second, {cx, cz});
-            const auto c = generate(other, {cx, cz});
+            const auto a = first.generate({cx, cz});
+            const auto b = second.generate({cx, cz});
+            const auto c = other.generate({cx, cz});
             CHECK(std::memcmp(a->blocks, b->blocks, sizeof(a->blocks)) == 0);
             differentFromOtherSeed += std::memcmp(a->blocks, c->blocks, sizeof(a->blocks)) != 0;
 
             // Across the border the ground must continue as smoothly as inside a column.
-            const auto right = generate(first, {cx + 1, cz});
+            const auto right = first.generate({cx + 1, cz});
             for (int z = 0; z < WorldConfig::CHUNK_SIZE; z++) {
                 const int inside = std::abs(groundHeight(*a, LAST - 1, z) - groundHeight(*a, LAST, z));
                 const int across = std::abs(groundHeight(*a, LAST, z) - groundHeight(*right, 0, z));

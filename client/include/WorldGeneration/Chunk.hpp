@@ -9,20 +9,12 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <ankerl/unordered_dense.h>
+#include <hash.hpp>
 
 struct ChunkPosition{
     glm::vec4 position;
 };
-
-class ChunkColumn;
-
-void generateMeshForChunkThreadSafe(
-    std::shared_ptr<ChunkColumn> chunk, int columnHeight,
-    std::shared_ptr<ChunkColumn> blocks_Front,
-    std::shared_ptr<ChunkColumn> blocks_Back,
-    std::shared_ptr<ChunkColumn> blocks_Left,
-    std::shared_ptr<ChunkColumn> blocks_Right
-);
 
 class Chunk{
     public:
@@ -111,3 +103,6 @@ class ChunkColumn{
 
     private:
 };
+
+// All loaded columns by their (x, z) position.
+using ColumnMap = ankerl::unordered_dense::map<glm::ivec2, std::shared_ptr<ChunkColumn>, IVec2Hash>;

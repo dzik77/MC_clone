@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# The gate every step has to pass: build, unit tests, and the smoke test on both GPUs.
+# A failed build stops it at once, so old binaries are never tested by mistake.
+#
+#   tools/check.sh           about 20 seconds
+#   tools/check.sh --asan    also the sanitizer build with its own smoke test, about a minute
+#   tools/check.sh --compare <folder>   also compare the pictures with an earlier run
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+with_asan=false compare=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --asan) with_asan=true ;;
+        --compare) compare="$2"; shift ;;
+    esac
+    shift
+done
+logs=test-output/logs
+mkdir -p "$logs"
+failures=0
+report() { # name, exit code, log
+    if [ "$2" -eq 0 ]; then echo "ok      $1"; else echo "FAILED  $1"; failures=$((failures + 1)); tail -40 "$3"; fi
+}
+
+build() { # folder, extra cmake options
+    local folder=$1; shift
+    { [ -f "$folder/build.ninja" ] || cmake -S . -B "$folder" -G Ninja "$@"; } && cmake --build "$folder"
+}
+
+build build-release -DCMAKE_BUILD_TYPE=Release > "$logs/build.log" 2>&1
+code=$?
+grep -E "error|FAILED" "$logs/build.log" | head -20
+# Warnings of the libraries are not ours to fix.
+grep "warning:" "$logs/build.log" | grep -v -E "_deps|deps/|fastsimd" | sort -u | head -20
+report build $code "$logs/build.log"
+[ $code -eq 0 ] || exit 1
+
+# These do not depend on each other. The sanitizer build runs with low priority next to them.
+ctest --test-dir build-release -j 8 --output-on-failure > "$logs/ctest.log" 2>&1 & unit=$!
+tools/play_test.py smoke --out test-output/smoke-nvidia > "$logs/nvidia.log" 2>&1 & nvidia=$!
+tools/play_test.py smoke --gpu integrated --bots 4 --out test-output/smoke-integrated > "$logs/integrated.log" 2>&1 & integrated=$!
+if $with_asan; then
+    (nice bash -c "$(declare -f build); build build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined" \
+        && ctest --test-dir build-asan -j 8 --output-on-failure \
+        && tools/play_test.py smoke --build build-asan --gpu integrated --bots 2 --out test-output/asan \
+        && ! grep -hE "ERROR: AddressSanitizer|runtime error" test-output/asan/*.log) > "$logs/asan.log" 2>&1 & asan=$!
+fi
+wait $unit; report "unit tests" $? "$logs/ctest.log"
+wait $nvidia; report "smoke on NVIDIA" $? "$logs/nvidia.log"
+wait $integrated; report "smoke on the integrated GPU with 4 bots" $? "$logs/integrated.log"
+if $with_asan; then wait $asan; report "sanitizers" $? "$logs/asan.log"; fi
+[ -z "$compare" ] || tools/compare_images.py "$compare" test-output/smoke-nvidia
+exit $failures

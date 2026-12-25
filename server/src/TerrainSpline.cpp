@@ -12,7 +12,7 @@ void TerrainSpline::addPoint(SplinePoint point) {
     splinePoint.push_back(point);
 }
 
-float TerrainSpline::evaluateHeight(float noiseValue) {
+float TerrainSpline::evaluateHeight(float noiseValue) const {
 
     if (splinePoint.empty()) {
         return 0.0f;

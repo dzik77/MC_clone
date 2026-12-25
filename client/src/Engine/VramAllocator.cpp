@@ -51,9 +51,6 @@ void VramAllocator::initialize(std::size_t MAX_VERTICES, std::size_t MAX_INDICES
 
 void VramAllocator::clean(){
 
-    glUnmapNamedBuffer(VBO);
-    glUnmapNamedBuffer(EBO);
-
 
     glDeleteBuffers(1, &VBO);
     glDeleteBuffers(1, &EBO);

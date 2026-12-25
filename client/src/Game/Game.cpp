@@ -156,7 +156,6 @@ int Game::run() {
         if (options.isTest() && attempt == 3) throw std::runtime_error("The test could not reach the server.");
     }
     std::cout << "Connected to server!" << std::endl;
-    world.setServerPeer(networking.getServerPeer());
 
     shaderWorld.use();
     shaderWorld.setInt("textureArray", 0);
