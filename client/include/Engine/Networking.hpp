@@ -63,6 +63,7 @@ class Networking {
         void sendAttack(EntityId target);
         void sendUseItem();
         void sendUseBucket(glm::ivec3 position, Item bucket);
+        void sendUseBed(glm::ivec3 position);
         void sendDropItem(int slot, int count);
         void sendChat(const std::string& text);
         // Around connectToServer, from another thread: allow it before that thread starts, and end it early.

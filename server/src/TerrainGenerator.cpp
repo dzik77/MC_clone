@@ -1041,12 +1041,12 @@ void TerrainGenerator::addVillage(ColumnWork& work) const {
                 }
             }
             for (int y = 1; y <= 2; y++) put(building.door.x, floor + y, building.door.y, Block::AIR);
-            // Somebody lives here: a table, books, and light on both.
+            // Somebody lives here: a table or books, more books, a bed, and light.
             const glm::ivec2 back = building.door - building.way * ((building.way.x != 0 ? size.x : size.y) - 2), across(building.way.y, building.way.x);
             put(back.x, floor + 1, back.y, building.random % 2 == 0 ? Block::BOOKSHELF : Block::CRAFTING_TABLE);
             put(back.x, floor + 2, back.y, Block::TORCH);
             put(back.x + across.x * 2, floor + 1, back.y + across.y * 2, Block::BOOKSHELF);
-            put(back.x - across.x * 2, floor + 1, back.y - across.y * 2, Block::CRAFTING_TABLE);
+            put(back.x - across.x * 2, floor + 1, back.y - across.y * 2, Block::BED);
         }
         if (building.kind == Village::Kind::WELL || isField) continue;
         // Nobody should have to dig to the door.

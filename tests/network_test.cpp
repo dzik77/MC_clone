@@ -209,6 +209,7 @@ void testStreamingAndEdits();
 void testRulesAndLogin();
 void testQuietPlaces();
 void testSurvival();
+void testBeds();
 
 // Building next to the spawn must not send everybody somewhere else after a restart.
 void testSpawnStays() {
@@ -241,6 +242,7 @@ int main() {
     testStreamingAndEdits();
     testRulesAndLogin();
     testSurvival();
+    testBeds();
     testQuietPlaces();
     return testResult();
 }
@@ -359,6 +361,74 @@ void testQuietPlaces() {
     }
     std::filesystem::remove_all(folder); // made by this test
 
+}
+
+// Sleeping together, and waking up at the bed after dying
+void testBeds() {
+    ServerOptions options; // in memory only
+    options.port = PORT;
+    options.readsConsole = false;
+    Server server(options);
+    std::thread serverThread([&server] { server.run(); });
+    {
+        TestClient ann("Ann"), bob("Bob");
+        const auto wait = [&](auto condition) { return waitFor({&ann, &bob}, condition); };
+        CHECK(wait([&] { return ann.isLoggedIn && bob.isLoggedIn && ann.columnsReceived > 200 && bob.columnsReceived > 200; }));
+        // High in the air, so that the place cannot be mistaken for the start. Nobody falls here without telling the server.
+        const glm::vec3 start = ann.login.position, home = start + glm::vec3(0.0f, 20.0f, 0.0f);
+        uint32_t sequence = 1;
+        for (TestClient* one : {&ann, &bob}) for (float y = 4.0f; y <= 20.0f; y += 4.0f) one->moveTo(start + glm::vec3(0.0f, y, 0.0f), sequence++);
+        CHECK(wait([&] { return ann.lastAnswer.lastProcessedInputSequenceID > 0 && bob.lastAnswer.lastProcessedInputSequenceID == sequence - 1; }));
+        UseBedPacket use;
+        use.position = glm::ivec3(glm::floor(home)) + glm::ivec3(2, 0, 0);
+        const auto countOf = [](const TestClient& client, const std::string& line) { return std::count(client.chat.begin(), client.chat.end(), line); };
+
+        ann.send(use); // there is no bed yet
+        ann.place(use.position, Block::BED);
+        CHECK(wait([&] { return bob.get(use.position) == Block::BED; }));
+        CHECK(!ann.heard(">From now on you wake up here."));
+        ann.send(use);
+        CHECK(wait([&] { return ann.heard(">From now on you wake up here."); }));
+        talkFor({&ann, &bob}, std::chrono::milliseconds(600)); // the server ignores faster clicks
+        ann.send(use);
+        CHECK(wait([&] { return ann.heard(">You can only sleep at night."); }));
+
+        ann.say("/time midnight");
+        CHECK(wait([&] { return ann.heard(">Ann set the time to midnight"); }));
+        talkFor({&ann, &bob}, std::chrono::milliseconds(600));
+        ann.send(use);
+        CHECK(wait([&] { return bob.heard(">Ann is in bed. Still awake: 1"); }));
+        talkFor({&ann, &bob}, std::chrono::milliseconds(2500));
+        CHECK(!ann.heard(">Good morning!")); // Bob is still up
+        bob.send(use);
+        CHECK(wait([&] { return ann.heard(">Good morning!") && bob.heard(">Good morning!"); }));
+        talkFor({&ann, &bob}, std::chrono::milliseconds(600));
+        CHECK(countOf(ann, ">You can only sleep at night.") == 1);
+        ann.send(use);
+        CHECK(wait([&] { return countOf(ann, ">You can only sleep at night.") == 2; })); // it really is day again
+
+        // Dying: once with the bed, once after Bob has broken it
+        const auto die = [&] {
+            SetGameModePacket mode;
+            mode.mode = GameMode::SURVIVAL;
+            ann.send(mode);
+            ann.teleportCount = ann.teleports ? ann.teleport.teleportCount : 0;
+            for (float y = 24.0f; y <= 90.0f; y += 6.0f) ann.moveTo(start + glm::vec3(0.0f, y, 0.0f), sequence++);
+            for (float y = 90.0f; y > -8.0f; y -= 6.0f) ann.moveTo(start + glm::vec3(0.0f, y, 0.0f), sequence++);
+            CHECK(wait([&] { return ann.status.mode == GameMode::SURVIVAL && ann.status.health == 0; }));
+            const int before = ann.teleports;
+            ann.send(RespawnPacket{});
+            CHECK(wait([&] { return ann.teleports == before + 1 && ann.status.health == 20; }));
+        };
+        die();
+        CHECK(glm::distance(ann.teleport.position, home) < 0.01f);
+        bob.destroy(use.position);
+        CHECK(wait([&] { return ann.get(use.position) == Block::AIR; }));
+        die();
+        CHECK(glm::distance(ann.teleport.position, start) < 3.0f);
+    }
+    server.stop();
+    serverThread.join();
 }
 
 // Who may join, what a player may do, and what happens to nonsense.

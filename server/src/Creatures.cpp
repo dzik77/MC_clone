@@ -174,6 +174,14 @@ CreatureEvents Creatures::update(const std::vector<PlayerSight>& players, const 
     return events;
 }
 
+bool Creatures::isMonsterNear(DimensionId dimension, glm::vec3 position, float distance) const {
+    return std::any_of(all.begin(), all.end(), [&](const auto& entry) {
+        const Creature& creature = entry.second;
+        return isLiving(creature.type) && !creature.isStranger() && natureOf(creature.type).isMonster && creature.dimension == dimension
+            && glm::distance(creature.body.position, position) < distance;
+    });
+}
+
 void Creatures::think(Creature& creature, const std::vector<PlayerSight>& players, const World& world, CreatureEvents& events) {
 
     const glm::vec3 position = creature.body.position;

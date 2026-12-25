@@ -362,6 +362,33 @@ def crafting_table_side(rng):
 
 
 @tile
+def bed_top(rng):
+    # A pillow, and a red blanket that is folded back
+    image = planks(rng, WOODS["oak"][1])
+    image[1:15, 1:15, :3] = np.clip(hexcolor("a83a34") + rng.integers(-8, 9, (14, 14, 1)), 0, 255)
+    image[1:6, 1:15, :3] = hexcolor("d9c27a")
+    image[2:5, 3:13, :3] = hexcolor("ece8dc")
+    image[4, 3:13, :3] = hexcolor("cbc5b4")
+    image[6:8, 1:15, :3] = hexcolor("e6d9c4")
+    for line in (10, 13):
+        image[line, 1:15, :3] = hexcolor("8a2c28")
+    return image
+
+
+@tile
+def bed_side(rng):
+    image = planks(rng, WOODS["oak"][1])
+    image[0:4, :, :3] = np.clip(hexcolor("a83a34") + rng.integers(-8, 9, (4, 16, 1)), 0, 255)
+    image[4, :, :3] = hexcolor("8a2c28")
+    # Straw looks out below the blanket.
+    for x in range(16):
+        length = 2 + rng.integers(0, 3)
+        image[5:5 + length, x, :3] = hexcolor(["d9c27a", "c4a95c", "e6d28c"][rng.integers(3)])
+    image[10, :, :3] = hexcolor("5a4226")
+    return image
+
+
+@tile
 def bookshelf(rng):
     image = planks(rng, WOODS["oak"][1])
     for top in (1, 9):

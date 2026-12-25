@@ -29,6 +29,12 @@ struct PlayerRecord {
 };
 static_assert(sizeof(PlayerRecord) == 40 + 4 * Inventory::SLOTS);
 
+// Where somebody has slept last. They wake up there again after dying.
+struct BedRecord {
+    glm::ivec3 position{0};
+    glm::vec3 feet{0.0f}; // where they stood when they lay down, so there is certainly room
+};
+
 // Something lying on the ground.
 struct ItemRecord {
     glm::vec3 position{0.0f};
@@ -68,6 +74,12 @@ class WorldSave {
         void storePlayer(const std::string& name, const PlayerRecord& record);
         std::optional<PlayerRecord> findPlayer(const std::string& name) const;
 
+        // Beds are only in the normal world. A bed that is broken is forgotten by all who slept in it, also by those who
+        // are not here at the moment.
+        void storeBed(const std::string& name, const BedRecord& bed);
+        std::optional<BedRecord> findBed(const std::string& name) const;
+        void forgetBedsAt(glm::ivec3 position);
+
         // Things on the ground belong to no player and no section, so they are saved as a list.
         void storeItems(std::vector<ItemRecord> records);
         const std::vector<ItemRecord>& getItems() const { return items; }
@@ -98,6 +110,8 @@ class WorldSave {
         std::array<Regions, Dimension::COUNT> regions;
         std::map<std::string, PlayerRecord> players;
         std::vector<ItemRecord> items;
+        std::map<std::string, BedRecord> beds;
+        void loadBeds();
         bool havePlayersChanged = false;
         int lockFile = -1;
 

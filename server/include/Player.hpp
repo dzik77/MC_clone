@@ -34,6 +34,9 @@ struct Player {
     bool isAlive() const { return health > 0.0f; }
     uint32_t lastHurtTick = 0, lastAttackTick = 0, lastDropTick = 0;
     uint32_t chatUsedUntil = 0; // each line uses up a second
+    // In bed until they move, are hurt or it gets light
+    std::optional<glm::vec3> liesAt;
+    uint32_t liesSinceTick = 0, lastBedTick = 0;
     float highestFall = 0.0f;  // where the current fall began
     int ticksUnderWater = 0;
     bool isNew = true;

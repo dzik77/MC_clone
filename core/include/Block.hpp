@@ -24,6 +24,7 @@ enum class Block : uint8_t {
     // Water on its way, from the end of the flow to the place next to its source, see Water.hpp
     FLOWING_1, FLOWING_2, FLOWING_3, FLOWING_4, FLOWING_5, FLOWING_6, FLOWING_7,
     WHEAT_1, WHEAT_2, WHEAT_3, WHEAT_4, // from seeds to ripe
+    BED, // of straw
     COUNT
 };
 
@@ -128,6 +129,7 @@ namespace BlockTable {
         set(CRAFTING_TABLE, cube("Crafting table", 3.75f, AXE, 0, T::crafting_table_side, T::crafting_table_top, T::oak_planks));
         set(BOOKSHELF, cube("Bookshelf", 2.25f, AXE, 0, T::bookshelf, T::oak_planks, T::oak_planks));
         set(LAMP, shining(cube("Lamp", 0.45f, NONE, 0, T::lamp), 15));
+        set(BED, cube("Bed", 0.6f, AXE, 0, T::bed_side, T::bed_top, T::oak_planks));
         set(TORCH, shining(plant("Torch", T::torch), 14));
         set(CACTUS, cube("Cactus", 0.6f, NONE, 0, T::cactus_side, T::cactus_top, T::cactus_top));
 

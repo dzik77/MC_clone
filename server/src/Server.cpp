@@ -75,6 +75,7 @@ void Server::run() {
         for (auto& [id, player] : players) updatePlayer(id, player);
         if (currentTick % TICKS_BETWEEN_WATER_STEPS == 0) updateWater();
         growWheat();
+        updateSleep();
         if (options.hasCreatures || options.hasStrangers || !creatures.getAll().empty()) updateCreatures();
         for (auto& [id, player] : players) sendPlayerChanges(player);
         if (currentTick % TICKS_BETWEEN_ENTITY_STATES == 0) sendEntities();

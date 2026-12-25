@@ -231,6 +231,12 @@ void Networking::sendUseBucket(glm::ivec3 position, Item bucket) {
     packet.position = position;
     send(packet);
 }
+void Networking::sendUseBed(glm::ivec3 position) {
+    UseBedPacket packet;
+    packet.teleportCount = teleportCount;
+    packet.position = position;
+    send(packet);
+}
 
 void Networking::sendDropItem(int slot, int count) {
     DropItemPacket packet;

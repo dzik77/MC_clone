@@ -13,7 +13,7 @@
 
 // Something this player did with their hands, to be sent to the server.
 struct HandAction {
-    enum class Kind { START_DIGGING, BREAK, PLACE, ATTACK, USE_ITEM, USE_BUCKET } kind;
+    enum class Kind { START_DIGGING, BREAK, PLACE, ATTACK, USE_ITEM, USE_BUCKET, USE_BED } kind;
     glm::ivec3 position{0};
     Block block = Block::AIR;
     EntityId target = 0;

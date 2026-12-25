@@ -20,6 +20,7 @@ namespace {
 
     constexpr uint32_t REGION_MAGIC = 0x5247434D; // "MCGR"
     constexpr uint32_t PLAYERS_MAGIC = 0x5047434D; // "MCGP"
+    constexpr uint32_t BEDS_MAGIC = 0x4247434D;    // "MCGB"
     constexpr uint16_t FORMAT_VERSION = 5;
 
     std::vector<uint8_t> readFile(const std::filesystem::path& file) {
@@ -65,6 +66,7 @@ WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(
         for (const auto& file : files) loadRegion(regions[dimension], file);
     }
     loadPlayers();
+    loadBeds();
 }
 
 std::filesystem::path WorldSave::folderOf(DimensionId dimension) const {
@@ -123,6 +125,20 @@ std::optional<PlayerRecord> WorldSave::findPlayer(const std::string& name) const
     return it == players.end() ? std::nullopt : std::optional(it->second);
 }
 
+void WorldSave::storeBed(const std::string& name, const BedRecord& bed) {
+    beds[name] = bed;
+    havePlayersChanged = true;
+}
+
+std::optional<BedRecord> WorldSave::findBed(const std::string& name) const {
+    const auto it = beds.find(name);
+    return it == beds.end() ? std::nullopt : std::optional(it->second);
+}
+
+void WorldSave::forgetBedsAt(glm::ivec3 position) {
+    if (std::erase_if(beds, [&](const auto& bed) { return bed.second.position == position; }) > 0) havePlayersChanged = true;
+}
+
 void WorldSave::storeItems(std::vector<ItemRecord> records) {
     if (records.empty() && items.empty()) return;
     items = std::move(records);
@@ -171,6 +187,19 @@ void WorldSave::saveChanges() {
             }
             out.write(static_cast<uint32_t>(items.size()));
             for (const ItemRecord& item : items) out.write(item);
+            if (writeFile(file, out.bytes)) return;
+            std::lock_guard<std::mutex> lock(failedMutex);
+            havePlayersFailed = true;
+        });
+        // A file of its own: a version of the game that knows no beds can still read the players.
+        writer.submit({0, 0}, [this, file = folder / "beds.dat", copy = beds] {
+            ByteWriter out;
+            out.write(BEDS_MAGIC);
+            out.write(static_cast<uint32_t>(copy.size()));
+            for (const auto& [name, bed] : copy) {
+                out.writeString(name);
+                out.write(bed);
+            }
             if (writeFile(file, out.bytes)) return;
             std::lock_guard<std::mutex> lock(failedMutex);
             havePlayersFailed = true;
@@ -272,6 +301,24 @@ namespace {
         }
         if (!std::isfinite(back.x) || !std::isfinite(back.y) || !std::isfinite(back.z)) record.wayBack = glm::vec3(0.0f);
     }
+}
+
+void WorldSave::loadBeds() {
+    const std::filesystem::path file = folder / "beds.dat";
+    if (!std::filesystem::exists(file)) return;
+    const std::vector<uint8_t> bytes = readFile(file);
+    ByteReader in(bytes.data(), bytes.size());
+    const bool isValid = in.read<uint32_t>() == BEDS_MAGIC;
+    const uint32_t count = in.read<uint32_t>();
+    std::map<std::string, BedRecord> loaded;
+    for (uint32_t i = 0; i < count && isValid && !in.hasFailed(); i++) {
+        const std::string name = in.readString();
+        const BedRecord bed = in.read<BedRecord>();
+        // Nobody can reach further than this from a bed. That also sorts out numbers that are none.
+        if (glm::distance(bed.feet, glm::vec3(bed.position)) < 16.0f) loaded[name] = bed;
+    }
+    if (!isValid || !in.isComplete()) return setAside(file);
+    beds = std::move(loaded);
 }
 
 void WorldSave::loadPlayers() {

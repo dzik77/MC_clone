@@ -31,6 +31,11 @@ int main() {
         broken.inventory.slots[5] = {Item::DIAMOND, 255};
         save.storePlayer("Broken", broken);
         save.storeItems({{glm::vec3(1.0f, 80.0f, 2.0f), 0, 0, Item::DIAMOND, 7, 0, 100}});
+        save.storeBed("Ann", {{1, 69, -8}, {1.5f, 70.0f, -8.25f}});
+        save.storeBed("Bob", {{5, 69, -8}, {5.5f, 70.0f, -8.25f}});
+        save.storeBed("Broken", {{5, 69, -9}, {std::nanf(""), 70.0f, 0.0f}});
+        save.storeBed("Cid", {{5, 69, -8}, {5.5f, 70.0f, -7.0f}});
+        save.forgetBedsAt({5, 69, -8}); // two slept in it
         save.worldTime = 777;
         save.saveChanges();
         // Edits after the save was started belong to the next one.
@@ -49,6 +54,8 @@ int main() {
         CHECK(save.findPlayer("Ann") && save.findPlayer("Ann")->position == glm::vec3(1.5f, 70.0f, -8.25f));
         CHECK(save.findPlayer("Ann")->inventory.countOf(Item::DIAMOND) == 70 && save.worldTime == 777);
         CHECK(!save.findPlayer("Bob"));
+        CHECK(save.findBed("Ann") && save.findBed("Ann")->feet == glm::vec3(1.5f, 70.0f, -8.25f));
+        CHECK(!save.findBed("Bob") && !save.findBed("Cid") && !save.findBed("Broken"));
         const PlayerRecord repaired = *save.findPlayer("Broken");
         CHECK(repaired.health == 20.0f && repaired.mode == GameMode::SURVIVAL);
         CHECK(repaired.inventory.slots[3].isEmpty() && repaired.inventory.slots[4].isEmpty() && repaired.inventory.slots[5].count == 64);

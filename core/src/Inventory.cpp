@@ -96,6 +96,7 @@ const std::vector<Recipe>& getRecipes() {
         add({{itemOf(Block::SAND), 4}}, itemOf(Block::SANDSTONE), 1, true);
         add({{itemOf(Block::GLASS), 4}, {Item::REDSTONE, 2}, {Item::GOLD_INGOT, 1}}, itemOf(Block::LAMP), 2, true);
         add({{Item::WHEAT, 3}}, Item::BREAD, 1, false);
+        for (const auto& [log, planks] : WOODS) add({{itemOf(planks), 3}, {Item::WHEAT, 3}}, itemOf(Block::BED), 1, true); // the mattress is straw
         add({{Item::IRON_INGOT, 3}}, Item::BUCKET, 1, true);
         add({{Item::IRON_INGOT, 9}}, itemOf(Block::IRON_BLOCK), 1, true);
         add({{Item::GOLD_INGOT, 9}}, itemOf(Block::GOLD_BLOCK), 1, true);

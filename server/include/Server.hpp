@@ -119,6 +119,11 @@ class Server{
         void runPlayerCommand(PlayerId id, Player& player, const std::string& command);
         void sendWorldTime(Player& player);
         void useBucket(Player& player, glm::ivec3 position, Item meant);
+        // Alive, near enough, and the player has been sent this place
+        bool canTouch(const Player& player, glm::ivec3 position) const;
+        void useBed(Player& player, glm::ivec3 position);
+        void updateSleep(); // morning comes when everybody is in bed
+        void moveTimeTo(float partOfDay);
         std::array<WaterFlow, Dimension::COUNT> waterFlows;
         void updatePlayer(PlayerId id, Player& player);
         void sendPlayerChanges(Player& player);

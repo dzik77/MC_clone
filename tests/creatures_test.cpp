@@ -129,5 +129,16 @@ int main() {
     stage.run(1.0f);
     CHECK(stage.creatures.find(item) && stage.creatures.find(item)->stack.count == 5);
 
+    // Only monsters close by keep somebody from sleeping: no animal, no thing on the ground, nothing in another place.
+    stage.clear();
+    const glm::vec3 bed(0.5f, FLOOR, 0.5f);
+    stage.add(EntityType::GRAZER, {2.5f, FLOOR, 0.5f});
+    stage.creatures.drop(stage.nextId++, Dimension::NORMAL, bed, glm::vec3(0.0f), {Item::DIAMOND, 1}, 0);
+    CHECK(!stage.creatures.isMonsterNear(Dimension::NORMAL, bed, 10.0f));
+    stage.add(EntityType::GHOUL, {8.5f, FLOOR, 0.5f});
+    CHECK(stage.creatures.isMonsterNear(Dimension::NORMAL, bed, 10.0f));
+    CHECK(!stage.creatures.isMonsterNear(Dimension::NORMAL, bed, 7.0f));
+    CHECK(!stage.creatures.isMonsterNear(Dimension::NORMAL + 1, bed, 10.0f));
+
     return testResult();
 }

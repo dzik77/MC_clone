@@ -80,11 +80,7 @@ void Server::runPlayerCommand(PlayerId id, Player& player, const std::string& co
         constexpr std::pair<const char*, float> TIMES[] = {{"sunrise", 0.0f}, {"noon", 0.25f}, {"sunset", 0.5f}, {"midnight", 0.75f}};
         for (const auto& [word, part] : TIMES) {
             if (argument != word) continue;
-            // Always forward, so that nothing that remembers a time lies in the future.
-            const uint32_t wanted = static_cast<uint32_t>(part * DayTime::DAY_LENGTH), now = static_cast<uint32_t>(getTime()) % DayTime::DAY_LENGTH;
-            if (options.fixedTime >= 0) options.fixedTime = wanted; // the sun stands still, but somewhere else
-            save.worldTime += (wanted + DayTime::DAY_LENGTH - now) % DayTime::DAY_LENGTH;
-            for (auto& [other, somebody] : players) sendWorldTime(somebody);
+            moveTimeTo(part);
             return announce("", player.name + " set the time to " + argument);
         }
         return answer("Use /time sunrise, noon, sunset or midnight");

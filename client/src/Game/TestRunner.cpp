@@ -57,6 +57,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildChatScenario();
     } else if (options.testScenario == "map") {
         buildMapScenario();
+    } else if (options.testScenario == "bed") {
+        buildBedScenario();
     } else if (options.testScenario == "farm") {
         buildFarmScenario();
     } else if (options.testScenario == "swim") {
@@ -513,6 +515,34 @@ void TestRunner::buildChatScenario() {
     addScreenshot("night");
     addWait(9.5);
     addScreenshot("gone");
+}
+
+// Puts a bed down, tries it by day and sleeps through a night.
+void TestRunner::buildBedScenario() {
+    const auto heard = [this](const std::string& text) {
+        const auto& chat = game.playerState.chat;
+        return std::any_of(chat.begin(), chat.end(), [&](const auto& line) { return line.sender.empty() && line.text == text; });
+    };
+    addWaitUntilLoaded();
+    addGive({itemOf(Block::BED)});
+    addAction("look down", [this] { game.player.setRotation(findFreeDirection(), -40.0f); });
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWait(0.5);
+    addAction("a bed", [this] {
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), PLAYER_REACH, game.world, RayStop::TARGETABLE);
+        if (static_cast<const IWorldAccessor&>(game.world).getBlockAt(glm::ivec3(aim.hitVoxel)) != Block::BED) fail("There is no bed");
+    });
+    addScreenshot("day");
+    addHoldInput(PlayerInput::PLACE, 1.0); // held for long, but it counts once
+    addWaitFor("the new place", 3.0, [heard] { return heard("From now on you wake up here."); });
+    addAction("only once", [this, heard] { if (heard("You can only sleep at night.")) fail("Holding the button used the bed again"); });
+    addAction("night", [this] { game.networking.sendChat("/time midnight"); });
+    addWaitFor("night", 3.0, [this] { return DayTime::isNight(game.playerState.worldTime); });
+    addWait(0.6);
+    addScreenshot("night");
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWaitFor("morning", 6.0, [this, heard] { return heard("Good morning!") && !DayTime::isNight(game.playerState.worldTime); });
+    addScreenshot("morning");
 }
 
 // Needs a server with --growth, or it would take minutes. Sows, waits, reaps, and makes nothing of a stone floor.

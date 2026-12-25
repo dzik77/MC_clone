@@ -142,6 +142,10 @@ void Player::useHands(uint8_t input, PlayerState& state, const std::vector<Entit
         return;
     }
 
+    if (aim.hit && worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel)) == Block::BED) {
+        if (isNewClick) actions.push_back({HandAction::Kind::USE_BED, glm::ivec3(aim.hitVoxel)});
+        return;
+    }
     // A bucket works once for each click, or holding the button would fill and empty it in turn.
     const bool isBucket = state.heldItem() == Item::BUCKET || state.heldItem() == Item::WATER_BUCKET;
     if (isBucket && !isNewClick) return;
