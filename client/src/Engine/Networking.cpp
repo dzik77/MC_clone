@@ -216,6 +216,13 @@ void Networking::sendAttack(EntityId target) {
 
 void Networking::sendUseItem() { send(UseItemPacket{}); }
 
+void Networking::sendUseBucket(glm::ivec3 position) {
+    UseBucketPacket packet;
+    packet.teleportCount = teleportCount;
+    packet.position = position;
+    send(packet);
+}
+
 void Networking::sendDropItem(int slot, int count) {
     DropItemPacket packet;
     packet.slot = static_cast<uint8_t>(slot);

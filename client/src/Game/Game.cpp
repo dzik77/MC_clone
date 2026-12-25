@@ -302,6 +302,7 @@ void Game::tick() {
             case HandAction::Kind::PLACE: networking.sendPlaceBlockPacket(action.position, action.block); break;
             case HandAction::Kind::ATTACK: networking.sendAttack(action.target); break;
             case HandAction::Kind::USE_ITEM: networking.sendUseItem(); break;
+            case HandAction::Kind::USE_BUCKET: networking.sendUseBucket(action.position); break;
         }
     }
 
@@ -316,7 +317,7 @@ void Game::tickParticles() {
         if (blocks.getBlockAt(place) != Block::AIR) particles.addDigging(place, blocks.getBlockAt(place), player.getEyePosition(), world);
     }
     const glm::vec3 feet = player.getPosition();
-    const bool isInWater = blocks.getBlockAt(glm::floor(feet + glm::vec3(0.0f, 0.2f, 0.0f))) == Block::WATER;
+    const bool isInWater = isWater(blocks.getBlockAt(glm::floor(feet + glm::vec3(0.0f, 0.2f, 0.0f))));
     const float falling = -player.getVelocity().y;
     if (isInWater && !wasInWater && !freeCameraMode && falling > 2.0f) particles.addSplash(glm::vec3(feet.x, std::floor(feet.y + 0.2f) + 0.9f, feet.z), falling, world);
     wasInWater = isInWater;

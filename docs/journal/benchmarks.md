@@ -51,3 +51,5 @@ Times are in milliseconds, lower is better.
 | 8.2 More creatures | server, 16 bots | | | | | | | | | 0.15 / 0.98 | 159 | 5438 |
 | 8.3 Ruins and villages | RTX 5060 | 0.73 | 0.77 | 0.71 | 0.91 | 0.30 | 1.2 | 359 | 150 | 0.00 / 0.99 | 147 | 5457 |
 | 8.3 Ruins and villages | server, 16 bots | | | | | | | | | 0.14 / 0.81 | 161 | 5446 |
+| 8.4 flowing water | RTX 5060 | 0.74 | 0.78 | 0.72 | 0.91 | 0.30 | 1.2 | 358 | 150 | 0.00 / 0.91 | 147 | 5457 |
+| 8.4 flowing water | server, 16 bots | | | | | | | | | 0.15 / 0.84 | 158 | 5446 |

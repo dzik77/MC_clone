@@ -8,6 +8,7 @@
 #include <atomic>
 #include <queue>
 #include <string>
+#include <WaterFlow.hpp>
 #include <World.hpp>
 #include <Weather.hpp>
 #include <WorldSave.hpp>
@@ -106,6 +107,9 @@ class Server{
         void sendColumns();
         void sendEntities();
         void updateCreatures();
+        void updateWater();
+        void useBucket(Player& player, glm::ivec3 position);
+        std::array<WaterFlow, Dimension::COUNT> waterFlows;
         void updatePlayer(PlayerId id, Player& player);
         void sendPlayerChanges(Player& player);
         void savePlayersAndWorld();
@@ -136,6 +140,7 @@ class Server{
         float getRain() const { return options.fixedRain >= 0 ? static_cast<float>(options.fixedRain) / 100.0f : Weather::rain(save.getSeed(), static_cast<double>(save.worldTime)); }
         double getTime() const { return options.fixedTime >= 0 ? static_cast<double>(options.fixedTime) : static_cast<double>(save.worldTime); }
         static constexpr uint32_t TICKS_BETWEEN_ENTITY_STATES = 3;
+        static constexpr uint32_t TICKS_BETWEEN_WATER_STEPS = 10;
         static constexpr uint32_t TICKS_BETWEEN_SAVES = 10 * TARGET_TPS;
         // Pieces of packets waiting for one player. A column is about three.
         static constexpr size_t PAUSE_QUEUED_COMMANDS = 1000, MAX_QUEUED_COMMANDS = 50000;

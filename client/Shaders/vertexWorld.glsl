@@ -29,17 +29,20 @@ void main() {
     // Every face is cut into two triangles from corner 0 to corner 2. When the shadow lies on the other
     // diagonal, the corners move on by one, which cuts the face the other way.
     uint corner = uint(gl_VertexID) & 3u;
+    bool isWater = int(shape >> 24u) == waterLayer;
     if (occlusion.x + occlusion.z < occlusion.y + occlusion.w) corner = (corner + 1u) & 3u;
-    if ((shape >> 15u & 1u) == 1u) corner = 3u - corner; // seen from behind
+    if (!isWater && (shape >> 15u & 1u) == 1u) corner = 3u - corner; // seen from behind
 
     vec3 position = positions[gl_BaseInstance].xyz + block + FACE_CORNERS[direction * 4u + corner];
     TexLayer = int(shape >> 24u) - 1;
-    if (TexLayer + 1 == waterLayer) {
+    if (isWater) {
         // The surface lies a little below the edge of the block and moves slowly. The sides reach up to it,
         // and the surface seen from below is the bottom of the block above.
         bool isSurface = direction == 4u || direction == 5u || FACE_CORNERS[direction * 4u + corner].y > 0.5;
         float wave = sin(position.x * 0.7 + cameraPosition.w * 1.1) + sin(position.z * 0.9 + cameraPosition.w * 0.8);
-        if (isSurface) position.y -= 0.12 + 0.025 * wave;
+        // Where water flows down a slope, each corner says how far. Below more water there is no surface at all.
+        bool isFull = (shape >> 15u & 1u) == 1u;
+        if (isSurface && !isFull) position.y -= 0.12 + 0.025 * wave + 0.25 * float(occlusion[corner]);
     }
     WorldPosition = position;
     gl_Position = viewProjection * vec4(position, 1.0);
@@ -47,6 +50,6 @@ void main() {
     TexCoords = CORNER_UV[corner];
 
     uint light = faces[gl_VertexID >> 2].y >> (corner * 8u);
-    Light = lightColor(float(light >> 4u & 15u) / 15.0, float(light & 15u) / 15.0 * lampsAt(position)) * SHADES[direction] * (1.0 - 0.17 * float(occlusion[corner]));
+    Light = lightColor(float(light >> 4u & 15u) / 15.0, float(light & 15u) / 15.0 * lampsAt(position)) * SHADES[direction] * (isWater ? 1.0 : 1.0 - 0.17 * float(occlusion[corner]));
 
 }

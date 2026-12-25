@@ -1,3 +1,4 @@
+#include <Water.hpp>
 #include <Engine/Player.hpp>
 #include <Engine/FixedTimestep.hpp>
 
@@ -35,7 +36,9 @@ void Player::move(uint8_t input) {
 
     // Swimming: water carries, so there is no falling, only slow sinking and rising.
     const Block around = worldAccessor->getBlockAt(glm::floor(position + glm::vec3(0.0f, 0.4f, 0.0f)));
-    const bool isSwimming = isLiquid(around);
+    const bool isSwimming = isInLiquid(*worldAccessor, position + glm::vec3(0.0f, 0.4f, 0.0f));
+    // A stream carries everybody with it who stands in it.
+    const glm::vec2 stream = flowDirection(*worldAccessor, glm::floor(position + glm::vec3(0.0f, 0.1f, 0.0f))) * 1.5f;
     if (isSwimming) {
         movement *= around == Block::LAVA ? 0.35f : 0.65f;
         const float wanted = input & PlayerInput::JUMP ? 3.4f : input & PlayerInput::DOWN ? -3.8f : -1.1f;
@@ -43,6 +46,7 @@ void Player::move(uint8_t input) {
     } else if ((input & PlayerInput::JUMP) && onGround) {
         velocity.y = JUMP_SPEED;
     }
+    movement += glm::vec3(stream.x, 0.0f, stream.y);
     velocity = glm::vec3(movement.x, velocity.y, movement.z);
 
     previousPosition = position;
@@ -52,7 +56,7 @@ void Player::move(uint8_t input) {
     const bool isBlocked = velocity.x != movement.x || velocity.z != movement.z;
     // The push is enough for an edge one block above the water, for example out of a hole in the ice. It
     // only works with the head above the water, or walls would be the fastest way up from the ground.
-    const bool isAtSurface = !isLiquid(worldAccessor->getBlockAt(glm::floor(position + glm::vec3(0.0f, 1.4f, 0.0f))));
+    const bool isAtSurface = !isInLiquid(*worldAccessor, position + glm::vec3(0.0f, 1.4f, 0.0f));
     if (isSwimming && isAtSurface && isBlocked && (input & PlayerInput::JUMP)) velocity.y = 9.5f;
     onGround = checkOnGround(*this, *worldAccessor);
 
@@ -143,6 +147,15 @@ void Player::useHands(uint8_t input, PlayerState& state, const std::vector<Entit
         ticksUntilAction = 30;
         swing = 1.0f;
         actions.push_back({HandAction::Kind::USE_ITEM});
+    } else if (state.heldItem() == Item::BUCKET) {
+        const RaycastResult water = raycast(eyes, front, PLAYER_REACH, *worldAccessor, RayStop::STILL_WATER);
+        if (!water.hit || worldAccessor->getBlockAt(glm::ivec3(water.hitVoxel)) != Block::WATER) return;
+        swing = 1.0f;
+        actions.push_back({HandAction::Kind::USE_BUCKET, glm::ivec3(water.hitVoxel)}); // the server does the rest
+    } else if (state.heldItem() == Item::WATER_BUCKET) {
+        if (!aim.hit) return;
+        swing = 1.0f;
+        actions.push_back({HandAction::Kind::USE_BUCKET, glm::ivec3(isReplaceable(worldAccessor->getBlockAt(glm::ivec3(aim.hitVoxel))) ? aim.hitVoxel : aim.placementVoxel)});
     } else if (aim.hit && isBlockItem(state.heldItem())) {
         placeBlock(aim, state);
     }

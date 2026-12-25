@@ -1,4 +1,5 @@
 #include <Creatures.hpp>
+#include <Water.hpp>
 #include <ChunkMath.hpp>
 #include <algorithm>
 #include <climits>
@@ -253,12 +254,12 @@ void Creatures::hunt(Creature& creature, const PlayerSight& player, CreatureEven
 // Fish swim up and down as well. Out of the water they jump about helplessly.
 void Creatures::swim(Creature& creature, const World& world) {
     Entity& body = creature.body;
-    const auto isWater = [&](glm::vec3 place) { return world.getBlockAt(glm::floor(place)) == Block::WATER; };
+    const auto isWet = [&](glm::vec3 place) { return isWater(world.getBlockAt(glm::floor(place))); };
     const auto wayOf = [&] {
         const float yaw = glm::radians(creature.heading), pitch = glm::radians(creature.pitch);
         return glm::vec3(std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch));
     };
-    if (isWater(body.position + glm::vec3(0.0f, 0.1f, 0.0f))) {
+    if (isWet(body.position + glm::vec3(0.0f, 0.1f, 0.0f))) {
         if (creature.ticksUntilDecision-- <= 0) {
             creature.heading += (randomFloat() - 0.5f) * 140.0f;
             creature.pitch = (randomFloat() - 0.5f) * 40.0f;
@@ -266,7 +267,7 @@ void Creatures::swim(Creature& creature, const World& world) {
         }
         // Looks one block ahead for the shore, the ground and the surface.
         if (creature.age % 6 == 0) {
-            for (int attempt = 0; attempt < 6 && !isWater(body.position + wayOf() + glm::vec3(0.0f, 0.4f, 0.0f)); attempt++) {
+            for (int attempt = 0; attempt < 6 && !isWet(body.position + wayOf() + glm::vec3(0.0f, 0.4f, 0.0f)); attempt++) {
                 creature.heading += 50.0f + randomFloat() * 80.0f;
                 creature.pitch = -creature.pitch * 0.5f;
             }
@@ -428,7 +429,7 @@ void Creatures::spawnStrangers(const std::vector<PlayerSight>& players, const Wo
 void Creatures::move(Creature& creature, const World& world) {
 
     Entity& body = creature.body;
-    const bool isInWater = world.getBlockAt(glm::floor(body.position + glm::vec3(0.0f, 0.4f, 0.0f))) == Block::WATER;
+    const bool isInWater = isWater(world.getBlockAt(glm::floor(body.position + glm::vec3(0.0f, 0.4f, 0.0f)))) && isInLiquid(world, body.position + glm::vec3(0.0f, 0.4f, 0.0f));
     glm::vec2 wanted(0.0f);
     if (creature.type != EntityType::ITEM && creature.isWalking) {
         const Nature& nature = natureOf(creature.type);
@@ -436,6 +437,7 @@ void Creatures::move(Creature& creature, const World& world) {
         const float angle = glm::radians(creature.heading);
         wanted = glm::vec2(std::cos(angle), std::sin(angle)) * speed;
     }
+    wanted += flowDirection(world, glm::floor(body.position + glm::vec3(0.0f, 0.1f, 0.0f))) * 1.5f; // a stream takes along what lies in it
     // Speeds change gradually, on the ground faster than in the air. That also lets a push die out.
     const float grip = body.onGround ? 0.25f : 0.04f;
     body.velocity.x += (wanted.x - body.velocity.x) * grip;

@@ -77,6 +77,9 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
                 it->second.isDigging = true;
             }
             break;
+        case PacketType::UseBucket:
+            if (const auto packet = readPacket<UseBucketPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) useBucket(it->second, packet->position);
+            break;
         case PacketType::FarTileRequest:
             if (const auto packet = readPacket<FarTileRequestPacket>(data, length); packet && packet->level < FarTerrain::LEVELS) {
                 // Checked before anything is multiplied, so that huge numbers cannot overflow.
@@ -315,9 +318,27 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block, uint
 
 }
 
+void Server::useBucket(Player& player, glm::ivec3 position) {
+    ItemStack& held = player.inventory.slots[player.selectedSlot];
+    const bool isEmpty = held.item == Item::BUCKET;
+    // The same rules as for a block: near enough, inside the world, and there has to be room for it.
+    if (!player.isAlive() || !isEditable(position) || (!isEmpty && held.item != Item::WATER_BUCKET)) return;
+    const glm::vec3 eyes = player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f), lowest(position);
+    if (options.checksReach && glm::distance(eyes, glm::clamp(eyes, lowest, lowest + 1.0f)) > PLAYER_REACH + REACH_TOLERANCE) return;
+    const glm::ivec2 column = ChunkMath::columnOf(position);
+    if (!worldOf(player).isGenerated(column) || !player.loadedChunkColumns.contains(column)) return;
+    const Block now = worldOf(player).getBlockAt(position);
+    if (isEmpty ? now != Block::WATER : !isReplaceable(now) || now == Block::WATER || now == Block::LAVA) return;
+    changeBlock(player.dimension, position, isEmpty ? Block::AIR : Block::WATER);
+    if (player.mode == GameMode::CREATIVE) return;
+    held.item = isEmpty ? Item::WATER_BUCKET : Item::BUCKET;
+    player.hasInventoryChanged = true;
+}
+
 void Server::changeBlock(DimensionId dimension, glm::ivec3 position, Block block) {
     World& world = worldOf(dimension);
     world.updateBlock(position, block);
+    waterFlows[dimension].touch(position);
     BlockUpdatePacket packet;
     packet.position = position;
     packet.block = block;

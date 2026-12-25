@@ -1,4 +1,5 @@
 #include <Server.hpp>
+#include <Water.hpp>
 #include <ByteStream.hpp>
 #include <ChunkCompression.hpp>
 #include <DayTime.hpp>
@@ -72,6 +73,7 @@ void Server::run() {
         sendColumns();
         save.worldTime++;
         for (auto& [id, player] : players) updatePlayer(id, player);
+        if (currentTick % TICKS_BETWEEN_WATER_STEPS == 0) updateWater();
         if (options.hasCreatures || options.hasStrangers || !creatures.getAll().empty()) updateCreatures();
         for (auto& [id, player] : players) sendPlayerChanges(player);
         if (currentTick % TICKS_BETWEEN_ENTITY_STATES == 0) sendEntities();
@@ -263,7 +265,7 @@ void Server::updatePlayer(PlayerId id, Player& player) {
     }
     if (atFeet == Block::LAVA && currentTick % 30 == 0) hurtPlayer(player, 4.0f);
     constexpr int BREATH = 15 * TARGET_TPS;
-    player.ticksUnderWater = atEyes == Block::WATER ? player.ticksUnderWater + 1 : 0;
+    player.ticksUnderWater = isWater(atEyes) && isInLiquid(world, player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f)) ? player.ticksUnderWater + 1 : 0;
     if (player.ticksUnderWater > BREATH && player.ticksUnderWater % TARGET_TPS == 0) hurtPlayer(player, 2.0f);
 
     if (player.health < Player::FULL_HEALTH && currentTick - player.lastHurtTick > 5 * TARGET_TPS && currentTick % (3 * TARGET_TPS) == 0) {
@@ -323,6 +325,18 @@ void Server::sendPlayerChanges(Player& player) {
         packet.rain = static_cast<uint8_t>(std::clamp(getRain(), 0.0f, 1.0f) * 255.0f);
         send(player.peer, packet);
         player.isNew = false;
+    }
+}
+
+void Server::updateWater() {
+    for (DimensionId dimension = 0; dimension < Dimension::COUNT; dimension++) {
+        if (waterFlows[dimension].isResting()) continue;
+        World& world = worldOf(dimension);
+        for (const auto& [position, block] : waterFlows[dimension].step(world)) {
+            const Block now = world.getBlockAt(position);
+            if (needsGround(now) && !isWater(now)) breakBlock(dimension, position, Item::NONE, true); // a torch is washed away
+            changeBlock(dimension, position, block);
+        }
     }
 }
 

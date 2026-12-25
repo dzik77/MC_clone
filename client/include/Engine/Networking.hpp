@@ -62,6 +62,7 @@ class Networking {
         void sendStartDigging(glm::ivec3 position);
         void sendAttack(EntityId target);
         void sendUseItem();
+        void sendUseBucket(glm::ivec3 position);
         void sendDropItem(int slot, int count);
         // Around connectToServer, from another thread: allow it before that thread starts, and end it early.
         void allowConnecting() { isStopping = false; }

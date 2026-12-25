@@ -51,6 +51,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildLightScenario();
     } else if (options.testScenario == "particles") {
         buildParticlesScenario();
+    } else if (options.testScenario == "water") {
+        buildWaterScenario();
     } else if (options.testScenario == "swim") {
         buildSwimScenario();
     } else if (options.testScenario == "travel") {
@@ -124,7 +126,7 @@ void TestRunner::buildSmokeScenario() {
         const auto& poses = game.entities.getPoses();
         return std::none_of(poses.begin(), poses.end(), [this](const EntityPose& pose) { return glm::distance(pose.position, glm::vec3(targetBlock) + 0.5f) < 3.0f; });
     });
-    addHoldInput(PlayerInput::PLACE, 0.0);
+    addHoldInput(PlayerInput::PLACE, 0.1); // longer than a tick, or it can fall between two
     addWait(0.4);
     addAction("check placed", [this] {
         const IWorldAccessor& world = game.world;
@@ -467,6 +469,67 @@ void TestRunner::addWalk(const std::string& name, Fits fits) {
     }});
 }
 
+// Pours out a bucket of water, stands in the stream, and takes the water back.
+void TestRunner::buildWaterScenario() {
+    const auto countWater = [this] {
+        int wet = 0;
+        const glm::ivec3 middle = glm::floor(playerStart);
+        const IWorldAccessor& blocks = game.world;
+        for (int x = -10; x <= 10; x++) for (int y = -12; y <= 3; y++) for (int z = -10; z <= 10; z++) wet += isWater(blocks.getBlockAt(middle + glm::ivec3(x, y, z)));
+        return wet;
+    };
+    const auto look = [this](const std::string& name) {
+        addAction("from above", [this] {
+            game.freeCameraMode = true;
+            game.freeCamera.setPosition(playerStart + glm::vec3(-5.0f, 7.0f, -4.0f));
+            game.freeCamera.setRotation(40.0f, -38.0f);
+        });
+        addWait(0.3);
+        addScreenshot(name);
+        addAction("back", [this] { game.freeCameraMode = false; });
+        addWait(0.3);
+    };
+    addWaitUntilLoaded();
+    addGive({Item::WATER_BUCKET});
+    addAction("look down", [this, countWater] {
+        game.player.setRotation(0.0f, -45.0f);
+        metrics["water_before"] = countWater();
+        correctionsBefore = game.networking.getCorrectionCount();
+    });
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWaitFor("the bucket is empty", 3.0, [this] { return game.playerState.heldItem() == Item::BUCKET; });
+    addWait(4.0);
+    addAction("it flows", [this, countWater] {
+        metrics["water_poured"] = countWater();
+        if (metrics["water_poured"] < metrics["water_before"] + 20) fail("The water does not flow");
+    });
+    addScreenshot("poured");
+    addWait(1.0);
+    addAction("carried away", [this] {
+        metrics["carried"] = glm::distance(game.player.getPosition(), playerStart);
+        if (metrics["carried"] < 0.5) fail("The stream does not carry the player along");
+        expectNoCorrections();
+    });
+    look("stream");
+    addAction("find the source", [this] {
+        const IWorldAccessor& blocks = game.world;
+        const glm::ivec3 middle = glm::floor(playerStart);
+        for (int x = -4; x <= 4; x++) for (int y = -3; y <= 2; y++) for (int z = -4; z <= 4; z++) {
+            if (blocks.getBlockAt(middle + glm::ivec3(x, y, z)) == Block::WATER) targetBlock = middle + glm::ivec3(x, y, z);
+        }
+    });
+    addWaitFor("the bucket is full again", 15.0, [this] {
+        const glm::vec3 source = glm::vec3(targetBlock) + 0.5f;
+        lookAt(source);
+        input = glm::distance(source, game.player.getEyePosition()) > 3.0f ? PlayerInput::FORWARD | PlayerInput::JUMP : PlayerInput::PLACE;
+        if (game.playerState.heldItem() != Item::WATER_BUCKET) return false;
+        input = 0;
+        return true;
+    });
+    addWaitFor("dry", 10.0, [this, countWater] { return countWater() <= metrics["water_before"]; });
+    look("dry");
+}
+
 // Needs a start in the water. Sinks slowly, comes up again, stays on top and swims without corrections.
 void TestRunner::buildSwimScenario() {
     addWaitUntilLoaded();
@@ -478,7 +541,7 @@ void TestRunner::buildSwimScenario() {
         addAction(name, [this, name, isUnder] {
             const Block block = static_cast<const IWorldAccessor&>(game.world).getBlockAt(glm::floor(game.player.getEyePosition()));
             metrics[name] = game.player.getPosition().y;
-            if ((block == Block::WATER) != isUnder) fail(name + ": the eyes are in the wrong place at " + std::to_string(game.player.getEyePosition().y));
+            if (isWater(block) != isUnder) fail(name + ": the eyes are in the wrong place at " + std::to_string(game.player.getEyePosition().y));
         });
     };
     addHoldInput(PlayerInput::DOWN, 2.0);
@@ -1029,7 +1092,17 @@ void TestRunner::addGoTo(EntityType type, float distance) {
 void TestRunner::addAttack(EntityType type) {
     auto target = std::make_shared<EntityId>(0);
     addAction("choose", [this, type, target] { if (const EntityPose* creature = findCreature(type)) *target = creature->id; });
-    addWaitFor("fight", 40.0, [this, type, target] {
+    auto nextChoice = std::make_shared<double>(12.0);
+    addWaitFor("fight", 40.0, [this, type, target, nextChoice] {
+        // The way there is a straight line, which a cliff can make impossible. Then another one may be easier to reach.
+        if (secondsInStep() > *nextChoice) {
+            *nextChoice += 12.0;
+            if (const EntityPose* creature = findCreature(type)) {
+                const glm::vec3 way = creature->position - game.player.getPosition();
+                std::cout << "[test] still fighting, the nearest one is " << way.x << " " << way.y << " " << way.z << " away" << std::endl;
+                *target = creature->id;
+            }
+        }
         for (const EntityPose& pose : game.entities.getPoses()) {
             if (pose.id != *target) continue;
             lookAt(pose.position + glm::vec3(0.0f, sizeOf(type).y * 0.6f, 0.0f));

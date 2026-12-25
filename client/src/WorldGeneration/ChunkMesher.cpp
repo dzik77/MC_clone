@@ -114,6 +114,21 @@ namespace {
         return (sky + count / 2) / count << 4 | (lamps + count / 2) / count;
     }
 
+    // How many quarters of a block the surface of the water lies lower at one of the upper corners of a block. All
+    // four blocks around the corner come to the same answer, so the slope has no gaps.
+    uint32_t waterDrop(const PaddedBlocks& blocks, int index, glm::ivec3 corner) {
+        const int alongX = PaddedBlocks::step({corner.x * 2 - 1, 0, 0}), alongZ = PaddedBlocks::step({0, 0, corner.z * 2 - 1}), up = PaddedBlocks::step({0, 1, 0});
+        int levels = 0, count = 0;
+        for (int place : {index, index + alongX, index + alongZ, index + alongX + alongZ}) {
+            if (!isWater(blocks[place])) continue;
+            if (isWater(blocks[place + up])) return 0;
+            levels += waterLevel(blocks[place]);
+            count++;
+        }
+        const float height = static_cast<float>(levels) / static_cast<float>(count * STILL_WATER);
+        return static_cast<uint32_t>(std::min(3.0f, (1.0f - height) * 4.0f + 0.5f));
+    }
+
     // Walks through every group of connected see-through blocks and notes which sides it touches.
     SectionExits findExits(const Section& section) {
         if (section.isUniform()) return isOpaque(section.get(0, 0, 0)) ? SectionExits{} : OPEN_SECTION;
@@ -189,7 +204,7 @@ SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
                     // Everything is visible through what is not opaque. Between two blocks of glass or water
                     // there is nothing to see, though.
                     const Block inFront = blocks[index + steps.normal];
-                    if (isOpaque(inFront) || (inFront == block && !isOpaque(block))) continue;
+                    if (isOpaque(inFront) || ((inFront == block || (isWater(inFront) && isWater(block))) && !isOpaque(block))) continue;
                     if (infoOf(block).shape == BlockShape::CROSS) continue; // added at the end
 
                     uint32_t occlusion = 0, corners = 0;
@@ -199,11 +214,17 @@ SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
                     }
                     if (infoOf(block).light > 0) corners |= 0x0F0F0F0F; // shines itself
                     const Direction side = static_cast<Direction>(direction);
-                    if (block != Block::WATER) {
+                    if (!isWater(block)) {
                         mesh.opaque.push_back(packFace(x, y, z, side, occlusion, static_cast<uint32_t>(textureOf(block, side)), corners));
                         continue;
                     }
-                    mesh.transparent.push_back(packFace(x, y, z, side, 0, static_cast<uint32_t>(Texture::water), corners));
+                    uint32_t drops = 0;
+                    const bool isFull = side == Direction::DOWN || isWater(blocks[index + PaddedBlocks::step({0, 1, 0})]);
+                    if (!isFull) {
+                        for (int corner = 0; corner < 4; corner++) if (FACE_CORNERS[direction][corner].y == 1) drops |= waterDrop(blocks, index, FACE_CORNERS[direction][corner]) << (corner * 2);
+                    }
+                    mesh.transparent.push_back(packFace(x, y, z, side, drops, static_cast<uint32_t>(Texture::water), corners));
+                    if (isFull) mesh.transparent.back().shape |= FULL_WATER;
 
                 }
             }
@@ -222,6 +243,8 @@ SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
         mesh.transparent.push_back(packFace(shape & 15, y + 1, shape >> 8 & 15, Direction::DOWN, 0, static_cast<uint32_t>(Texture::water), FULL_SKY_LIGHT));
         const Face& above = mesh.transparent[i];
         const auto corner = [&](int number) { return above.light >> (number * 8) & 0xFF; }; // the corners go round the other way
+        const auto drop = [&](int number) { return above.shape >> (16 + number * 2) & 3; };
+        mesh.transparent.back().shape |= (drop(3) | drop(2) << 2 | drop(1) << 4 | drop(0) << 6) << 16;
         mesh.transparent.back().light = corner(3) | corner(2) << 8 | corner(1) << 16 | corner(0) << 24;
     }
     return mesh;

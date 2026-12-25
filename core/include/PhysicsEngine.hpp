@@ -39,7 +39,7 @@ struct RaycastResult {
     glm::vec3 placementVoxel;
 };
 // What stops a ray: SOLID for walls (camera, line of sight), TARGETABLE also for plants (hands).
-enum class RayStop { SOLID, TARGETABLE };
+enum class RayStop { SOLID, TARGETABLE, STILL_WATER }; // the last one also stops at everything that can be aimed at
 // Walks from block to block along the ray, without skipping any, until something stops it.
 // hitVoxel is that block, placementVoxel the free one in front of it.
 RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, const IWorldAccessor& worldAccessor, RayStop stop = RayStop::SOLID);

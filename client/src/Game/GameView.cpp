@@ -1,3 +1,4 @@
+#include <Water.hpp>
 #include <Game/Game.hpp>
 #include <Engine/Clock.hpp>
 #include <Engine/Projection.hpp>
@@ -65,7 +66,7 @@ void Game::updateScene(const glm::mat4& view, float seconds) {
     const Block block = static_cast<const IWorldAccessor&>(world).getBlockAt(glm::floor(camera));
     scene.inside = glm::vec4(0.0f);
     if (block == Block::LAVA) scene.inside = glm::vec4(0.75f, 0.24f, 0.03f, 1.8f);
-    if (block == Block::WATER) {
+    if (isWater(block) && isInLiquid(world, camera)) {
         const glm::vec3 color = BiomeColor::water(climate.temperature, climate.humidity, climate.biome) * glm::vec3(0.62f, 0.76f, 0.85f);
         scene.inside = glm::vec4(color * scene.lightColor(std::max(light.x, 0.5f), light.y), climate.biome == Biome::SWAMP ? 0.11f : 0.055f);
     }

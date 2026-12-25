@@ -13,7 +13,7 @@ int main() {
         const BlockInfo& info = infoOf(block);
         if (info.name == std::string("unknown")) std::cout << "block " << i << " is not in the table" << std::endl;
         CHECK(info.name != std::string("unknown"));
-        CHECK(names.insert(info.name).second);
+        CHECK(names.insert(info.name).second || waterLevel(block) > 1); // the levels of flowing water share theirs, nobody can carry them
         if (block == Block::AIR) continue;
         CHECK(info.shape != BlockShape::NONE);
         CHECK(info.side != Texture::none && info.top != Texture::none && info.bottom != Texture::none);

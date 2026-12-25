@@ -21,6 +21,8 @@ enum class Block : uint8_t {
     OFFICE_WALL, OFFICE_WALL_BASE, CARPET, STAINED_CARPET, CEILING_TILE, LIGHT_PANEL, DEAD_PANEL,
     POOL_TILE, POOL_TRIM, POOL_LIGHT,
     ASPHALT, PAVEMENT, SIDING, ROOF_TILES, LIT_WINDOW,
+    // Water on its way, from the end of the flow to the place next to its source, see Water.hpp
+    FLOWING_1, FLOWING_2, FLOWING_3, FLOWING_4, FLOWING_5, FLOWING_6, FLOWING_7,
     COUNT
 };
 
@@ -73,6 +75,7 @@ namespace BlockTable {
         table[0] = {"Air", BlockShape::NONE, false, false, true};
         set(WATER, liquid("Water", T::water, 0));
         set(LAVA, liquid("Lava", T::lava, 15));
+        for (int level = 0; level < 7; level++) set(static_cast<Block>(static_cast<int>(FLOWING_1) + level), liquid("Flowing water", T::water, 0));
 
         set(STONE, cube("Stone", 7.5f, PICKAXE, 1, T::stone));
         set(DIRT, cube("Dirt", 0.75f, SHOVEL, 0, T::dirt));
@@ -186,7 +189,11 @@ constexpr bool isKnownBlock(Block block) { return block < Block::COUNT; }
 constexpr bool isSolid(Block block) { return BlockTable::FLAGS[static_cast<uint8_t>(block)] & BlockTable::SOLID; }
 constexpr bool isOpaque(Block block) { return BlockTable::FLAGS[static_cast<uint8_t>(block)] & BlockTable::OPAQUE; }
 constexpr bool isReplaceable(Block block) { return BlockTable::FLAGS[static_cast<uint8_t>(block)] & BlockTable::REPLACEABLE; }
-constexpr bool isLiquid(Block block) { return block == Block::WATER || block == Block::LAVA; }
+constexpr bool isWater(Block block) { return block == Block::WATER || (block >= Block::FLOWING_1 && block <= Block::FLOWING_7); }
+constexpr bool isLiquid(Block block) { return block == Block::LAVA || isWater(block); }
+constexpr int STILL_WATER = 8; // its level. Flowing water has 1 to 7, and everything else 0.
+constexpr int waterLevel(Block block) { return block == Block::WATER ? STILL_WATER : isWater(block) ? static_cast<int>(block) - static_cast<int>(Block::FLOWING_1) + 1 : 0; }
+constexpr Block flowingWater(int level) { return static_cast<Block>(static_cast<int>(Block::FLOWING_1) + level - 1); }
 constexpr bool isLeaves(Block block) { return block >= Block::OAK_LEAVES && block <= Block::ACACIA_LEAVES; }
 // Plants and torches fall when the block below them is gone.
 constexpr bool needsGround(Block block) { return infoOf(block).shape == BlockShape::CROSS; }

@@ -27,6 +27,8 @@ namespace {
         set(Item::RAW_MEAT, {"Raw meat", T::raw_meat, 64, ToolKind::NONE, 0, 2});
         set(Item::COOKED_MEAT, {"Cooked meat", T::cooked_meat, 64, ToolKind::NONE, 0, 8});
         set(Item::BONE, {"Bone", T::bone});
+        set(Item::BUCKET, {"Bucket", T::bucket, 1});
+        set(Item::WATER_BUCKET, {"Bucket of water", T::water_bucket, 1});
 
         // The four levels of each tool follow each other in Item and in Textures.hpp.
         constexpr const char* NAMES[4][4] = {
@@ -87,6 +89,7 @@ Item dropOf(Block block, Item tool) {
     const ItemInfo& held = infoOf(tool);
     if (info.toolLevel > 0 && (held.tool != info.tool || held.toolLevel < info.toolLevel)) return Item::NONE;
     if (isPortal(block)) return Item::NONE;
+    if (isLiquid(block)) return Item::NONE;
     switch (block) {
         case Block::STONE: return itemOf(Block::COBBLESTONE);
         case Block::GRASS:
@@ -105,9 +108,7 @@ Item dropOf(Block block, Item tool) {
         case Block::ICE:
         case Block::TALL_GRASS:
         case Block::FERN:
-        case Block::AIR:
-        case Block::WATER:
-        case Block::LAVA: return Item::NONE;
+        case Block::AIR: return Item::NONE;
         case Block::BIRCH_LEAVES:
         case Block::SPRUCE_LEAVES:
         case Block::DARK_OAK_LEAVES:

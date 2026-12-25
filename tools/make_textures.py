@@ -547,6 +547,15 @@ def apple(rng):
                   {"k": "6d1010", "r": "d32a22", "d": "a81c18", "w": "ff9a8a", "s": "5a4020", "g": "4f9c3a"}, 3, 2)
 
 
+def bucket(inside, light):
+    return lambda rng: sprite(["..kkkkkkkk..", ".kaaaaaaaak.", "kbiiiiiiiibk", "kbiijjiiiibk", "kwbbbbbbbbdk", ".kwmmmmmmdk.", ".kwmmmmmmdk.", ".kwmmmmmmdk.", "..kwmmmmdk..", "..kwmmmmdk..", "..kwmmmmdk..", "...kkkkkk..."],
+                              {"k": "3c3f45", "a": "9a9ea6", "b": "b9bdc4", "w": "f2f4f6", "m": "c8ccd2", "d": "84888f", "i": inside, "j": light}, 2, 2)
+
+
+add("bucket", bucket("55585f", "62666d"))
+add("water_bucket", bucket("2f68d8", "7fb0ff"))
+
+
 def meat(outside, middle, light):
     return lambda rng: sprite(["......kkkk..", "....kkmmmmk.", "..kkmmlllmmk", ".kmmmllmmmmk", ".kmmmmmmmmmk", "kmmmmmmmmmk.", "kwwmmmmmkk..", ".kwwwkkk....", "..kkk......."],
                               {"k": outside, "m": middle, "l": light, "w": "f0dcc8"}, 4, 2)

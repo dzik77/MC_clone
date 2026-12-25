@@ -95,6 +95,7 @@ const std::vector<Recipe>& getRecipes() {
         add({{itemOf(Block::STONE), 4}}, itemOf(Block::STONE_BRICKS), 4, true);
         add({{itemOf(Block::SAND), 4}}, itemOf(Block::SANDSTONE), 1, true);
         add({{itemOf(Block::GLASS), 4}, {Item::REDSTONE, 2}, {Item::GOLD_INGOT, 1}}, itemOf(Block::LAMP), 2, true);
+        add({{Item::IRON_INGOT, 3}}, Item::BUCKET, 1, true);
         add({{Item::IRON_INGOT, 9}}, itemOf(Block::IRON_BLOCK), 1, true);
         add({{Item::GOLD_INGOT, 9}}, itemOf(Block::GOLD_BLOCK), 1, true);
         add({{Item::DIAMOND, 9}}, itemOf(Block::DIAMOND_BLOCK), 1, true);

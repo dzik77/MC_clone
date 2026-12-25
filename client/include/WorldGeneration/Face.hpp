@@ -22,6 +22,9 @@ inline Face packFace(int x, int y, int z, Direction direction, uint32_t ambientO
 
 constexpr int FIRST_CROSS_DIRECTION = 6;
 constexpr uint32_t FACE_FROM_BEHIND = 1u << 15; // the corners go round the other way
+// Water throws no shadow and is never seen from behind, so it uses these bits for its shape: how many quarters of a
+// block its surface lies lower at each corner, and whether it reaches the top because there is more water above.
+constexpr uint32_t FULL_WATER = 1u << 15;
 constexpr int FACE_DIRECTIONS = 8;
 
 constexpr uint32_t FULL_SKY_LIGHT = 0xF0F0F0F0;

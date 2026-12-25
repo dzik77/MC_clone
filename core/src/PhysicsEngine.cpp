@@ -263,7 +263,7 @@ RaycastResult raycast(glm::vec3 origin, glm::vec3 direction, float maxDistance, 
 
         glm::ivec3 blockPos = glm::floor(currentPosition);
         Block block = worldAccessor.getBlockAt(blockPos);
-        if (stop == RayStop::SOLID ? isSolid(block) : isTargetable(block)) {
+        if (stop == RayStop::SOLID ? isSolid(block) : isTargetable(block) || (stop == RayStop::STILL_WATER && block == Block::WATER)) {
             result.hit = true;
             result.hitVoxel = glm::vec3(blockPos);
             result.placementVoxel = glm::vec3(glm::floor(previousPosition));

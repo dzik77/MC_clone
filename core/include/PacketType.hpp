@@ -12,7 +12,7 @@
 
 // Goes up with every change to the messages below. The server refuses clients with another number,
 // because the two would misread each other.
-constexpr uint16_t PROTOCOL_VERSION = 8;
+constexpr uint16_t PROTOCOL_VERSION = 9;
 
 // When ENet gives up on a connection. While the world loads over a slow line, single packets get lost again and
 // again and wait longer each time. The usual limits (32 attempts, 5 and 30 seconds) cut such players off.
@@ -49,6 +49,7 @@ enum class PacketType : uint8_t {
     Respawn = 25,
     FarTileRequest = 26, // answered with FarTile
     SetCreepiness = 27,
+    UseBucket = 28, // fill or empty the one in the hand
     // From the server
     InventoryState = 32,
     PlayerStatus = 33,
@@ -160,6 +161,12 @@ struct AttackPacket {
     EntityId target;
 };
 struct UseItemPacket { const PacketType type = PacketType::UseItem; };
+struct UseBucketPacket {
+    const PacketType type = PacketType::UseBucket;
+    uint8_t teleportCount = 0;
+    uint8_t unused[2] = {};
+    glm::ivec3 position; // of the water, or of the place for it
+};
 struct DropItemPacket {
     const PacketType type = PacketType::DropItem;
     uint8_t slot, count;

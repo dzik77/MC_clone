@@ -175,7 +175,7 @@ namespace {
     // the test has failed, and the others give up sooner.
     bool waitFor(const std::vector<TestClient*>& clients, const std::function<bool()>& condition) {
         static bool hasFailed = false;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(hasFailed ? 1 : 10);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(hasFailed ? 1 : 40); // long, because check.sh runs everything at once and sanitizers are slow
         while (std::chrono::steady_clock::now() < deadline) {
             for (TestClient* client : clients) client->receive();
             if (condition()) return true;
