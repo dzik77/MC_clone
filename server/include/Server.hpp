@@ -7,6 +7,7 @@
 #include <mutex>
 #include <atomic>
 #include <queue>
+#include <random>
 #include <string>
 #include <WaterFlow.hpp>
 #include <World.hpp>
@@ -35,6 +36,7 @@ struct ServerOptions {
     bool hasStrangers = false;      // something may be there in the quiet places
     int strangerRate = 1;           // how many times as often, for tests
     DimensionId startDimension = Dimension::NORMAL; // of players who are new in this world
+    int growthSpeed = 1;            // of wheat, for tests
     int64_t fixedTime = -1;         // stops the sun, in ticks; negative lets it move
     int fixedRain = -1;             // 0 to 100 percent keeps the weather as it is; negative lets it change
     std::optional<glm::ivec2> spawn; // x and z where new players start, empty means a friendly place
@@ -108,6 +110,8 @@ class Server{
         void sendEntities();
         void updateCreatures();
         void updateWater();
+        void growWheat();
+        std::minstd_rand random{std::random_device{}()};
         // ServerChat.cpp
         void sendChat(ENetPeer* peer, const std::string& sender, const std::string& text);
         void announce(const std::string& sender, const std::string& text); // to everybody

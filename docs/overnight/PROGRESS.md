@@ -71,8 +71,7 @@ All four exist: 02:15 and 04:45 have fired, 07:20 and 07:45 are on. At 00:43 onl
 
 The owner asked for this before midnight: when the plan is finished, go on until 08:00 with things I choose.
 
-- [ ] 9.1 Farming (half finished; if the session broke off, the patch and pictures are in
-  `/tmp/claude-1000/s/782860184740/scratchpad/farm/`, otherwise start again): the villages have fields already, water can irrigate them, and food only came from animals and apples
+- [x] 9.1 Farming: the villages have fields already, water can irrigate them, and food only came from animals and apples
 
 ## Parked
 

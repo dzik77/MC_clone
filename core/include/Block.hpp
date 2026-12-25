@@ -23,6 +23,7 @@ enum class Block : uint8_t {
     ASPHALT, PAVEMENT, SIDING, ROOF_TILES, LIT_WINDOW,
     // Water on its way, from the end of the flow to the place next to its source, see Water.hpp
     FLOWING_1, FLOWING_2, FLOWING_3, FLOWING_4, FLOWING_5, FLOWING_6, FLOWING_7,
+    WHEAT_1, WHEAT_2, WHEAT_3, WHEAT_4, // from seeds to ripe
     COUNT
 };
 
@@ -132,6 +133,10 @@ namespace BlockTable {
 
         set(TALL_GRASS, plant("Tall grass", T::tall_grass, true));
         set(FERN, plant("Fern", T::fern, true));
+        set(WHEAT_1, plant("Wheat seeds", T::wheat_1));
+        set(WHEAT_2, plant("Young wheat", T::wheat_2));
+        set(WHEAT_3, plant("Green wheat", T::wheat_3));
+        set(WHEAT_4, plant("Ripe wheat", T::wheat_4));
         set(DEAD_BUSH, plant("Dead bush", T::dead_bush, true));
         set(POPPY, plant("Poppy", T::poppy));
         set(BUTTERCUP, plant("Buttercup", T::buttercup));
@@ -197,6 +202,12 @@ constexpr Block flowingWater(int level) { return static_cast<Block>(static_cast<
 constexpr bool isLeaves(Block block) { return block >= Block::OAK_LEAVES && block <= Block::ACACIA_LEAVES; }
 // Plants and torches fall when the block below them is gone.
 constexpr bool needsGround(Block block) { return infoOf(block).shape == BlockShape::CROSS; }
+constexpr bool isWheat(Block block) { return block >= Block::WHEAT_1 && block <= Block::WHEAT_4; }
+// Whether a plant or a torch can stand on this block. Wheat is more particular than the others.
+constexpr bool carries(Block ground, Block plant) {
+    if (!isWheat(plant)) return isOpaque(ground);
+    return ground == Block::DIRT || ground == Block::GRASS || ground == Block::MUD || ground == Block::PODZOL;
+}
 // Something a player can aim at and break: plants too, but not water.
 constexpr bool isTargetable(Block block) { return block != Block::AIR && !isLiquid(block); }
 

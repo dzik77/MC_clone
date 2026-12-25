@@ -276,7 +276,7 @@ std::string Server::checkEdit(const Player& player, glm::ivec3 position, Block b
         return player.isDigging && player.digPosition == position && elapsed >= seconds * 0.8f - 0.1f ? "" : "too fast";
     }
     if (isSurvival && blockOf(player.heldItem()) != block) return "not in the hand";
-    if (needsGround(block) && !isOpaque(world.getBlockAt(position - glm::ivec3(0, 1, 0)))) return "needs ground";
+    if (needsGround(block) && !carries(world.getBlockAt(position - glm::ivec3(0, 1, 0)), block)) return "needs ground";
     if (!isReplaceable(current)) return "occupied";
     if (!isSolid(block)) return "";
     for (const auto& [id, other] : players) {
@@ -359,7 +359,9 @@ void Server::breakBlock(DimensionId dimension, glm::ivec3 position, Item tool, b
     if (dropsItems) {
         Item item = dropOf(block, tool);
         if (isLeaves(block) && nextEntityId % 12 == 0) item = block == Block::OAK_LEAVES ? Item::APPLE : Item::STICK;
+        if ((block == Block::TALL_GRASS || block == Block::FERN) && nextEntityId % 6 == 0) item = itemOf(Block::WHEAT_1);
         const glm::vec3 center = glm::vec3(position) + glm::vec3(0.5f, 0.3f, 0.5f);
+        if (block == Block::WHEAT_4) creatures.drop(nextEntityId++, dimension, center, {0.6f, 2.5f, 0.0f}, {itemOf(Block::WHEAT_1), static_cast<uint8_t>(1 + nextEntityId % 2)}, 20);
         const EntityId id = nextEntityId++;
         if (item != Item::NONE) creatures.drop(id, dimension, center, {0.0f, 2.5f, 0.0f}, {item, 1}, 20);
     }

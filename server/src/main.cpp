@@ -26,6 +26,7 @@ int main(int argc, char** argv){
         options.hasStrangers = commandLine.getInt("--strangers", 1) != 0;
         options.strangerRate = commandLine.getInt("--stranger-rate", 1);
         options.startDimension = static_cast<DimensionId>(std::clamp(commandLine.getInt("--dimension", 0), 0, Dimension::COUNT - 1));
+        options.growthSpeed = std::max(1, commandLine.getInt("--growth", 1));
         options.fixedTime = commandLine.getInt("--time", -1);
         options.fixedRain = std::min(100, commandLine.getInt("--weather", -1));
         options.bindAddress = commandLine.getString("--bind", "");

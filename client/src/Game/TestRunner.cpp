@@ -57,6 +57,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildChatScenario();
     } else if (options.testScenario == "map") {
         buildMapScenario();
+    } else if (options.testScenario == "farm") {
+        buildFarmScenario();
     } else if (options.testScenario == "swim") {
         buildSwimScenario();
     } else if (options.testScenario == "travel") {
@@ -511,6 +513,48 @@ void TestRunner::buildChatScenario() {
     addScreenshot("night");
     addWait(9.5);
     addScreenshot("gone");
+}
+
+// Needs a server with --growth, or it would take minutes. Sows, waits, reaps, and makes nothing of a stone floor.
+void TestRunner::buildFarmScenario() {
+    const auto blockAt = [this](glm::ivec3 place) { return static_cast<const IWorldAccessor&>(game.world).getBlockAt(place); };
+    const auto look = [this] { game.player.setRotation(findFreeDirection(), -50.0f); };
+    addWaitUntilLoaded();
+    addAction("look at the field", [this] {
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(playerStart + glm::vec3(0.0f, 5.0f, 3.0f));
+        game.freeCamera.setRotation(-90.0f, -30.0f);
+    });
+    addWait(0.3);
+    addScreenshot("field");
+    addAction("back", [this] { game.freeCameraMode = false; });
+    addReturnToStart(0.0f, -50.0f); // the free camera has taken the player along
+    addWait(1.0);
+    addGive({itemOf(Block::WHEAT_1)});
+    addAction("look down", look);
+    addHoldInput(PlayerInput::PLACE, 0.1);
+    addWait(0.3);
+    addAction("sown", [this, blockAt] {
+        const RaycastResult aim = raycast(game.player.getEyePosition(), game.player.camera.getFront(), PLAYER_REACH, game.world, RayStop::TARGETABLE);
+        targetBlock = glm::ivec3(aim.hitVoxel);
+        if (!isWheat(blockAt(targetBlock))) {
+            fail(std::string("Nothing was sown, aiming at ") + infoOf(blockAt(targetBlock)).name + " on " + infoOf(blockAt(targetBlock - glm::ivec3(0, 1, 0))).name
+                 + ", " + std::to_string(glm::distance(game.player.getEyePosition(), aim.hitVoxel)) + " away" + (aim.hit ? "" : ", too far"));
+        }
+        metrics["seeds"] = game.playerState.inventory.countOf(itemOf(Block::WHEAT_1));
+    });
+    addScreenshot("sown");
+    addWaitFor("ripe", 30.0, [this, blockAt] { return blockAt(targetBlock) == Block::WHEAT_4; });
+    addScreenshot("ripe");
+    addAction("look at it", [this] { lookAt(glm::vec3(targetBlock) + 0.5f); });
+    addHoldInput(PlayerInput::BREAK, 0.3);
+    addWaitFor("harvest", 8.0, [this] {
+        for (const EntityPose& pose : game.entities.getPoses()) if (pose.type == EntityType::ITEM) lookAt(pose.position);
+        input = PlayerInput::FORWARD;
+        return game.playerState.inventory.countOf(Item::WHEAT) == 1 && game.playerState.inventory.countOf(itemOf(Block::WHEAT_1)) > metrics["seeds"];
+    });
+    addAction("stand", [this] { input = 0; });
+    addScreenshot("harvest");
 }
 
 // Compares the picture of the map with the land itself, before and after a flight, and after building something.

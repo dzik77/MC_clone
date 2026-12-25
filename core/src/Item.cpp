@@ -27,6 +27,8 @@ namespace {
         set(Item::RAW_MEAT, {"Raw meat", T::raw_meat, 64, ToolKind::NONE, 0, 2});
         set(Item::COOKED_MEAT, {"Cooked meat", T::cooked_meat, 64, ToolKind::NONE, 0, 8});
         set(Item::BONE, {"Bone", T::bone});
+        set(Item::WHEAT, {"Wheat", T::wheat});
+        set(Item::BREAD, {"Bread", T::bread, 64, ToolKind::NONE, 0, 6});
         set(Item::BUCKET, {"Bucket", T::bucket, 1});
         set(Item::WATER_BUCKET, {"Bucket of water", T::water_bucket, 1});
 
@@ -55,6 +57,7 @@ namespace {
             const BlockInfo& block = infoOf(static_cast<Block>(i));
             items[i] = {block.name, block.side};
         }
+        items[static_cast<int>(Block::WHEAT_1)].texture = Texture::seeds; // in the hand they are not a plant yet
         return items;
     }();
 
@@ -68,7 +71,7 @@ const ItemInfo& infoOf(Item item) {
 }
 
 bool isKnownItem(Item item) {
-    if (isBlockItem(item)) return isKnownBlock(blockOf(item)) && isTargetable(blockOf(item)) && !isPortal(blockOf(item));
+    if (isBlockItem(item)) return isKnownBlock(blockOf(item)) && isTargetable(blockOf(item)) && !isPortal(blockOf(item)) && (!isWheat(blockOf(item)) || blockOf(item) == Block::WHEAT_1);
     return item >= Item::STICK && item < Item::END;
 }
 
@@ -104,6 +107,10 @@ Item dropOf(Block block, Item tool) {
         case Block::DIAMOND_ORE: return Item::DIAMOND;
         case Block::EMERALD_ORE: return Item::EMERALD;
         case Block::DEAD_BUSH: return Item::STICK;
+        case Block::WHEAT_1:
+        case Block::WHEAT_2:
+        case Block::WHEAT_3: return itemOf(Block::WHEAT_1);
+        case Block::WHEAT_4: return Item::WHEAT; // and the server adds seeds
         case Block::GLASS:
         case Block::ICE:
         case Block::TALL_GRASS:

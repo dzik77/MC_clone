@@ -61,3 +61,5 @@ Times are in milliseconds, lower is better.
 | phase 7, measured again at the same time | integrated GPU | 5.75 | 5.89 | 5.52 | 8.85 | 1.67 | 1.2 | 219 | 150 | 0.00 / 0.60 | 145 | 5449 |
 | phase 8 after the review | RTX 5060 | 0.74 | 0.80 | 0.72 | 0.92 | 0.30 | 1.2 | 357 | 150 | 0.00 / 0.65 | 147 | 5457 |
 | phase 8 after the review | server, 16 bots | | | | | | | | | 0.15 / 0.85 | 160 | 5446 |
+| 9.1 farming | RTX 5060 | 0.74 | 0.80 | 0.72 | 0.92 | 0.30 | 1.2 | 359 | 150 | 0.00 / 0.68 | 147 | 5457 |
+| 9.1 farming | server, 16 bots | | | | | | | | | 0.17 / 0.88 | 160 | 5446 |

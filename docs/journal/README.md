@@ -65,6 +65,7 @@ Every step was measured, see [benchmarks.md](benchmarks.md).
 | 6 Distance | [6.1 and 6.2 Land up to the horizon](6.1-6.2-land-to-the-horizon.md) |
 | 7 The quiet places | [Offices, pools, street, strangers](7-the-quiet-places.md) |
 | 8 Extras | [8.1 Particles](8.1-particles.md) · [8.2 More creatures](8.2-more-creatures.md) · [8.3 Ruins and villages](8.3-ruins-and-villages.md) · [8.4 Flowing water](8.4-flowing-water.md) · [8.5 Chat](8.5-chat.md) · [8.6 A map](8.6-map.md) |
+| 9 My own ideas | [9.1 Farming](9.1-farming.md) |
 
 All measurements: [benchmarks.md](benchmarks.md)
 

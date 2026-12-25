@@ -61,6 +61,8 @@ class World : public IWorldAccessor {
 
         // IWorldAccessor
         Block getBlockAt(const glm::ivec3& position) const override;
+        // For looking at many blocks of one column: finds the column only once. Null if it is not generated.
+        const ColumnBlocks* findColumn(glm::ivec2 columnPosition) const;
         void updateBlock(glm::ivec3 position, Block block) override;
 
     private:

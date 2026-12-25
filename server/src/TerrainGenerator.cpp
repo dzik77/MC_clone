@@ -979,12 +979,13 @@ void TerrainGenerator::addVillage(ColumnWork& work) const {
         } else if (isField) {
             // Rows along the longer side, with a ditch in the middle
             const bool isLongX = size.x > size.y;
-            const Block crop = building.random % 3 == 0 ? Block::FERN : building.random % 3 == 1 ? Block::REEDS : Block::BUTTERCUP;
+            const bool isWheatField = building.random % 4 < 2;
+            const Block other = building.random % 4 == 2 ? Block::FERN : Block::REEDS;
             for (int z = low.y; z <= high.y; z++) for (int x = low.x; x <= high.x; x++) {
                 const bool isEdge = x == low.x || x == high.x || z == low.y || z == high.y;
                 const int row = isLongX ? z - low.y : x - low.x;
                 put(x, floor, z, isEdge ? style.log : row == 3 ? Block::WATER : Block::MUD);
-                if (!isEdge && row != 3 && hashCell(x, z, 13) % 6 != 0) put(x, floor + 1, z, crop);
+                if (!isEdge && row != 3 && hashCell(x, z, 13) % 6 != 0) put(x, floor + 1, z, isWheatField ? static_cast<Block>(static_cast<int>(Block::WHEAT_2) + hashCell(x, z, 14) % 3) : other);
             }
         } else if (building.kind == Village::Kind::TOWER) {
             constexpr int TOP = 11;

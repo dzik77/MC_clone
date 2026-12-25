@@ -74,6 +74,7 @@ void Server::run() {
         save.worldTime++;
         for (auto& [id, player] : players) updatePlayer(id, player);
         if (currentTick % TICKS_BETWEEN_WATER_STEPS == 0) updateWater();
+        growWheat();
         if (options.hasCreatures || options.hasStrangers || !creatures.getAll().empty()) updateCreatures();
         for (auto& [id, player] : players) sendPlayerChanges(player);
         if (currentTick % TICKS_BETWEEN_ENTITY_STATES == 0) sendEntities();
@@ -347,6 +348,37 @@ void Server::updateWater() {
             const Block now = world.getBlockAt(position);
             if (needsGround(now) && !isWater(now)) breakBlock(dimension, position, Item::NONE, true); // a torch is washed away
             changeBlock(dimension, position, block);
+        }
+    }
+}
+
+// Looks at a few random places around each player in every tick. If there is wheat, it grows, or it does not. So nobody
+// has to remember where wheat was planted. A place is looked at about once in 36 seconds: near water wheat needs two minutes
+// to get ripe, in dry soil five.
+void Server::growWheat() {
+    constexpr int DISTANCE = 40, UP_DOWN = 12, PLACES = 3;
+    const auto randomInt = [&](int below) { return static_cast<int>(random() >> 7) % below; };
+    for (const auto& [id, player] : players) {
+        if (Dimension::isQuiet(player.dimension)) continue;
+        const World& world = worldOf(player);
+        const glm::ivec3 feet = glm::floor(player.position);
+        for (int i = 0; i < PLACES * options.growthSpeed; i++) {
+            glm::ivec3 place = feet + glm::ivec3(randomInt(2 * DISTANCE + 1) - DISTANCE, UP_DOWN, randomInt(2 * DISTANCE + 1) - DISTANCE);
+            const ColumnBlocks* column = world.findColumn(ChunkMath::columnOf(place));
+            if (!column) continue;
+            const glm::ivec3 local = ChunkMath::localPosition(place);
+            for (; place.y >= feet.y - UP_DOWN; place.y--) {
+                if (!ChunkMath::isInsideHeight(place.y)) continue;
+                const Block block = column->get(local.x, place.y, local.z);
+                if (!isWheat(block) || block == Block::WHEAT_4) continue;
+                bool isWet = false;
+                for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
+                    const glm::ivec3 ground = place + glm::ivec3(x, -1, z);
+                    isWet = isWet || (world.isGenerated(ChunkMath::columnOf(ground)) && isWater(world.getBlockAt(ground)));
+                }
+                if (randomInt(100) < (isWet ? 90 : 36)) changeBlock(player.dimension, place, static_cast<Block>(static_cast<int>(block) + 1));
+                break;
+            }
         }
     }
 }

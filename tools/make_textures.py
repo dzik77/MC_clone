@@ -552,6 +552,48 @@ def bucket(inside, light):
                               {"k": "3c3f45", "a": "9a9ea6", "b": "b9bdc4", "w": "f2f4f6", "m": "c8ccd2", "d": "84888f", "i": inside, "j": light}, 2, 2)
 
 
+def stalks(height, stem, ear):
+    """Stalks side by side. The ripe ones end in an ear."""
+    def draw(rng):
+        image = empty()
+        for x in range(1, 16, 2):
+            top = height - int(rng.integers(0, 3 if height > 5 else 2))
+            lean = int(rng.integers(-1, 2)) if height > 5 else 0
+            for i in range(top):
+                column = min(15, max(0, x + (lean if i > top * 0.6 else 0)))
+                isEar = ear is not None and i >= top - 5
+                color = np.array(ear if isEar else stem) * (0.72 + 0.28 * i / max(1, height)) + rng.integers(-10, 11)
+                image[15 - i, column] = [*np.clip(color, 0, 255), 255]
+                if isEar and (i + x) % 2 == 0 and column < 15:
+                    image[15 - i, column + 1] = [*np.clip(color * 0.86, 0, 255), 255]
+        return image
+    return draw
+
+
+add("wheat_1", stalks(4, (96, 168, 62), None))
+add("wheat_2", stalks(8, (92, 160, 58), None))
+add("wheat_3", stalks(12, (132, 166, 62), None))
+add("wheat_4", stalks(15, (196, 160, 72), (232, 192, 92)))
+
+
+@tile
+def wheat(rng):
+    return sprite(["....e..e...e", "...eEeeEe.eE", "....eEeEeeEe", "...eEeEeEeE.", "....eseEesE.", ".....sses...", ".....tttt...", "......sss...", ".....ssss...", "....ss.ss...", "...ss..s.s..", "...s...s...."],
+                  {"e": "f0cf74", "E": "c99a3c", "s": "b98f45", "t": "7a4f2a"}, 2, 2)
+
+
+@tile
+def seeds(rng):
+    return sprite([".....kk....", "....kswk...", ".kk..kdk...", "kswk..k.kk.", ".kdk...kswk", "..k.kk..kdk", "...kswk..k.", ".kk.kdk....", "kswk.k.kk..", ".kdk..kswk.", "..k....kdk.", "........k.."],
+                  {"k": "4a5a1c", "s": "b9c45a", "w": "e6ec9c", "d": "8a9a38"}, 2, 2)
+
+
+@tile
+def bread(rng):
+    return sprite(["....kkkkkk..", "..kkcccccckk", ".kccwccwccck", "kccwccwcccbk", "kcccccccccbk", "kbccccccbbk.", ".kbbbbbbkk..", "..kkkkkk...."],
+                  {"k": "5f3515", "c": "d08a3e", "w": "f3c987", "b": "a5652a"}, 4, 2)
+
+
 add("bucket", bucket("55585f", "62666d"))
 add("water_bucket", bucket("2f68d8", "7fb0ff"))
 

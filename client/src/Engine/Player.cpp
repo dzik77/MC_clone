@@ -179,7 +179,7 @@ void Player::placeBlock(const RaycastResult& aim, PlayerState& state) {
     const glm::ivec3 position(place);
     if (isSolid(block) && AABB{place, place + glm::vec3(1.0f)}.intersects(boundingBox)) return;
     if (!isReplaceable(worldAccessor->getBlockAt(position))) return;
-    if (needsGround(block) && !isOpaque(worldAccessor->getBlockAt(position - glm::ivec3(0, 1, 0)))) return;
+    if (needsGround(block) && !carries(worldAccessor->getBlockAt(position - glm::ivec3(0, 1, 0)), block)) return;
     swing = 1.0f;
     actions.push_back({HandAction::Kind::PLACE, position, block});
     worldAccessor->updateBlock(position, block);

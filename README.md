@@ -31,6 +31,7 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Menu główne, gra jednoosobowa (serwer uruchamia się sam) i wieloosobowa, ustawienia, pauza
 - Tryb przetrwania i kreatywny; ekwipunek z 36 miejscami, crafting, narzędzia, zdrowie
 - Mapa okolicy w rogu ekranu, wiadra na wodę
+- Uprawa pszenicy: nasiona z wysokiej trawy, szybszy wzrost przy wodzie, chleb
 - Kopanie trwa zależnie od bloku i narzędzia, bloki wypadają jako przedmioty; o wszystkim decyduje serwer
 
 **Renderowanie**

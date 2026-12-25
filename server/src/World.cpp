@@ -333,6 +333,11 @@ Block World::getBlockAt(const glm::ivec3& position) const {
     return it->second.blocks.get(local.x, local.y, local.z);
 }
 
+const ColumnBlocks* World::findColumn(glm::ivec2 columnPosition) const {
+    const auto it = columns.find(columnPosition);
+    return it != columns.end() && it->second.isGenerated ? &it->second.blocks : nullptr;
+}
+
 void World::updateBlock(glm::ivec3 position, Block block) {
     if (!ChunkMath::isInsideHeight(position.y)) return;
     const glm::ivec2 columnPosition = ChunkMath::columnOf(position);
