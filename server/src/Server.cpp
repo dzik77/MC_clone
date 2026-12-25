@@ -68,7 +68,9 @@ void Server::run() {
             // confirms anything is cut off.
             const size_t queued = enet_list_size(&player.peer->outgoingSendReliableCommands) + enet_list_size(&player.peer->outgoingCommands);
             if (queued > MAX_QUEUED_COMMANDS) enet_peer_disconnect(player.peer, 0);
-            else if (queued < PAUSE_QUEUED_COMMANDS) updateStreaming(id, player);
+            // A slow line gets a shorter queue, or everything else would wait for seconds behind the columns.
+            else if (queued < std::max(LEAST_QUEUED_COMMANDS, PAUSE_QUEUED_COMMANDS * player.peer->windowSize / LARGEST_WINDOW)) updateStreaming(id, player);
+            if (currentTick % TICKS_BETWEEN_LINE_CHECKS == 0) adaptToLine(player);
         }
         sendColumns();
         save.worldTime++;
@@ -513,6 +515,23 @@ void Server::sendEntities() {
         }
         flush();
     }
+}
+
+// ENet keeps up to 64 KB on the way to a player at any time. The router in front of a slow line cannot hold that much and
+// throws the rest away, again and again, until ENet gives up the connection. So this does what TCP does: less at once when
+// much gets lost, and slowly more when not. A few lost packets are normal, on a radio link for example, and no reason to
+// slow down. A fast line stays at the maximum.
+void Server::adaptToLine(Player& player) {
+    const ENetPeer& peer = *player.peer;
+    const uint32_t lostBefore = std::exchange(player.packetsLost, peer.packetsLost), sentBefore = std::exchange(player.packetsSent, peer.packetsSent);
+    // ENet starts both counts from zero every ten seconds.
+    const bool isNewCount = peer.packetsSent < sentBefore || peer.packetsLost < lostBefore;
+    const uint32_t lost = peer.packetsLost - (isNewCount ? 0 : lostBefore), sent = peer.packetsSent - (isNewCount ? 0 : sentBefore);
+    enet_uint32& window = player.peer->windowSize;
+    // On a very busy computer late answers count as lost too. Waiting for a second check would sort that out, but it is
+    // too late for a router with little room: ENet gives up after a few losses in a row.
+    if (lost > MOST_LOST && lost * 100 > sent * MOST_PERCENT_LOST) window = std::max(SMALLEST_WINDOW, window * 7 / 10);
+    else window = std::min(LARGEST_WINDOW, window + WINDOW_GROWTH);
 }
 
 void Server::updateStreaming(PlayerId id, Player& player) {

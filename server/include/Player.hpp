@@ -21,6 +21,7 @@ struct Player {
     std::optional<glm::vec3> enteredPortal; // where a move of this tick went into a door
     Creepiness creepiness = Creepiness::RARE;
     uint32_t lastProcessedInputSequenceID = 0;
+    uint32_t packetsLost = 0, packetsSent = 0; // when the line was looked at last, see Server::adaptToLine
     int packetsThisTick = 0, movesThisTick = 0;
     uint8_t teleportCount = 0; // moves with another count are from before the last teleport
 

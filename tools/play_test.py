@@ -50,6 +50,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=30, help="length of a run without a client")
     parser.add_argument("--timeout", type=float, default=240)
     parser.add_argument("--world", default="", help="folder of the saved world; empty saves nothing")
+    parser.add_argument("--line", help="play over a slow line: kbit/s, or kbit/s,buffer in ms,percent lost. See slow_line.py")
     parser.add_argument("--client-args", default="", help="extra options for the client")
     parser.add_argument("--server-args", default="", help="extra options for the server")
     args = parser.parse_args()
@@ -82,9 +83,15 @@ def main():
                 bots = subprocess.Popen([build / "bot_app", "--port", str(port), "--count", str(args.bots)],
                                         cwd=build, stdout=bot_log, stderr=subprocess.STDOUT)
                 running.append((bots, "bots"))
+            client_port = port
+            if args.line:
+                client_port = free_port()
+                line = subprocess.Popen([sys.executable, ROOT / "tools/slow_line.py", str(client_port), str(port), *args.line.split(",")])
+                running.append((line, "line"))
+                time.sleep(0.3)
             if args.scenario:
                 client = subprocess.Popen(
-                    [build / "client_app", "--port", str(port), "--test", args.scenario, "--out", out, *args.client_args.split()],
+                    [build / "client_app", "--port", str(client_port), "--test", args.scenario, "--out", out, *args.client_args.split()],
                     cwd=build, env=environment, stdout=client_log, stderr=subprocess.STDOUT)
                 running.append((client, "client"))
                 try:

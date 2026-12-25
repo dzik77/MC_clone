@@ -63,6 +63,7 @@ sanitizers() {
 play "movement at different frame rates" movement movement
 play "other players" players players --bots 6
 play "a long flight" travel travel
+play "joining over a bad line" look bad-line --line 20000,8 # its router can hold only 20 KB
 finish
 play "a flight faster than the world is made" travel travel-fast --client-args "--speed 200"
 finish

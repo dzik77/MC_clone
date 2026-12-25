@@ -73,10 +73,11 @@ The owner asked for this before midnight: when the plan is finished, go on until
 
 - [x] 9.1 Farming: the villages have fields already, water can irrigate them, and food only came from animals and apples
 - [x] 9.2 Beds: a night could only be waited out, and dying always sent you back to the start of the world
+- [x] 9.3 Slow lines: the one thing that was parked. Somebody with a slow connection could not join at all
 
 ## Parked
 
-Joining over a line of 2 Mbit/s, see the journal.
+Nothing. Joining over 2 Mbit/s was here until 9.3.
 
 ## How to work on this
 

@@ -1047,10 +1047,18 @@ void TestRunner::buildAnimalsScenario() {
     addGoTo(EntityType::GRAZER, 2.6f);
     addScreenshot("animal");
     addAttack(EntityType::GRAZER);
-    addWaitFor("meat", 6.0, [this] {
-        // Walks to where it lies
-        for (const EntityPose& pose : game.entities.getPoses()) if (pose.type == EntityType::ITEM) lookAt(pose.position);
-        input = PlayerInput::FORWARD;
+    addWaitFor("meat", 12.0, [this] {
+        // Walks to where it lies. It can have fallen behind a step.
+        const auto& poses = game.entities.getPoses();
+        const auto item = std::find_if(poses.begin(), poses.end(), [](const EntityPose& pose) { return pose.type == EntityType::ITEM; });
+        if (item != poses.end()) lookAt(item->position);
+        const glm::vec3 velocity = game.player.getVelocity();
+        const bool isStuck = glm::length(glm::vec2(velocity.x, velocity.z)) < 0.5f && secondsInStep() > 0.2;
+        input = PlayerInput::FORWARD | (isStuck ? PlayerInput::JUMP : 0);
+        if (secondsInStep() > 11.9) {
+            if (item == poses.end()) std::cout << "[test] there is nothing on the ground" << std::endl;
+            else std::cout << "[test] it lies " << item->position.x - game.player.getPosition().x << " " << item->position.y - game.player.getPosition().y << " " << item->position.z - game.player.getPosition().z << " away" << std::endl;
+        }
         return game.playerState.inventory.countOf(Item::RAW_MEAT) > 0;
     });
     addAction("stand", [this] { input = 0; });

@@ -82,6 +82,7 @@ An independent reader checked phase 6 and found these. All were checked again an
 - A damaged tile with a huge position is refused, and the reason why a local world did not start can no longer get lost.
 
 Not solved: joining over a line of 2 Mbit/s still fails, see "Parked" in the [journal](README.md). 4 Mbit/s works (52 seconds).
+(Solved later, see [9.3](9.3-slow-lines.md).)
 
 ## Good to know
 

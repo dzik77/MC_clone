@@ -65,7 +65,7 @@ Every step was measured, see [benchmarks.md](benchmarks.md).
 | 6 Distance | [6.1 and 6.2 Land up to the horizon](6.1-6.2-land-to-the-horizon.md) |
 | 7 The quiet places | [Offices, pools, street, strangers](7-the-quiet-places.md) |
 | 8 Extras | [8.1 Particles](8.1-particles.md) · [8.2 More creatures](8.2-more-creatures.md) · [8.3 Ruins and villages](8.3-ruins-and-villages.md) · [8.4 Flowing water](8.4-flowing-water.md) · [8.5 Chat](8.5-chat.md) · [8.6 A map](8.6-map.md) |
-| 9 My own ideas | [9.1 Farming](9.1-farming.md) · [9.2 Beds](9.2-beds.md) |
+| 9 My own ideas | [9.1 Farming](9.1-farming.md) · [9.2 Beds](9.2-beds.md) · [9.3 Slow lines](9.3-slow-lines.md) |
 
 All measurements: [benchmarks.md](benchmarks.md)
 
@@ -74,12 +74,11 @@ All measurements: [benchmarks.md](benchmarks.md)
 - **Sound.** There is none at all, and it would change more than any new block: steps, water, rain, the hum of the lamps in the offices. It
   needs one more library (miniaudio is a single file) and your decision, because the plan allowed no new ones.
 - Merge `overnight` into `main` when you are happy with it. I left that to you.
-- Then: a furnace, doors that open, beds, a boat.
+- Then: a furnace, doors that open, a boat.
 
 ## Parked
 
-- **Joining over 2 Mbit/s.** The world is about 20 MB, and while it loads the connection breaks off (after 30 seconds, with longer time
-  limits after 85). At 4 Mbit/s it works. The next thing to try: send fewer columns at once when packets get lost.
+Nothing at the moment. The slow line that was parked here works since [9.3](9.3-slow-lines.md).
 
 ## Good to know
 

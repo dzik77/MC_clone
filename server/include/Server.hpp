@@ -105,6 +105,7 @@ class Server{
         // The parts of a tick
         std::chrono::steady_clock::duration receivePacketsUntil(std::chrono::steady_clock::time_point end);
         void handleEvent(ENetEvent& event);
+        static void adaptToLine(Player& player);
         void updateStreaming(PlayerId id, Player& player);
         void sendColumns();
         void sendEntities();
@@ -158,7 +159,9 @@ class Server{
         static constexpr uint32_t TICKS_BETWEEN_WATER_STEPS = 10;
         static constexpr uint32_t TICKS_BETWEEN_SAVES = 10 * TARGET_TPS;
         // Pieces of packets waiting for one player. A column is about three.
-        static constexpr size_t PAUSE_QUEUED_COMMANDS = 1000, MAX_QUEUED_COMMANDS = 50000;
+        static constexpr uint32_t SMALLEST_WINDOW = 8 * 1024, LARGEST_WINDOW = ENET_PROTOCOL_MAXIMUM_WINDOW_SIZE, WINDOW_GROWTH = 1024; // bytes
+        static constexpr uint32_t TICKS_BETWEEN_LINE_CHECKS = 15, MOST_PERCENT_LOST = 5, MOST_LOST = 2;
+        static constexpr size_t PAUSE_QUEUED_COMMANDS = 1000, LEAST_QUEUED_COMMANDS = 100, MAX_QUEUED_COMMANDS = 50000;
         static constexpr float ENTITY_VIEW_DISTANCE = 160.0f; // blocks
 
 };

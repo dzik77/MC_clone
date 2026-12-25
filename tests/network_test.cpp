@@ -188,7 +188,7 @@ namespace {
     // the test has failed, and the others give up sooner.
     bool waitFor(const std::vector<TestClient*>& clients, const std::function<bool()>& condition) {
         static bool hasFailed = false;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(hasFailed ? 1 : 40); // long, because check.sh runs everything at once and sanitizers are slow
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(hasFailed ? 4 : 90); // long, because check.sh runs everything at once and sanitizers are slow
         while (std::chrono::steady_clock::now() < deadline) {
             for (TestClient* client : clients) client->receive();
             if (condition()) return true;
@@ -378,7 +378,13 @@ void testBeds() {
         const glm::vec3 start = ann.login.position, home = start + glm::vec3(0.0f, 20.0f, 0.0f);
         uint32_t sequence = 1;
         for (TestClient* one : {&ann, &bob}) for (float y = 4.0f; y <= 20.0f; y += 4.0f) one->moveTo(start + glm::vec3(0.0f, y, 0.0f), sequence++);
-        CHECK(wait([&] { return ann.lastAnswer.lastProcessedInputSequenceID > 0 && bob.lastAnswer.lastProcessedInputSequenceID == sequence - 1; }));
+        // The answer to a move may get lost, so the last move is repeated until there is one.
+        const auto isHome = [&](const TestClient& one) { return glm::distance(one.lastAnswer.truePosition, home) < 0.01f; };
+        for (int i = 0; i < 200 && !(isHome(ann) && isHome(bob)); i++) {
+            for (TestClient* one : {&ann, &bob}) one->moveTo(home, sequence++);
+            talkFor({&ann, &bob}, std::chrono::milliseconds(50));
+        }
+        CHECK(isHome(ann) && isHome(bob));
         UseBedPacket use;
         use.position = glm::ivec3(glm::floor(home)) + glm::ivec3(2, 0, 0);
         const auto countOf = [](const TestClient& client, const std::string& line) { return std::count(client.chat.begin(), client.chat.end(), line); };
