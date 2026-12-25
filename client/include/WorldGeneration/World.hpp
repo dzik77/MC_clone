@@ -1,6 +1,7 @@
 #pragma once
 #include <ChunkMath.hpp>
 #include <IWorldAccesor.hpp>
+#include <Engine/Networking.hpp>
 #include <PacketType.hpp>
 #include <WorldGeneration/Chunk.hpp>
 #include <WorldGeneration/MeshWorkers.hpp>
@@ -28,7 +29,7 @@ class World : public IWorldAccessor {
         void stopMeshGenerationThreads() { meshWorkers.stop(); }
 
         // Streaming
-        std::queue<ChunkPacket> receivedChunks;
+        std::queue<ReceivedSection> receivedChunks;
         void loadChunks(glm::vec3 playerPosition);
         void loadTerrain();
         void unloadChunkColumn(glm::ivec2 chunkColumnPos);
@@ -66,12 +67,7 @@ class World : public IWorldAccessor {
         int timeStamp = 0; // grows with every mesh job, so workers can tell old jobs from new ones
         std::stack<glm::ivec2> chunksToGenerateMesh; // columns that just became complete
         ankerl::unordered_dense::set<glm::ivec2, IVec2Hash> chunksGeneratedOnEdge; // their neighbours, meshed again
-        MeshJob createMeshJob(const std::shared_ptr<ChunkColumn>& column, glm::ivec2 position, int height, bool priority);
+        MeshJob createMeshJob(glm::ivec3 position, bool priority);
         void queueColumnForMeshing(glm::ivec2 position);
         void regenerateMeshForChunk(glm::ivec3 position);
-
-        // Columns the server told us to unload. A mesh job may still hold one, so they are removed
-        // as soon as nobody else does.
-        std::vector<glm::ivec2> pendingChunkUnloads;
-        void processPendingUnloads();
 };

@@ -25,7 +25,7 @@ Block World::getBlockAt(const glm::ivec3& position) const {
     auto it = chunkColumn.find(ChunkMath::columnOf(position));
     if (it == chunkColumn.end()) return Block::AIR;
     const glm::ivec3 local = ChunkMath::localPosition(position);
-    return it->second->blocks[local.x][local.y][local.z];
+    return it->second->blocks.get(local.x, local.y, local.z);
 }
 
 void World::updateBlock(glm::ivec3 position, Block block) {
@@ -36,28 +36,22 @@ void World::updateBlock(glm::ivec3 position, Block block) {
     if (it == chunkColumn.end()) return;
 
     const glm::ivec3 local = ChunkMath::localPosition(position);
-    Block& stored = it->second->blocks[local.x][local.y][local.z];
-    if (stored == block) return;
-    stored = block;
+    if (it->second->blocks.get(local.x, local.y, local.z) == block) return;
+    it->second->blocks.set(local.x, local.y, local.z, block);
 
-    // A block at the edge of its section also changes which faces the neighbour shows.
-    const glm::ivec3 chunkPos(column.x, position.y / WorldConfig::CHUNK_SIZE, column.y);
-    const int localY = position.y % WorldConfig::CHUNK_SIZE;
-    regenerateMeshForChunk(chunkPos);
-    if (local.x == 0){
-        regenerateMeshForChunk({chunkPos.x-1, chunkPos.y, chunkPos.z});
-    } else if (local.x == WorldConfig::CHUNK_SIZE-1){
-        regenerateMeshForChunk({chunkPos.x+1, chunkPos.y, chunkPos.z});
-    }
-    if (local.z == 0){
-        regenerateMeshForChunk({chunkPos.x, chunkPos.y, chunkPos.z-1});
-    } else if (local.z == WorldConfig::CHUNK_SIZE-1){
-        regenerateMeshForChunk({chunkPos.x, chunkPos.y, chunkPos.z+1});
-    }
-    if (localY == 0){
-        regenerateMeshForChunk({chunkPos.x, chunkPos.y-1, chunkPos.z});
-    } else if (localY == WorldConfig::CHUNK_SIZE-1){
-        regenerateMeshForChunk({chunkPos.x, chunkPos.y+1, chunkPos.z});
+    // A block at the edge of its section also changes the faces and shadows of the sections next to it.
+    // At a corner of the section that can be up to seven others.
+    const glm::ivec3 low = glm::ivec3(local.x, position.y % WorldConfig::CHUNK_SIZE, local.z);
+    const glm::ivec3 section(column.x, position.y / WorldConfig::CHUNK_SIZE, column.y);
+    auto touches = [](int coordinate, int offset) {
+        return offset == 0 || (offset < 0 ? coordinate == 0 : coordinate == WorldConfig::CHUNK_SIZE - 1);
+    };
+    for (int dx = -1; dx <= 1; dx++) {
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (touches(low.x, dx) && touches(low.y, dy) && touches(low.z, dz)) regenerateMeshForChunk(section + glm::ivec3(dx, dy, dz));
+            }
+        }
     }
 
 }
@@ -68,10 +62,6 @@ void World::updateBlock(glm::ivec3 position, Block block) {
 
 void World::loadChunks(glm::vec3 playerPosition) {
 
-    // The server decides what to unload, so that both sides always agree on what is loaded.
-    // This runs every frame, so an unload also finishes while the player stands still.
-    processPendingUnloads();
-
     const glm::ivec2 center = ChunkMath::columnOf(playerPosition);
     if (center == lastPlayerChunkPosition && chunkColumn.contains(center)) return;
     lastPlayerChunkPosition = center;
@@ -79,7 +69,7 @@ void World::loadChunks(glm::vec3 playerPosition) {
     for (auto offset : chunksToLoadOffset) {
         const glm::ivec2 position = center + offset;
         if (chunkColumn.contains(position)) continue;
-        auto column = std::make_shared<ChunkColumn>(position, renderer.getAllocator());
+        auto column = std::make_unique<ChunkColumn>(position, renderer.getAllocator());
         renderer.addColumn(*column);
 #ifdef DEBUG
         column->debugState = ChunkColumn::ChunkDebugState::Requested;
@@ -93,18 +83,12 @@ void World::loadTerrain() {
 
     for (; !receivedChunks.empty(); receivedChunks.pop()) {
 
-        const ChunkPacket& packet = receivedChunks.front();
-        if (packet.y < 0 || packet.y >= WorldConfig::CHUNK_COLUMN_HEIGHT) continue;
-        auto it = chunkColumn.find({packet.x, packet.z});
+        ReceivedSection& received = receivedChunks.front();
+        if (received.y < 0 || received.y >= WorldConfig::CHUNK_COLUMN_HEIGHT) continue;
+        auto it = chunkColumn.find({received.x, received.z});
         if (it == chunkColumn.end()) continue;
 
-        for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++) {
-            for (int y = 0; y < WorldConfig::CHUNK_SIZE; y++) {
-                for (int z = 0; z < WorldConfig::CHUNK_SIZE; z++) {
-                    it->second->blocks[x][y + packet.y * WorldConfig::CHUNK_SIZE][z] = packet.chunkBlocks[x * WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_SIZE + y * WorldConfig::CHUNK_SIZE + z];
-                }
-            }
-        }
+        it->second->blocks.sections[received.y] = std::move(received.section);
         it->second->loadedChunks++;
         if (it->second->loadedChunks == WorldConfig::CHUNK_COLUMN_HEIGHT) {
             chunksToGenerateMesh.push(it->first);
@@ -116,49 +100,47 @@ void World::loadTerrain() {
 
 }
 
+// The server decides what to unload, so that both sides always agree on what is loaded.
 void World::unloadChunkColumn(glm::ivec2 chunkColumnPos) {
-    pendingChunkUnloads.push_back(chunkColumnPos);
-}
-
-void World::processPendingUnloads() {
-    std::erase_if(pendingChunkUnloads, [this](const glm::ivec2& position) {
-        auto it = chunkColumn.find(position);
-        if (it == chunkColumn.end()) return true;
-        if (it->second.use_count() > 1) return false; // a mesh job still reads it, try again next frame
-        renderer.removeColumn(*it->second);
-        chunkColumn.erase(it);
-        return true;
-    });
+    auto it = chunkColumn.find(chunkColumnPos);
+    if (it == chunkColumn.end()) return;
+    renderer.removeColumn(*it->second);
+    chunkColumn.erase(it);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Meshing and drawing
 // ---------------------------------------------------------------------------------------------
 
-MeshJob World::createMeshJob(const std::shared_ptr<ChunkColumn>& column, glm::ivec2 position, int height, bool priority) {
-    auto neighbour = [&](int dx, int dz) -> std::shared_ptr<ChunkColumn> {
-        auto it = chunkColumn.find(position + glm::ivec2(dx, dz));
-        return it == chunkColumn.end() ? nullptr : it->second;
-    };
-    return {column, height, neighbour(0, 1), neighbour(0, -1), neighbour(-1, 0), neighbour(1, 0), timeStamp++, priority};
+MeshJob World::createMeshJob(glm::ivec3 position, bool priority) {
+    MeshJob job{position, {}, timeStamp++, priority};
+    for (int dx = -1; dx <= 1; dx++) {
+        for (int dz = -1; dz <= 1; dz++) {
+            auto it = chunkColumn.find({position.x + dx, position.z + dz});
+            if (it == chunkColumn.end()) continue;
+            for (int dy = -1; dy <= 1; dy++) {
+                const int height = position.y + dy;
+                if (height < 0 || height >= WorldConfig::CHUNK_COLUMN_HEIGHT) continue;
+                job.blocks.at(dx, dy, dz) = it->second->blocks.sections[height];
+            }
+        }
+    }
+    return job;
 }
 
 void World::queueColumnForMeshing(glm::ivec2 position) {
-    auto it = chunkColumn.find(position);
-    if (it == chunkColumn.end()) return;
+    if (!chunkColumn.contains(position)) return;
     std::vector<MeshJob> jobs;
     for (int height = 0; height < WorldConfig::CHUNK_COLUMN_HEIGHT; height++) {
-        jobs.push_back(createMeshJob(it->second, position, height, false));
+        jobs.push_back(createMeshJob({position.x, height, position.y}, false));
     }
     meshWorkers.push(std::move(jobs));
 }
 
 void World::regenerateMeshForChunk(glm::ivec3 position) {
     if (position.y < 0 || position.y >= WorldConfig::CHUNK_COLUMN_HEIGHT) return;
-    const glm::ivec2 column(position.x, position.z);
-    auto it = chunkColumn.find(column);
-    if (it == chunkColumn.end()) return;
-    meshWorkers.pushFirst(createMeshJob(it->second, column, position.y, true));
+    if (!chunkColumn.contains({position.x, position.z})) return;
+    meshWorkers.pushFirst(createMeshJob(position, true));
 }
 
 void World::generateMesh() {
@@ -171,7 +153,8 @@ void World::generateMesh() {
         const glm::ivec2 position = chunksToGenerateMesh.top();
         queueColumnForMeshing(position);
         // Neighbours meshed earlier treated this column as air and drew walls towards it.
-        for (const glm::ivec2 offset : {glm::ivec2(-1, 0), glm::ivec2(1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)}) {
+        for (const glm::ivec2 offset : {glm::ivec2(-1, 0), glm::ivec2(1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1),
+                                        glm::ivec2(-1, -1), glm::ivec2(1, -1), glm::ivec2(-1, 1), glm::ivec2(1, 1)}) {
             if (chunkColumn.contains(position + offset)) chunksGeneratedOnEdge.insert(position + offset);
         }
     }
@@ -183,16 +166,17 @@ void World::generateMesh() {
 void World::uploadChunksToGPU() {
 
     for (int uploads = 0; uploads < MAX_UPLOADS_PER_FRAME;) {
-        const std::optional<glm::ivec3> position = meshWorkers.takeFinished();
-        if (!position) return;
-        auto it = chunkColumn.find({position->x, position->z});
+        const std::optional<MeshResult> result = meshWorkers.takeFinished();
+        if (!result) return;
+        const glm::ivec3 position = result->position;
+        auto it = chunkColumn.find({position.x, position.z});
         if (it == chunkColumn.end()) continue;
 
-        Chunk& chunk = it->second->chunks[position->y];
-        // When a worker is meshing this section again, it will also announce it again.
-        std::unique_lock<std::mutex> lock(chunk.meshMutex, std::try_to_lock);
-        if (!lock.owns_lock() || !chunk.hasMeshToUpload) continue;
-        renderer.uploadMesh(chunk);
+        // Workers can finish out of order. Never replace a newer mesh with an older one.
+        Chunk& chunk = it->second->chunks[position.y];
+        if (chunk.timeStamp > result->timestamp) continue;
+        chunk.timeStamp = result->timestamp;
+        renderer.uploadMesh(chunk, result->mesh);
         uploads++;
 
 #ifdef DEBUG

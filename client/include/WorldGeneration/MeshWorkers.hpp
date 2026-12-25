@@ -1,28 +1,30 @@
 #pragma once
-#include <WorldGeneration/Chunk.hpp>
+#include <WorldGeneration/ChunkMesher.hpp>
+#include <glm/glm.hpp>
 #include <condition_variable>
 #include <deque>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
 #include <vector>
 
-// One section to mesh, with the neighbours it needs. The shared pointers keep the columns alive
-// while a worker reads them.
+// One section to mesh. Sections never change, so the job is a snapshot: an edit that happens while
+// it waits creates a new job and does not disturb this one.
 struct MeshJob {
-    std::shared_ptr<ChunkColumn> chunkColumn;
-    int columnHeight;
-    std::shared_ptr<ChunkColumn> chunkColumn_Front;
-    std::shared_ptr<ChunkColumn> chunkColumn_Back;
-    std::shared_ptr<ChunkColumn> chunkColumn_Left;
-    std::shared_ptr<ChunkColumn> chunkColumn_Right;
+    glm::ivec3 position; // column x, height, column z
+    SectionNeighbourhood blocks;
     int timestamp;
     bool priority; // block edits jump the upload queue too, not just the mesh queue
 };
 
-// Threads that build meshes. The main thread puts jobs in and takes finished section positions
-// out; only the main thread may talk to OpenGL, so uploading stays there.
+struct MeshResult {
+    glm::ivec3 position;
+    int timestamp;
+    SectionMesh mesh;
+};
+
+// Threads that build meshes. The main thread puts jobs in and takes results out; only the main
+// thread may talk to OpenGL, so uploading stays there.
 class MeshWorkers {
     public:
 
@@ -35,8 +37,7 @@ class MeshWorkers {
         void pushFirst(MeshJob job); // before everything that is already waiting
         void wakeOne() { jobsAvailable.notify_one(); }
 
-        // Position of a section (column x, height, column z) whose mesh waits for upload.
-        std::optional<glm::ivec3> takeFinished();
+        std::optional<MeshResult> takeFinished();
 
         bool isIdle();
 
@@ -56,5 +57,5 @@ class MeshWorkers {
         std::condition_variable jobsAvailable;
 
         std::mutex finishedMutex; // protects the member below
-        std::deque<glm::ivec3> finished;
+        std::deque<MeshResult> finished;
 };

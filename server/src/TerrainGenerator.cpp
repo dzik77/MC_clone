@@ -71,8 +71,13 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
     vegetation->GenUniformGrid2D(vegetationBuffer.data(), noiseOriginX, noiseOriginZ, paddedSize, paddedSize, 1.f, 1.f, seed);
 
     auto result = std::make_shared<ChunkColumn>();
-    ChunkColumn& chunkColumn = *result;
-    chunkColumn.position = chunkColumnPosition;
+    result->position = chunkColumnPosition;
+    // Work on plain arrays and pack them at the end: changing packed sections block by block is slow.
+    std::vector<Section::Blocks> sections(WorldConfig::CHUNK_COLUMN_HEIGHT);
+    for (auto& section : sections) section.fill(Block::AIR);
+    auto blockAt = [&sections](int x, int y, int z) -> Block& {
+        return sections[y / Section::SIZE][Section::index(x, y % Section::SIZE, z)];
+    };
 
     // Combine the noise values to determine the final height of each column in the chunk
     for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++){
@@ -85,7 +90,7 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
             height = std::clamp(height, 1, WorldConfig::MAX_HEIGHT - 1);
             int fillHeight = std::max(height, waterLevel);
             for (int y = 0; y <= fillHeight; y++){
-                chunkColumn.blocks[x][y][z] = getBlockFromHeight(y, height);
+                blockAt(x, y, z) = getBlockFromHeight(y, height);
             }
         }
     }
@@ -95,8 +100,8 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
 
     auto setBlockIfAir = [&](int x, int y, int z, Block block) {
         if (x < borderMargin || x >= paddedSize - borderMargin || z < borderMargin || z >= paddedSize - borderMargin || y < 0 || y >= WorldConfig::CHUNK_COLUMN_HEIGHT* WorldConfig::CHUNK_SIZE) return;
-        if (chunkColumn.blocks[x - borderMargin][y][z - borderMargin] == Block::AIR) {
-            chunkColumn.blocks[x - borderMargin][y][z - borderMargin] = block;
+        if (blockAt(x - borderMargin, y, z - borderMargin) == Block::AIR) {
+            blockAt(x - borderMargin, y, z - borderMargin) = block;
         }
     };
 
@@ -156,6 +161,7 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
         }
     }
 
+    for (size_t i = 0; i < sections.size(); i++) result->blocks.sections[i] = Section::fromBlocks(sections[i]);
     return result;
 
 }

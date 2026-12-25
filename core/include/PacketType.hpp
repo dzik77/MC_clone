@@ -21,17 +21,8 @@ enum class PacketType : uint8_t {
 // corrections), channel 1 what may get lost because a newer one follows (moves).
 #pragma pack(push, 1)
 
-// In-memory, fully decompressed representation of one vertical chunk (used internally by the
-// received-chunks queue and world loading code). This is NOT the wire format anymore -- see
-// ChunkPacketHeader + ChunkCompression.hpp for the compressed bytes actually sent over the network.
-struct ChunkPacket {
-    const PacketType type = PacketType::Chunk;
-    int32_t x,y,z;
-    Block chunkBlocks[WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT * WorldConfig::CHUNK_SIZE];
-};
-
 // Fixed-size header sent on the wire for PacketType::Chunk, immediately followed by a
-// variable-length compressed body (see ChunkCompression::encodeChunk/decodeChunk).
+// variable-length compressed body (see ChunkCompression::encodeSection).
 struct ChunkPacketHeader {
     const PacketType type = PacketType::Chunk;
     int32_t x,y,z;

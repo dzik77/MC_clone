@@ -27,7 +27,7 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 1.3 The guide
 - [x] 1.4 Comments
 - [x] 1.5 README
-- [ ] 2.1 Compact chunk storage
+- [x] 2.1 Compact chunk storage
 - [ ] 2.2 One worker pool
 - [ ] 2.3 Smaller geometry
 - [ ] 2.4 Culling, fences, diagonal neighbours

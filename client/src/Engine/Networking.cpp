@@ -2,6 +2,7 @@
 #include <Engine/Player.hpp>
 #include <WorldGeneration/World.hpp>
 #include <ChunkCompression.hpp>
+#include <cstring>
 
 Networking::Networking() : client(nullptr), serverPeer(nullptr), receivedChunks(nullptr), player(nullptr), worldAccessor(nullptr) {}
 
@@ -11,7 +12,7 @@ Networking::~Networking() {
     }
 }
 
-void Networking::initialize(std::queue<ChunkPacket> &receivedChunks, Player &player, World &worldAccessor) {
+void Networking::initialize(std::queue<ReceivedSection> &receivedChunks, Player &player, World &worldAccessor) {
     this->receivedChunks = &receivedChunks;
     this->player = &player;
     this->worldAccessor = &worldAccessor;
@@ -133,15 +134,14 @@ void Networking::handleEvents(ENetEvent& event) {
                 std::cerr << "Warning: Invalid ChunkPacket length: " << event.packet->dataLength << std::endl;
                 break;
             }
-            ChunkPacketHeader* header = reinterpret_cast<ChunkPacketHeader*>(event.packet->data);
-            ChunkPacket chunkPacket;
-            chunkPacket.x = header->x;
-            chunkPacket.y = header->y;
-            chunkPacket.z = header->z;
-            ChunkCompression::decodeChunk(event.packet->data + sizeof(ChunkPacketHeader),
-                                           event.packet->dataLength - sizeof(ChunkPacketHeader),
-                                           chunkPacket.chunkBlocks);
-            receivedChunks->push(chunkPacket);
+            ChunkPacketHeader header;
+            std::memcpy(static_cast<void*>(&header), event.packet->data, sizeof(header));
+            SectionPtr section = ChunkCompression::decodeSection(event.packet->data + sizeof(header), event.packet->dataLength - sizeof(header));
+            if (!section) {
+                std::cerr << "Warning: Received a damaged chunk" << std::endl;
+                break;
+            }
+            receivedChunks->push({header.x, header.y, header.z, std::move(section)});
             break;
         }
         case PacketType::ServerAuthoritativeState: {

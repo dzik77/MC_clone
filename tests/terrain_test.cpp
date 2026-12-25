@@ -3,13 +3,22 @@
 #include "check.hpp"
 #include <TerrainGenerator.hpp>
 #include <cstdlib>
-#include <cstring>
 
 namespace {
+    bool isSame(const ChunkColumn& a, const ChunkColumn& b) {
+        for (int i = 0; i < WorldConfig::CHUNK_COLUMN_HEIGHT; i++) {
+            Section::Blocks left, right;
+            a.blocks.sections[i]->copyTo(left);
+            b.blocks.sections[i]->copyTo(right);
+            if (left != right) return false;
+        }
+        return true;
+    }
+
     // Top block of the bare ground, without trees and water.
     int groundHeight(const ChunkColumn& column, int x, int z) {
         for (int y = WorldConfig::MAX_HEIGHT - 1; y > 0; y--) {
-            const Block block = column.blocks[x][y][z];
+            const Block block = column.blocks.get(x, y, z);
             if (isSolid(block) && block != Block::LOG && block != Block::LEAVES) return y;
         }
         return 0;
@@ -26,8 +35,8 @@ int main() {
             const auto a = first.generate({cx, cz});
             const auto b = second.generate({cx, cz});
             const auto c = other.generate({cx, cz});
-            CHECK(std::memcmp(a->blocks, b->blocks, sizeof(a->blocks)) == 0);
-            differentFromOtherSeed += std::memcmp(a->blocks, c->blocks, sizeof(a->blocks)) != 0;
+            CHECK(isSame(*a, *b));
+            differentFromOtherSeed += !isSame(*a, *c);
 
             // Across the border the ground must continue as smoothly as inside a column.
             const auto right = first.generate({cx + 1, cz});
@@ -38,13 +47,13 @@ int main() {
                 // Leaves are placed two blocks around a trunk, so a tree next to the border must
                 // leave a matching half on the other side. A log at the edge proves it.
                 for (int y = 1; y < WorldConfig::MAX_HEIGHT - 3; y++) {
-                    if (a->blocks[LAST][y][z] != Block::LOG || a->blocks[LAST][y - 1][z] != Block::LOG) continue;
+                    if (a->blocks.get(LAST, y, z) != Block::LOG || a->blocks.get(LAST, y - 1, z) != Block::LOG) continue;
                     treeBlocks++;
                 }
                 for (int y = 4; y < WorldConfig::MAX_HEIGHT; y++) {
-                    const bool isFourthLog = a->blocks[LAST][y][z] == Block::LOG && a->blocks[LAST][y - 3][z] == Block::LOG
-                                          && a->blocks[LAST][y - 4][z] != Block::LOG;
-                    if (isFourthLog) CHECK(right->blocks[0][y][z] != Block::AIR);
+                    const bool isFourthLog = a->blocks.get(LAST, y, z) == Block::LOG && a->blocks.get(LAST, y - 3, z) == Block::LOG
+                                          && a->blocks.get(LAST, y - 4, z) != Block::LOG;
+                    if (isFourthLog) CHECK(right->blocks.get(0, y, z) != Block::AIR);
                 }
             }
         }

@@ -56,44 +56,37 @@ void WorldRenderer::removeColumn(ChunkColumn& column) {
     for (const Chunk& section : column.chunks) freePositionSlots.push(section.ssboIndex);
 }
 
-void WorldRenderer::uploadMesh(Chunk& section) {
+void WorldRenderer::uploadMesh(Chunk& section, const SectionMesh& mesh) {
 
-    section.indiciesCountOpaque = section.indiciesOpaque.size();
-    section.verticesCountOpaque = section.verticesOpaque.size();
+    section.indiciesCountOpaque = mesh.indiciesOpaque.size();
+    section.verticesCountOpaque = mesh.verticesOpaque.size();
 
     if (section.verticesCountOpaque > 0) {
-        if (section.chunkAllocationOpaque.vertexCount < section.verticesOpaque.size() || section.chunkAllocationOpaque.indexCount < section.indiciesOpaque.size()){
+        if (section.chunkAllocationOpaque.vertexCount < mesh.verticesOpaque.size() || section.chunkAllocationOpaque.indexCount < mesh.indiciesOpaque.size()){
             if (section.chunkAllocationOpaque.vertexBlocks > 0 && section.chunkAllocationOpaque.indexBlocks > 0){
                 vramAllocator.free(section.chunkAllocationOpaque);
             }
             section.chunkAllocationOpaque = vramAllocator.allocate(section.verticesCountOpaque, section.indiciesCountOpaque);
         }
-        glNamedBufferSubData(vramAllocator.getVertexBufferID(), section.chunkAllocationOpaque.vertexBlocks * sizeof(uint32_t), section.verticesCountOpaque * sizeof(uint32_t), section.verticesOpaque.data());
-        glNamedBufferSubData(vramAllocator.getIndexBufferID(), section.chunkAllocationOpaque.indexBlocks * sizeof(uint16_t), section.indiciesCountOpaque * sizeof(uint16_t), section.indiciesOpaque.data());
+        glNamedBufferSubData(vramAllocator.getVertexBufferID(), section.chunkAllocationOpaque.vertexBlocks * sizeof(uint32_t), section.verticesCountOpaque * sizeof(uint32_t), mesh.verticesOpaque.data());
+        glNamedBufferSubData(vramAllocator.getIndexBufferID(), section.chunkAllocationOpaque.indexBlocks * sizeof(uint16_t), section.indiciesCountOpaque * sizeof(uint16_t), mesh.indiciesOpaque.data());
     }
 
-    section.indiciesCountTransparent = section.indiciesTransparent.size();
-    section.verticesCountTransparent = section.verticesTransparent.size();
+    section.indiciesCountTransparent = mesh.indiciesTransparent.size();
+    section.verticesCountTransparent = mesh.verticesTransparent.size();
 
     if (section.verticesCountTransparent > 0) {
-        if (section.chunkAllocationTransparent.vertexCount < section.verticesTransparent.size() || section.chunkAllocationTransparent.indexCount < section.indiciesTransparent.size()){
+        if (section.chunkAllocationTransparent.vertexCount < mesh.verticesTransparent.size() || section.chunkAllocationTransparent.indexCount < mesh.indiciesTransparent.size()){
             if (section.chunkAllocationTransparent.vertexBlocks > 0 && section.chunkAllocationTransparent.indexBlocks > 0){
                 vramAllocator.free(section.chunkAllocationTransparent);
             }
             section.chunkAllocationTransparent = vramAllocator.allocate(section.verticesCountTransparent, section.indiciesCountTransparent);
         }
-        glNamedBufferSubData(vramAllocator.getVertexBufferID(), section.chunkAllocationTransparent.vertexBlocks * sizeof(uint32_t), section.verticesCountTransparent * sizeof(uint32_t), section.verticesTransparent.data());
-        glNamedBufferSubData(vramAllocator.getIndexBufferID(), section.chunkAllocationTransparent.indexBlocks * sizeof(uint16_t), section.indiciesCountTransparent * sizeof(uint16_t), section.indiciesTransparent.data());
+        glNamedBufferSubData(vramAllocator.getVertexBufferID(), section.chunkAllocationTransparent.vertexBlocks * sizeof(uint32_t), section.verticesCountTransparent * sizeof(uint32_t), mesh.verticesTransparent.data());
+        glNamedBufferSubData(vramAllocator.getIndexBufferID(), section.chunkAllocationTransparent.indexBlocks * sizeof(uint16_t), section.indiciesCountTransparent * sizeof(uint16_t), mesh.indiciesTransparent.data());
     }
 
-
-    section.verticesOpaque.clear();
-    section.indiciesOpaque.clear();
-    section.verticesTransparent.clear();
-    section.indiciesTransparent.clear();
-
     section.isMeshGenerated = true;
-    section.hasMeshToUpload = false; // Reset the flag after uploading to GPU
 
 }
 

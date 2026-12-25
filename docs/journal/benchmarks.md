@@ -16,3 +16,5 @@ Times are in milliseconds, lower is better.
 | 0.6 baseline | server, 16 bots | | | | | | | | | 2.08 / 2.76 | 3336 | 4006 |
 | phase 1 clean-up | RTX 5060 | 0.88 | 0.89 | 0.87 | 0.88 | 0.86 | 2.6 | 683 | 1025 | 0.12 / 1.04 | 220 | 4006 |
 | phase 1 clean-up | server, 16 bots | | | | | | | | | 2.10 / 2.71 | 3333 | 4006 |
+| 2.1 compact storage | RTX 5060 | 0.88 | 0.89 | 0.87 | 0.88 | 0.86 | 2.7 | 185 | 1025 | 0.12 / 0.75 | 33 | 4006 |
+| 2.1 compact storage | server, 16 bots | | | | | | | | | 1.95 / 2.53 | 284 | 4005 |

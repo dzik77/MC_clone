@@ -1,72 +1,69 @@
 #include <WorldGeneration/ChunkMesher.hpp>
+#include <WorldGeneration/Chunk.hpp>
 
-void generateMeshForChunkThreadSafe(
-    std::shared_ptr<ChunkColumn> chunkColumn, int columnHeight,
-    std::shared_ptr<ChunkColumn> chunkColumn_Front,
-    std::shared_ptr<ChunkColumn> chunkColumn_Back,
-    std::shared_ptr<ChunkColumn> chunkColumn_Left,
-    std::shared_ptr<ChunkColumn> chunkColumn_Right) {
-    
-    if (!chunkColumn) return;
+namespace {
 
-    Chunk& targetChunk = chunkColumn->chunks[columnHeight];
-    int yOffset = columnHeight * WorldConfig::CHUNK_SIZE;
+    // The section with one layer of the surrounding blocks on every side, as a plain array. Copying it
+    // once is much cheaper than finding the right section again for each of the many lookups.
+    class PaddedBlocks {
+        public:
 
-    targetChunk.verticesOpaque.clear();
-    targetChunk.indiciesOpaque.clear();
-    targetChunk.verticesTransparent.clear();
-    targetChunk.indiciesTransparent.clear();
+            explicit PaddedBlocks(const SectionNeighbourhood& neighbourhood) {
+                constexpr int LAST = Section::SIZE - 1;
+                Section::Blocks center;
+                neighbourhood.at(0, 0, 0)->copyTo(center);
+                for (int y = -1; y <= Section::SIZE; y++) {
+                    for (int z = -1; z <= Section::SIZE; z++) {
+                        const int dy = y < 0 ? -1 : y > LAST, dz = z < 0 ? -1 : z > LAST;
+                        for (int x = -1; x <= Section::SIZE; x++) {
+                            const int dx = x < 0 ? -1 : x > LAST;
+                            if (dx == 0 && dy == 0 && dz == 0) {
+                                blocks[index(x, y, z)] = center[Section::index(x, y, z)];
+                                continue;
+                            }
+                            const SectionPtr& section = neighbourhood.at(dx, dy, dz);
+                            blocks[index(x, y, z)] = section ? section->get(x & LAST, y & LAST, z & LAST) : Block::AIR;
+                        }
+                    }
+                }
+            }
 
-    auto getNeighborLeft = [&](int x, int y, int z) -> Block {
-        if (x == 0) return chunkColumn_Left ? chunkColumn_Left->blocks[WorldConfig::CHUNK_SIZE - 1][y + yOffset][z] : Block::AIR;
-        return chunkColumn->blocks[x - 1][y + yOffset][z];
+            Block get(int x, int y, int z) const { return blocks[index(x, y, z)]; }
+
+        private:
+
+            static constexpr int PADDED = Section::SIZE + 2;
+            static constexpr int index(int x, int y, int z) { return ((y + 1) * PADDED + z + 1) * PADDED + x + 1; }
+            std::array<Block, PADDED * PADDED * PADDED> blocks;
     };
 
-    auto getNeighborRight = [&](int x, int y, int z) -> Block {
-        if (x == WorldConfig::CHUNK_SIZE - 1) return chunkColumn_Right ? chunkColumn_Right->blocks[0][y + yOffset][z] : Block::AIR;
-        return chunkColumn->blocks[x + 1][y + yOffset][z];
-    };
+    // Sections of only air, and solid sections buried in solid ones, have no visible face.
+    bool hasNoFaces(const SectionNeighbourhood& neighbourhood) {
+        const Section& center = *neighbourhood.at(0, 0, 0);
+        if (!center.isUniform()) return false;
+        if (center.get(0, 0, 0) == Block::AIR) return true;
+        if (!isSolid(center.get(0, 0, 0))) return false;
+        for (const auto& [dx, dy, dz] : {std::array{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}}) {
+            const SectionPtr& section = neighbourhood.at(dx, dy, dz);
+            if (!section || !section->isUniform() || !isSolid(section->get(0, 0, 0))) return false;
+        }
+        return true;
+    }
 
-    auto getNeighborDown = [&](int x, int y, int z) -> Block {
-        if (y == 0) return (columnHeight == 0) ? Block::AIR : chunkColumn->blocks[x][y - 1 + yOffset][z];
-        return chunkColumn->blocks[x][y - 1 + yOffset][z];
-    };
+}
 
-    auto getNeighborUp = [&](int x, int y, int z) -> Block {
-        if (y == WorldConfig::CHUNK_SIZE - 1) return (columnHeight == WorldConfig::CHUNK_COLUMN_HEIGHT - 1) ? Block::AIR : chunkColumn->blocks[x][y + 1 + yOffset][z];
-        return chunkColumn->blocks[x][y + 1 + yOffset][z];
-    };
+SectionMesh meshSection(const SectionNeighbourhood& neighbourhood) {
 
-    auto getNeighborBack = [&](int x, int y, int z) -> Block {
-        if (z == 0) return chunkColumn_Back ? chunkColumn_Back->blocks[x][y + yOffset][WorldConfig::CHUNK_SIZE - 1] : Block::AIR;
-        return chunkColumn->blocks[x][y + yOffset][z - 1];
-    };
-
-    auto getNeighborFront = [&](int x, int y, int z) -> Block {
-        if (z == WorldConfig::CHUNK_SIZE - 1) return chunkColumn_Front ? chunkColumn_Front->blocks[x][y + yOffset][0] : Block::AIR;
-        return chunkColumn->blocks[x][y + yOffset][z + 1];
-    };
-
-    auto getBlockSafe = [&](int rx, int ry, int rz) -> Block {
-        int absY = ry + yOffset;
-        if (absY < 0 || absY >= WorldConfig::CHUNK_SIZE * WorldConfig::CHUNK_COLUMN_HEIGHT) return Block::AIR;
-        
-        if (rx < 0 && rz >= 0 && rz < WorldConfig::CHUNK_SIZE) return chunkColumn_Left ? chunkColumn_Left->blocks[WorldConfig::CHUNK_SIZE - 1][absY][rz] : Block::AIR;
-        if (rx >= WorldConfig::CHUNK_SIZE && rz >= 0 && rz < WorldConfig::CHUNK_SIZE) return chunkColumn_Right ? chunkColumn_Right->blocks[0][absY][rz] : Block::AIR;
-        if (rz < 0 && rx >= 0 && rx < WorldConfig::CHUNK_SIZE) return chunkColumn_Back ? chunkColumn_Back->blocks[rx][absY][WorldConfig::CHUNK_SIZE - 1] : Block::AIR;
-        if (rz >= WorldConfig::CHUNK_SIZE && rx >= 0 && rx < WorldConfig::CHUNK_SIZE) return chunkColumn_Front ? chunkColumn_Front->blocks[rx][absY][0] : Block::AIR;
-        
-        if (rx >= 0 && rx < WorldConfig::CHUNK_SIZE && rz >= 0 && rz < WorldConfig::CHUNK_SIZE) return chunkColumn->blocks[rx][absY][rz];
-        
-        return Block::AIR; 
-    };
+    SectionMesh mesh;
+    if (hasNoFaces(neighbourhood)) return mesh;
+    const PaddedBlocks blocks(neighbourhood);
 
     auto vertexAO = [&](int side1X, int side1Y, int side1Z,
                         int side2X, int side2Y, int side2Z,
                         int cornerX, int cornerY, int cornerZ) -> int {
-        bool s1 = isSolid(getBlockSafe(side1X, side1Y, side1Z));
-        bool s2 = isSolid(getBlockSafe(side2X, side2Y, side2Z));
-        bool c = isSolid(getBlockSafe(cornerX, cornerY, cornerZ));
+        bool s1 = isSolid(blocks.get(side1X, side1Y, side1Z));
+        bool s2 = isSolid(blocks.get(side2X, side2Y, side2Z));
+        bool c = isSolid(blocks.get(cornerX, cornerY, cornerZ));
         return calculateVertexAO(s1, s2, c);
     };
 
@@ -83,24 +80,24 @@ void generateMeshForChunkThreadSafe(
     for (int x = 0; x < WorldConfig::CHUNK_SIZE; x++){
         for (int y = 0; y < WorldConfig::CHUNK_SIZE; y++){
             for (int z = 0; z < WorldConfig::CHUNK_SIZE; z++){
-                Block currentBlock = chunkColumn->blocks[x][y + yOffset][z];
+                Block currentBlock = blocks.get(x, y, z);
                 if (currentBlock == Block::AIR) continue;
 
                 std::vector<uint32_t>* targetVertices = nullptr;
                 std::vector<uint16_t>* targetIndices = nullptr;
 
                 if (isSolid(currentBlock)) {
-                    targetVertices = &targetChunk.verticesOpaque;
-                    targetIndices = &targetChunk.indiciesOpaque;
+                    targetVertices = &mesh.verticesOpaque;
+                    targetIndices = &mesh.indiciesOpaque;
                 } else if (isTransparent(currentBlock)) {
-                    targetVertices = &targetChunk.verticesTransparent;
-                    targetIndices = &targetChunk.indiciesTransparent;
+                    targetVertices = &mesh.verticesTransparent;
+                    targetIndices = &mesh.indiciesTransparent;
                 } else {
                     continue;
                 }
 
                 // LEFT
-                Block leftNeighbor = getNeighborLeft(x, y, z);
+                Block leftNeighbor = blocks.get(x - 1, y, z);
                 if (shouldAddFace(currentBlock, leftNeighbor)){
                     uint32_t idx = targetVertices->size();
                     int ao0 = vertexAO(x-1, y+1, z, x-1, y, z-1, x-1, y+1, z-1);
@@ -122,7 +119,7 @@ void generateMeshForChunkThreadSafe(
                 }
 
                 // RIGHT
-                Block rightNeighbor = getNeighborRight(x, y, z);
+                Block rightNeighbor = blocks.get(x + 1, y, z);
                 if (shouldAddFace(currentBlock, rightNeighbor)){
                     uint32_t idx = targetVertices->size();
                     int ao0 = vertexAO(x+1, y+1, z, x+1, y, z+1, x+1, y+1, z+1);
@@ -144,7 +141,7 @@ void generateMeshForChunkThreadSafe(
                 }
 
                 // DOWN
-                Block downNeighbor = getNeighborDown(x, y, z);
+                Block downNeighbor = blocks.get(x, y - 1, z);
                 if (shouldAddFace(currentBlock, downNeighbor)){
                     uint32_t idx = targetVertices->size();
                     int ao0 = vertexAO(x-1, y-1, z, x, y-1, z+1, x-1, y-1, z+1);
@@ -166,7 +163,7 @@ void generateMeshForChunkThreadSafe(
                 }
 
                 // UP
-                Block upNeighbor = getNeighborUp(x, y, z);
+                Block upNeighbor = blocks.get(x, y + 1, z);
                 if (shouldAddFace(currentBlock, upNeighbor)){
                     uint32_t idx = targetVertices->size();
                     int ao0 = vertexAO(x-1, y+1, z, x, y+1, z-1, x-1, y+1, z-1);
@@ -188,7 +185,7 @@ void generateMeshForChunkThreadSafe(
                 }
 
                 // BACKWARD
-                Block backNeighbor = getNeighborBack(x, y, z);
+                Block backNeighbor = blocks.get(x, y, z - 1);
                 if (shouldAddFace(currentBlock, backNeighbor)){
                     uint32_t idx = targetVertices->size();
                     int ao0 = vertexAO(x+1, y, z-1, x, y+1, z-1, x+1, y+1, z-1);
@@ -210,7 +207,7 @@ void generateMeshForChunkThreadSafe(
                 }
 
                 // FORWARD
-                Block frontNeighbor = getNeighborFront(x, y, z);
+                Block frontNeighbor = blocks.get(x, y, z + 1);
                 if (shouldAddFace(currentBlock, frontNeighbor)){
                     uint32_t idx = targetVertices->size();
                     int ao0 = vertexAO(x-1, y, z+1, x, y+1, z+1, x-1, y+1, z+1);
@@ -233,9 +230,7 @@ void generateMeshForChunkThreadSafe(
             }
         }
     }
-    
-    targetChunk.indiciesCountOpaque = targetChunk.indiciesOpaque.size();
-    targetChunk.verticesCountOpaque = targetChunk.verticesOpaque.size();
-    targetChunk.indiciesCountTransparent = targetChunk.indiciesTransparent.size();
-    targetChunk.verticesCountTransparent = targetChunk.verticesTransparent.size();
+
+    return mesh;
+
 }

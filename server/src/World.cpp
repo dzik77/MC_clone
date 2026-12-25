@@ -34,7 +34,7 @@ ChunkSendBuffer* World::chunkColumnToPacket(ChunkColumn& chunkColumn){
         header.y = y;
         std::memcpy(buffers[y].data, &header, sizeof(header));
 
-        size_t bodyLength = ChunkCompression::encodeChunk(chunkColumn.blocks, y, buffers[y].data + sizeof(header));
+        size_t bodyLength = ChunkCompression::encodeSection(*chunkColumn.blocks.sections[y], buffers[y].data + sizeof(header));
         buffers[y].length = sizeof(header) + bodyLength;
     }
 
@@ -99,7 +99,7 @@ Block World::getBlockAt(const glm::ivec3& position) const {
     auto it = chunkColumns.find(ChunkMath::columnOf(position));
     if (it == chunkColumns.end()) return Block::AIR;
     const glm::ivec3 local = ChunkMath::localPosition(position);
-    return it->second->blocks[local.x][local.y][local.z];
+    return it->second->blocks.get(local.x, local.y, local.z);
 }
 
 void World::updateBlock(glm::ivec3 position, Block block) {
@@ -107,5 +107,5 @@ void World::updateBlock(glm::ivec3 position, Block block) {
     auto it = chunkColumns.find(ChunkMath::columnOf(position));
     if (it == chunkColumns.end()) return;
     const glm::ivec3 local = ChunkMath::localPosition(position);
-    it->second->blocks[local.x][local.y][local.z] = block;
+    it->second->blocks.set(local.x, local.y, local.z, block);
 }

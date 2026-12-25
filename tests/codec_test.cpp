@@ -1,55 +1,62 @@
-// The chunk codec must return exactly the blocks that went in, and must survive broken input.
+// Section storage and the network codec must return exactly the blocks that went in, and the codec
+// must survive broken input.
 #include "check.hpp"
 #include <ChunkCompression.hpp>
-#include <memory>
+#include <ColumnBlocks.hpp>
 #include <random>
-#include <vector>
-
-namespace {
-    using namespace WorldConfig;
-    struct Column { Block blocks[CHUNK_SIZE][MAX_HEIGHT][CHUNK_SIZE]; };
-
-    void checkRoundTrip(const Column& column) {
-        std::vector<uint8_t> encoded(ChunkCompression::MAX_BODY_SIZE);
-        std::vector<Block> decoded(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE);
-        for (int section = 0; section < CHUNK_COLUMN_HEIGHT; section++) {
-            const size_t length = ChunkCompression::encodeChunk(column.blocks, section, encoded.data());
-            CHECK(length <= ChunkCompression::MAX_BODY_SIZE);
-            ChunkCompression::decodeChunk(encoded.data(), length, decoded.data());
-            bool isSame = true;
-            for (int x = 0; x < CHUNK_SIZE; x++)
-                for (int y = 0; y < CHUNK_SIZE; y++)
-                    for (int z = 0; z < CHUNK_SIZE; z++)
-                        isSame &= decoded[x * CHUNK_SIZE * CHUNK_SIZE + y * CHUNK_SIZE + z] == column.blocks[x][section * CHUNK_SIZE + y][z];
-            CHECK(isSame);
-        }
-    }
-}
 
 int main() {
     std::mt19937 random(1);
-    const Block palette[] = {Block::AIR, Block::DIRT, Block::GRASS, Block::STONE, Block::LOG, Block::LEAVES, Block::WATER};
-    auto column = std::make_unique<Column>();
+    uint8_t encoded[ChunkCompression::MAX_BODY_SIZE];
 
-    for (int variant = 0; variant < 4; variant++) {
-        for (int x = 0; x < CHUNK_SIZE; x++)
-            for (int y = 0; y < MAX_HEIGHT; y++)
-                for (int z = 0; z < CHUNK_SIZE; z++) {
-                    Block block = Block::STONE;                                        // 0: one block type
-                    if (variant == 1) block = palette[y % 7];                          // 1: flat layers
-                    if (variant == 2) block = palette[random() % 7];                   // 2: noise, the worst case
-                    if (variant == 3) block = random() % 500 ? Block::AIR : Block::LOG; // 3: almost empty
-                    column->blocks[x][y][z] = block;
+    for (int variant = 0; variant < 6; variant++) {
+        for (int round = 0; round < 20; round++) {
+            Section::Blocks blocks;
+            for (int i = 0; i < Section::VOLUME; i++) {
+                switch (variant) {
+                    case 0: blocks[i] = Block::STONE; break;                                   // one block type
+                    case 1: blocks[i] = static_cast<Block>(i / 256); break;                    // flat layers, 16 types
+                    case 2: blocks[i] = static_cast<Block>(random() % 7); break;               // noise, 4 bits
+                    case 3: blocks[i] = static_cast<Block>(random() % 256); break;             // noise, 8 bits
+                    case 4: blocks[i] = random() % 500 ? Block::AIR : Block::LOG; break;       // almost empty
+                    case 5: blocks[i] = static_cast<Block>(random() % 17); break;              // one more than 4 bits can hold
                 }
-        checkRoundTrip(*column);
+            }
+            const SectionPtr section = Section::fromBlocks(blocks);
+            Section::Blocks copy;
+            section->copyTo(copy);
+            CHECK(copy == blocks);
+            CHECK(section->isUniform() == (variant == 0));
+            CHECK(variant != 2 || section->getMemoryBytes() < 2200);
+
+            const size_t length = ChunkCompression::encodeSection(*section, encoded);
+            CHECK(length <= ChunkCompression::MAX_BODY_SIZE);
+            const SectionPtr decoded = ChunkCompression::decodeSection(encoded, length);
+            CHECK(decoded != nullptr);
+            if (decoded) {
+                decoded->copyTo(copy);
+                CHECK(copy == blocks);
+            }
+            CHECK(ChunkCompression::decodeSection(encoded, length - 1) == nullptr);
+        }
     }
 
-    // Truncated and random data must not read or write out of bounds (the sanitizer build checks that).
-    std::vector<Block> decoded(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE);
-    for (int i = 0; i < 2000; i++) {
-        std::vector<uint8_t> garbage(random() % 600);
-        for (auto& byte : garbage) byte = static_cast<uint8_t>(random() % 3 ? random() : 0);
-        ChunkCompression::decodeChunk(garbage.data(), garbage.size(), decoded.data());
+    // An edit gives a new section and leaves the old one alone, because other threads may read it.
+    ColumnBlocks column;
+    const SectionPtr before = column.sections[4];
+    column.set(3, 70, 5, Block::STONE);
+    CHECK(column.get(3, 70, 5) == Block::STONE);
+    CHECK(column.get(3, 71, 5) == Block::AIR && column.get(5, 70, 3) == Block::AIR);
+    CHECK(before->isUniform() && before->get(3, 6, 5) == Block::AIR);
+    column.set(3, 70, 5, Block::AIR);
+    CHECK(column.sections[4] == before); // back to the shared section of air
+
+    // Random bytes must not crash the decoder (the sanitizer build checks the memory accesses).
+    for (int i = 0; i < 20000; i++) {
+        uint8_t garbage[600];
+        const size_t length = random() % sizeof(garbage);
+        for (size_t j = 0; j < length; j++) garbage[j] = static_cast<uint8_t>(random() % 3 ? random() : 0);
+        ChunkCompression::decodeSection(garbage, length);
     }
     return testResult();
 }

@@ -2,6 +2,7 @@
 #include <Engine/Engine.hpp>
 #include <Engine/VramAllocator.hpp>
 #include <WorldGeneration/Chunk.hpp>
+#include <WorldGeneration/ChunkMesher.hpp>
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <stack>
@@ -25,8 +26,8 @@ class WorldRenderer {
         void addColumn(ChunkColumn& column);
         void removeColumn(ChunkColumn& column);
 
-        // Copies a finished mesh to the GPU. The caller holds the section's meshMutex.
-        void uploadMesh(Chunk& section);
+        // Copies a finished mesh to the GPU.
+        void uploadMesh(Chunk& section, const SectionMesh& mesh);
 
         // Opaque blocks first, then water from far to near. The two calls of a frame belong together:
         // the first one picks the half of the command buffer that both of them use.
