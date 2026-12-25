@@ -44,6 +44,7 @@ class WorldSave {
 
         // Writes what has changed since the last call, in the background.
         void saveChanges();
+        void waitUntilWritten();
 
     private:
 

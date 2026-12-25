@@ -10,7 +10,7 @@ WorkerPool::WorkerPool(int threadCount) {
     for (int i = 0; i < threadCount; i++) threads.emplace_back(&WorkerPool::run, this);
 }
 
-WorkerPool::~WorkerPool() {
+void WorkerPool::stop() {
     {
         std::lock_guard<std::mutex> lock(mutex);
         isStopping = true;
@@ -18,6 +18,7 @@ WorkerPool::~WorkerPool() {
     }
     workAvailable.notify_all();
     for (auto& thread : threads) thread.join();
+    threads.clear();
 }
 
 // The standard heap functions keep the largest element at the front, so "larger" means "comes first".

@@ -1,7 +1,11 @@
 #include <Engine/Networking.hpp>
 #include <Engine/Player.hpp>
 #include <WorldGeneration/World.hpp>
+#include <ByteStream.hpp>
 #include <ChunkCompression.hpp>
+#include <Entities/RemoteEntities.hpp>
+#include <Engine/Clock.hpp>
+#include <chrono>
 #include <cstring>
 #include <iostream>
 
@@ -23,7 +27,8 @@ Networking::~Networking() {
     if (client) enet_host_destroy(client);
 }
 
-void Networking::initialize(Player& player, World& world) {
+void Networking::initialize(Player& player, World& world, RemoteEntities& entities) {
+    this->entities = &entities;
     this->player = &player;
     this->world = &world;
     client = enet_host_create(nullptr, 1, 2, 0, 0);
@@ -36,40 +41,68 @@ void Networking::initialize(Player& player, World& world) {
 // Connection
 // ---------------------------------------------------------------------------------------------
 
-bool Networking::connectToServer(std::string ip, uint16_t port)
-{
+Networking::LoginResult Networking::connectToServer(const std::string& host, uint16_t port, const std::string& name) {
+
+    using Clock = std::chrono::steady_clock;
+    disconnect();
+    messages.clear();
+    clientStateHistory.clear();
+    currentSequenceID = 1;
+    lastAnsweredSequenceID = 0;
+    entities->clear();
+    problem = "The server at " + host + ":" + std::to_string(port) + " does not answer.";
 
     ENetAddress address;
-    enet_address_set_host(&address, ip.c_str());
+    if (enet_address_set_host(&address, host.c_str()) != 0) {
+        problem = "There is no computer called " + host + ".";
+        return LoginResult::NO_ANSWER;
+    }
     address.port = port;
-
     serverPeer = enet_host_connect(client, &address, 2, 0);
-    if (serverPeer == nullptr) {
-        std::cerr << "No available peers for initiating an ENet connection." << std::endl;
-        return false;
-    }
+    if (!serverPeer) return LoginResult::NO_ANSWER;
 
-    std::cout << "Attempting to connect to server at " << ip << ":" << port << "..." << std::endl;
-
-    ENetEvent event;
-    // Wait up to 5 seconds for the connection attempt to succeed
-    if (enet_host_service(client, &event, 5000) > 0 &&
-        event.type == ENET_EVENT_TYPE_CONNECT)
-    {
-        std::cout << "Successfully connected to server at " << ip << ":" << port << std::endl;
-        enet_host_flush(client); // Ensure all packets are sent (3 step handshake)
-        isReceiving = true;
-        receiver = std::thread(&Networking::receiveInBackground, this);
-        return true;
+    std::optional<LoginResult> result;
+    const Clock::time_point deadline = Clock::now() + std::chrono::seconds(5);
+    while (!result && Clock::now() < deadline) {
+        ENetEvent event;
+        if (enet_host_service(client, &event, 50) <= 0) continue;
+        if (event.type == ENET_EVENT_TYPE_CONNECT) {
+            ByteWriter login;
+            login.write(PacketType::Login);
+            login.write(PROTOCOL_VERSION);
+            login.writeString(name);
+            enet_peer_send(serverPeer, 0, enet_packet_create(login.bytes.data(), login.bytes.size(), ENET_PACKET_FLAG_RELIABLE));
+            enet_host_flush(client);
+        } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+            serverPeer = nullptr;
+            return LoginResult::NO_ANSWER;
+        } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+            const uint8_t* data = event.packet->data;
+            const size_t length = event.packet->dataLength;
+            if (const auto accepted = readPacket<LoginAcceptedPacket>(data, length); accepted && accepted->type == PacketType::LoginAccepted) {
+                player->setPosition(accepted->position);
+                player->setRotation(accepted->yaw, accepted->pitch);
+                result = LoginResult::ACCEPTED;
+            } else if (length > 0 && static_cast<PacketType>(data[0]) == PacketType::LoginRejected) {
+                ByteReader in(data, length);
+                in.read<PacketType>();
+                problem = in.readString();
+                result = LoginResult::REFUSED;
+            }
+            enet_packet_destroy(event.packet);
+        }
     }
-    else
-    {
-        // Connection failed or timed out
+    if (result != LoginResult::ACCEPTED) {
         enet_peer_reset(serverPeer);
         serverPeer = nullptr;
-        std::cout << "Failed to connect to server at " << ip << ":" << port << std::endl;
-        return false;
+        return result.value_or(LoginResult::NO_ANSWER);
     }
+    problem.clear();
+    isServerThere = true;
+    isReceiving = true;
+    receiver = std::thread(&Networking::receiveInBackground, this);
+    return *result;
+
 }
 
 void Networking::disconnect() {
@@ -80,6 +113,7 @@ void Networking::disconnect() {
     enet_peer_disconnect_now(serverPeer, 0);
     enet_host_flush(client);
     serverPeer = nullptr;
+    isServerThere = false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -102,6 +136,8 @@ void Networking::sendPlayerMovePacket(SavedClientState state) {
     PlayerMovePacket packet;
     packet.sequenceID = state.sequenceID;
     packet.position = state.predictedPosition;
+    packet.yaw = state.yaw;
+    packet.pitch = state.pitch;
     send(packet, 1, 0);
 
     clientStateHistory.push_back(state);
@@ -136,6 +172,9 @@ void Networking::receiveInBackground() {
                 if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
                     std::cout << "Disconnected from server." << std::endl;
                     serverPeer = nullptr;
+                    isServerThere = false;
+                    std::lock_guard<std::mutex> messageLock(messagesMutex);
+                    problem = "The connection to the server ended.";
                 }
             }
         }
@@ -207,11 +246,48 @@ void Networking::handleMessage(Message& message) {
             if (read(message.bytes, packet)) world->unloadChunkColumn({packet.chunkColumnX, packet.chunkColumnZ});
             break;
         }
+        case PacketType::EntitySpawn:
+        case PacketType::EntityDespawn:
+        case PacketType::EntityStates:
+            handleEntities(message);
+            break;
         default:
             std::cerr << "Unknown packet type received: " << static_cast<int>(message.bytes[0]) << std::endl;
             break;
     }
 
+}
+
+void Networking::handleEntities(const Message& message) {
+    ByteReader in(message.bytes.data(), message.bytes.size());
+    switch (in.read<PacketType>()) {
+        case PacketType::EntitySpawn: {
+            const EntityId id = in.read<EntityId>();
+            const EntityType type = in.read<EntityType>();
+            const std::string name = in.readString();
+            if (in.isComplete()) entities->spawn(id, type, name);
+            break;
+        }
+        case PacketType::EntityDespawn: {
+            const EntityId id = in.read<EntityId>();
+            if (in.isComplete()) entities->despawn(id);
+            break;
+        }
+        case PacketType::EntityStates: {
+            in.read<DimensionId>(); // there is only one so far
+            const uint32_t tick = in.read<uint32_t>();
+            if (in.hasFailed()) break;
+            entities->synchronizeClock(tick, secondsSinceStart());
+            while (!in.isComplete()) {
+                const EntityState state = in.read<EntityState>();
+                if (in.hasFailed()) break;
+                entities->addState(tick, state);
+            }
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 void Networking::handleServerState(const ServerAuthoritativeStatePacket& serverState) {

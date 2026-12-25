@@ -1,6 +1,7 @@
 #include <Game/TestRunner.hpp>
 #include <Game/Game.hpp>
 #include <ProcessStats.hpp>
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -36,6 +37,8 @@ TestRunner::TestRunner(Game& game, const LaunchOptions& options) : game(game), o
         buildBenchScenario();
     } else if (options.testScenario == "movement") {
         buildMovementScenario();
+    } else if (options.testScenario == "players") {
+        buildPlayersScenario();
     } else {
         throw std::runtime_error("Unknown test scenario: " + options.testScenario);
     }
@@ -180,6 +183,94 @@ void TestRunner::buildMovementScenario() {
     });
 }
 
+// Needs bots. The other players have to appear with their names, be visible, and glide.
+void TestRunner::buildPlayersScenario() {
+    addWaitUntilLoaded();
+    steps.push_back({"wait for others", [this] {
+        game.options.fpsLimit = 120; // the speed is measured from frame to frame
+        if (secondsInStep() > 10.0) fail("No other player appeared");
+        return !game.entities.getPoses().empty();
+    }});
+
+    struct Watch {
+        EntityId id = 0;
+        glm::vec3 last{0.0f};
+        Clock::time_point lastTime;
+        int frames = 0, movingFrames = 0;
+        double topSpeed = 0.0;
+        std::vector<uint8_t> empty;
+    };
+    auto watch = std::make_shared<Watch>();
+    steps.push_back({"watch a player", [this, watch] {
+        const auto& poses = game.entities.getPoses();
+        if (isFirstFrameOfStep) watch->id = poses.front().id;
+        auto pose = std::find_if(poses.begin(), poses.end(), [&](const EntityPose& other) { return other.id == watch->id; });
+        if (pose == poses.end()) {
+            fail("The other player disappeared");
+            return true;
+        }
+        if (pose->name.empty()) fail("The other player has no name");
+        const Clock::time_point now = Clock::now();
+        if (watch->frames++ > 0) {
+            const glm::vec3 step = pose->position - watch->last;
+            const double seconds = std::chrono::duration<double>(now - watch->lastTime).count();
+            if (glm::length(step) > 0.0001f) watch->movingFrames++;
+            if (seconds > 0.004) watch->topSpeed = std::max(watch->topSpeed, glm::length(glm::vec2(step.x, step.z)) / seconds);
+        }
+        watch->last = pose->position;
+        watch->lastTime = now;
+        lookAtPlayer(*pose);
+        if (secondsInStep() < 5.0) return false;
+        metrics["other_player_moving_frames"] = static_cast<double>(watch->movingFrames) / watch->frames;
+        metrics["other_player_top_speed"] = watch->topSpeed;
+        // Bots walk at 4.3 blocks per second. Jerks would show as single frames that are much faster.
+        if (watch->topSpeed < 2.0) fail("The other player does not walk");
+        if (watch->topSpeed > 12.0) fail("The other player jerks");
+        return true;
+    }});
+    addScreenshot("close");
+    steps.push_back({"compare with an empty picture", [this, watch] {
+        game.showsEntities = !isFirstFrameOfStep;
+        const bool isEmpty = isFirstFrameOfStep;
+        onFrameDrawn = [this, watch, isEmpty] {
+            std::vector<uint8_t> pixels = readPixels();
+            if (isEmpty) {
+                watch->empty = std::move(pixels);
+                return;
+            }
+            size_t different = 0;
+            for (size_t i = 0; i < pixels.size(); i++) different += pixels[i] != watch->empty[i];
+            metrics["other_player_bytes_changed"] = static_cast<double>(different);
+            if (different < 3000) fail("The other player is not visible");
+        };
+        return !isFirstFrameOfStep;
+    }});
+    addReturnToStart(0.0f, 0.0f);
+    addAction("own body", [this] {
+        game.player.setRotation(findFreeDirection(), 0.0f);
+        game.viewMode = Game::ViewMode::ThirdPersonFront;
+    });
+    addWait(0.3);
+    addScreenshot("own_body");
+    addHoldInput(PlayerInput::FORWARD, 0.8);
+    addScreenshot("own_walk");
+}
+
+// Puts the free camera a few steps in front of the player, where no block is in the way.
+void TestRunner::lookAtPlayer(const EntityPose& pose) {
+    const glm::vec3 target = pose.position + glm::vec3(0.0f, 1.1f, 0.0f);
+    for (int turn = 0; turn < 12; turn++) {
+        const float yaw = glm::radians(pose.headYaw + 30.0f + turn * 30.0f);
+        const glm::vec3 direction = glm::normalize(glm::vec3(std::cos(yaw), 0.25f, std::sin(yaw)));
+        if (raycast(target, direction, 3.7f, game.world).hit && turn < 11) continue;
+        const glm::vec3 look = -direction;
+        game.freeCameraMode = true;
+        game.freeCamera.setPosition(target + direction * 3.2f);
+        game.freeCamera.setRotation(glm::degrees(std::atan2(look.z, look.x)), glm::degrees(std::asin(look.y)));
+        return;
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building blocks
 // ---------------------------------------------------------------------------------------------
@@ -290,6 +381,7 @@ void TestRunner::addCullingCheck(glm::vec3 position) {
     auto state = std::make_shared<State>();
     steps.push_back({"compare culling", [this, position, state] {
         constexpr int VIEWS = 40;
+        game.showsEntities = state->view == VIEWS; // other players do not stand still between two pictures
         if (state->view == VIEWS) {
             game.world.setCullingEnabled(true);
             metrics["culling_kept_percent"] = 100.0 * state->facesWith / std::max<uint64_t>(1, state->facesWithout);

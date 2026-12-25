@@ -17,6 +17,7 @@ int main(int argc, char** argv){
         ServerOptions options;
         options.port = static_cast<uint16_t>(commandLine.getInt("--port", options.port));
         options.seed = commandLine.getInt("--seed", options.seed);
+        options.worldFolder = commandLine.getString("--world", "world");
         options.metricsFile = commandLine.getString("--metrics", "");
 
         Server server(options);

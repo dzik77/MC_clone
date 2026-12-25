@@ -1,25 +1,36 @@
 // A real server and a few clients without a window, in one process, talking over the local network.
 #include "check.hpp"
+#include <ByteStream.hpp>
 #include <ChunkCompression.hpp>
 #include <ChunkMath.hpp>
 #include <Server.hpp>
 #include <cstring>
 #include <functional>
+#include <map>
+#include <random>
 
 namespace {
 
-    constexpr uint16_t PORT = 45999;
+    // Different for every run, so that two builds can be tested at the same time
+    const uint16_t PORT = static_cast<uint16_t>(20000 + std::chrono::steady_clock::now().time_since_epoch().count() / 1000 % 12000);
 
     // Keeps the world the way the game client does: whole columns, then edits on top.
     struct TestClient {
         ENetHost* host = enet_host_create(nullptr, 1, 2, 0, 0);
         ENetPeer* peer = nullptr;
-        bool isConnected = false;
+        std::string name;
+        uint16_t version;
+        bool isLoggedIn = false, isDisconnected = false;
+        std::string refusal;
+        LoginAcceptedPacket login;
+        std::map<EntityId, std::string> entityNames;
+        std::map<EntityId, EntityState> entityStates;
+        ServerAuthoritativeStatePacket lastAnswer{};
         ankerl::unordered_dense::map<glm::ivec2, ColumnBlocks, IVec2Hash> columns;
         int columnsReceived = 0;
         int updatesReceived = 0;
 
-        TestClient() {
+        explicit TestClient(std::string name, uint16_t version = PROTOCOL_VERSION) : name(std::move(name)), version(version) {
             ENetAddress address;
             enet_address_set_host(&address, "127.0.0.1");
             address.port = PORT;
@@ -30,10 +41,30 @@ namespace {
             enet_host_destroy(host);
         }
 
+        void sendLogin(uint16_t version, const std::string& name) {
+            ByteWriter out;
+            out.write(PacketType::Login);
+            out.write(version);
+            out.writeString(name);
+            sendBytes(out.bytes, 0);
+        }
+        void sendBytes(const std::vector<uint8_t>& bytes, int channel) {
+            enet_peer_send(peer, channel, enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE));
+        }
+        void moveTo(glm::vec3 position, uint32_t sequence) {
+            PlayerMovePacket packet;
+            packet.sequenceID = sequence;
+            packet.position = position;
+            packet.yaw = 90.0f;
+            packet.pitch = 10.0f;
+            enet_peer_send(peer, 1, enet_packet_create(&packet, sizeof(packet), ENET_PACKET_FLAG_RELIABLE));
+        }
+
         void receive() {
             ENetEvent event;
             while (enet_host_service(host, &event, 0) > 0) {
-                if (event.type == ENET_EVENT_TYPE_CONNECT) isConnected = true;
+                if (event.type == ENET_EVENT_TYPE_CONNECT && !name.empty()) sendLogin(version, name);
+                if (event.type == ENET_EVENT_TYPE_DISCONNECT) isDisconnected = true;
                 if (event.type != ENET_EVENT_TYPE_RECEIVE) continue;
                 const uint8_t* data = event.packet->data;
                 const size_t length = event.packet->dataLength;
@@ -47,6 +78,30 @@ namespace {
                     std::memcpy(static_cast<void*>(&update), data, sizeof(update));
                     updatesReceived++;
                     set(update.position, update.block);
+                } else if (static_cast<PacketType>(data[0]) == PacketType::LoginAccepted) {
+                    CHECK(length == sizeof(login));
+                    std::memcpy(static_cast<void*>(&login), data, sizeof(login));
+                    isLoggedIn = true;
+                } else if (static_cast<PacketType>(data[0]) == PacketType::ServerAuthoritativeState) {
+                    std::memcpy(static_cast<void*>(&lastAnswer), data, sizeof(lastAnswer));
+                } else {
+                    ByteReader in(data, length);
+                    const PacketType type = in.read<PacketType>();
+                    if (type == PacketType::LoginRejected) refusal = in.readString();
+                    if (type == PacketType::EntitySpawn) {
+                        const EntityId id = in.read<EntityId>();
+                        in.read<EntityType>();
+                        entityNames[id] = in.readString();
+                    }
+                    if (type == PacketType::EntityDespawn) entityNames.erase(in.read<EntityId>());
+                    if (type == PacketType::EntityStates) {
+                        in.read<DimensionId>();
+                        in.read<uint32_t>();
+                        while (!in.isComplete() && !in.hasFailed()) {
+                            const EntityState state = in.read<EntityState>();
+                            entityStates[state.id] = state;
+                        }
+                    }
                 }
                 enet_packet_destroy(event.packet);
             }
@@ -66,6 +121,12 @@ namespace {
             return it->second.get(local.x, local.y, local.z);
         }
 
+        void destroy(glm::ivec3 position) {
+            DestroyBlockPacket packet;
+            packet.position = position;
+            enet_peer_send(peer, 0, enet_packet_create(&packet, sizeof(packet), ENET_PACKET_FLAG_RELIABLE));
+            set(position, Block::AIR);
+        }
         void place(glm::ivec3 position, Block block) {
             PlaceBlockPacket packet;
             packet.position = position;
@@ -75,30 +136,143 @@ namespace {
         }
     };
 
-    // Lets the clients talk until the condition holds. False after ten seconds.
+    // Lets the clients talk until the condition holds. False after ten seconds. When one wait has failed,
+    // the test has failed, and the others give up sooner.
     bool waitFor(const std::vector<TestClient*>& clients, const std::function<bool()>& condition) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        static bool hasFailed = false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(hasFailed ? 1 : 10);
         while (std::chrono::steady_clock::now() < deadline) {
             for (TestClient* client : clients) client->receive();
             if (condition()) return true;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        hasFailed = true;
         return false;
+    }
+
+    void talkFor(const std::vector<TestClient*>& clients, std::chrono::milliseconds time) {
+        const auto end = std::chrono::steady_clock::now() + time;
+        waitFor(clients, [&] { return std::chrono::steady_clock::now() >= end; });
     }
 
 }
 
+void testStreamingAndEdits();
+void testRulesAndLogin();
+
 int main() {
+    testStreamingAndEdits();
+    testRulesAndLogin();
+    return testResult();
+}
+
+// Who may join, what a player may do, and what happens to nonsense.
+void testRulesAndLogin() {
+
+    const auto folder = std::filesystem::temp_directory_path() / ("mc-network-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ServerOptions options;
+    options.port = PORT;
+    options.readsConsole = false;
+    options.worldFolder = folder.string();
+    options.loginSeconds = 2;
+    glm::ivec3 edited(0);
+    glm::vec3 leftAt(0.0f);
+    {
+        Server server(options);
+        std::thread serverThread([&server] { server.run(); });
+        {
+            TestClient ann("Ann"), bob("Bob");
+            CHECK(waitFor({&ann, &bob}, [&] { return ann.isLoggedIn && bob.isLoggedIn && ann.columnsReceived > 200 && bob.columnsReceived > 200; }));
+
+            TestClient sameName("Ann"), oldGame("Old", PROTOCOL_VERSION - 1), badName("no spaces");
+            CHECK(waitFor({&ann, &sameName, &oldGame, &badName}, [&] { return sameName.isDisconnected && oldGame.isDisconnected && badName.isDisconnected; }));
+            CHECK(!sameName.refusal.empty() && !oldGame.refusal.empty() && !badName.refusal.empty());
+
+            TestClient silent(""); // connects and never says who it is
+            CHECK(waitFor({&ann, &silent}, [&] { return silent.isDisconnected; }));
+
+            // Both see each other, with names, and moves arrive.
+            CHECK(waitFor({&ann, &bob}, [&] { return bob.entityStates.contains(ann.login.playerId) && ann.entityStates.contains(bob.login.playerId); }));
+            CHECK(bob.entityNames[ann.login.playerId] == "Ann" && !bob.entityNames.contains(bob.login.playerId));
+            const glm::vec3 start = ann.login.position;
+            ann.moveTo(start + glm::vec3(0.0f, 1.0f, 0.0f), 1);
+            CHECK(waitFor({&ann, &bob}, [&] { return std::abs(bob.entityStates[ann.login.playerId].position.y - start.y - 1.0f) < 0.01f; }));
+            CHECK(std::abs(bob.entityStates[ann.login.playerId].yaw() - 90.0f) < 0.1f);
+            CHECK(!ann.lastAnswer.wasRejected);
+
+            // Impossible moves are refused and leave the player where they are.
+            const float infinity = std::numeric_limits<float>::infinity(), nan = std::nanf("");
+            uint32_t sequence = 2;
+            for (glm::vec3 target : {glm::vec3(nan, nan, nan), glm::vec3(infinity, 0, 0), glm::vec3(1e30f), start + glm::vec3(5000.0f, 0, 0), start - glm::vec3(0, 30.0f, 0)}) {
+                ann.moveTo(target, sequence);
+                CHECK(waitFor({&ann, &bob}, [&] { return ann.lastAnswer.lastProcessedInputSequenceID == sequence; }));
+                CHECK(ann.lastAnswer.wasRejected && glm::distance(ann.lastAnswer.truePosition, start) < 2.0f);
+                sequence++;
+            }
+
+            // Placing: within reach yes, far away, on top of a player, or an invalid block no.
+            const glm::ivec3 feet = glm::floor(start);
+            edited = feet + glm::ivec3(2, 1, 0);
+            const auto placeAndSee = [&](glm::ivec3 position, Block block) {
+                const int before = ann.updatesReceived;
+                ann.place(position, block);
+                CHECK(waitFor({&ann, &bob}, [&] { return ann.updatesReceived > before; })); // there is always an answer
+                return ann.get(position) == block && waitFor({&ann, &bob}, [&] { return bob.get(position) == block; });
+            };
+            CHECK(placeAndSee(edited, Block::STONE));
+            CHECK(!placeAndSee(edited, Block::LOG));                             // occupied
+            CHECK(ann.get(edited) == Block::STONE);                              // and the author learns the truth
+            CHECK(!placeAndSee(feet + glm::ivec3(20, 1, 0), Block::STONE));      // too far
+            CHECK(!placeAndSee(feet, Block::STONE));                             // players stand here
+            CHECK(!placeAndSee(edited + glm::ivec3(0, 1, 0), static_cast<Block>(77)));
+
+            // Random bytes on both channels. The server has to survive and still answer afterwards.
+            std::mt19937 random(5);
+            for (int i = 0; i < 5000; i++) {
+                std::vector<uint8_t> bytes(random() % 40);
+                for (uint8_t& byte : bytes) byte = static_cast<uint8_t>(random());
+                if (!bytes.empty()) bytes[0] = static_cast<uint8_t>(random() % 18);
+                bob.sendBytes(bytes, static_cast<int>(random() % 2));
+                if (i % 100 == 0) waitFor({&ann, &bob}, [] { return true; });
+            }
+            TestClient late("Late");
+            CHECK(waitFor({&ann, &bob, &late}, [&] { return late.isLoggedIn; }));
+
+            leftAt = ann.lastAnswer.truePosition;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        server.stop();
+        serverThread.join();
+    }
+    {
+        // After a restart the block and the position are still there.
+        Server server(options);
+        std::thread serverThread([&server] { server.run(); });
+        {
+            TestClient ann("Ann");
+            CHECK(waitFor({&ann}, [&] { return ann.isLoggedIn && ann.columns.contains(ChunkMath::columnOf(edited)); }));
+            CHECK(ann.get(edited) == Block::STONE);
+            CHECK(glm::distance(ann.login.position, leftAt) < 0.01f);
+        }
+        server.stop();
+        serverThread.join();
+    }
+    std::filesystem::remove_all(folder); // made by this test
+
+}
+
+void testStreamingAndEdits() {
 
     ServerOptions options;
     options.port = PORT;
     options.readsConsole = false;
+    options.checksReach = false;
     Server server(options);
     std::thread serverThread([&server] { server.run(); });
 
     {
         const int columnsInReach = static_cast<int>(ChunkMath::columnsInRadius(WorldConfig::STREAM_RADIUS).size());
-        TestClient first, second;
+        TestClient first("First"), second("Second");
         CHECK(waitFor({&first, &second}, [&] { return first.columnsReceived >= columnsInReach && second.columnsReceived >= columnsInReach; }));
         CHECK(static_cast<int>(first.columns.size()) == columnsInReach);
 
@@ -108,25 +282,42 @@ int main() {
         CHECK(waitFor({&first, &second}, [&] { return first.updatesReceived == 1 && second.updatesReceived == 1; }));
         CHECK(second.get(position) == Block::STONE);
 
-        // Two players change the same block at the same moment. Whoever was second wins, for both.
+        // Two players change the same block at the same moment: one breaks it, one places it, or both
+        // place. Whatever the server decided, both have to see the same afterwards.
         for (int round = 0; round < 20; round++) {
-            const int before = first.updatesReceived;
-            first.place(position, Block::LOG);
+            const int before = first.updatesReceived + second.updatesReceived;
+            if (round % 2 == 0) first.destroy(position);
+            else first.place(position, Block::LOG);
             second.place(position, Block::DIRT);
-            CHECK(waitFor({&first, &second}, [&] { return first.updatesReceived == before + 2 && second.updatesReceived == before + 2; }));
+            // An accepted edit is told to both, a refused one only to its author, and one is accepted at least.
+            CHECK(waitFor({&first, &second}, [&] { return first.updatesReceived + second.updatesReceived >= before + 3; }));
+            talkFor({&first, &second}, std::chrono::milliseconds(60));
             CHECK(first.get(position) == second.get(position));
+            if (first.get(position) != Block::AIR) { // clean up
+                const int updates = second.updatesReceived;
+                first.destroy(position);
+                CHECK(waitFor({&first, &second}, [&] { return second.updatesReceived > updates; }));
+            }
+            if (round % 2 == 1) { // the next round breaks something
+                const int updates = second.updatesReceived;
+                first.place(position, Block::STONE);
+                CHECK(waitFor({&first, &second}, [&] { return second.updatesReceived > updates; }));
+            }
         }
         const int updatesSoFar = second.updatesReceived;
         const Block lastBlock = second.get(position);
 
         // Edits all over the map while a third player is still loading it. Each one has to arrive,
         // either inside the column or after it.
-        TestClient third;
+        TestClient third("Third");
         CHECK(waitFor({&first, &second, &third}, [&] { return third.columnsReceived > 0; }));
         std::vector<glm::ivec3> edits;
+        const glm::ivec2 middle = ChunkMath::columnOf(first.login.position) * WorldConfig::CHUNK_SIZE;
         for (int i = 0; i < 1000; i++) {
-            edits.push_back({(i * 37) % 900 - 450, 180 + i % 60, (i * 91) % 500 - 250});
-            first.place(edits.back(), Block::LOG);
+            const glm::ivec3 edit(middle.x + (i * 37) % 900 - 450, 180 + i % 60, middle.y + (i * 91) % 500 - 250);
+            if (first.get(edit) != Block::AIR) continue; // inside a mountain
+            edits.push_back(edit);
+            first.place(edit, Block::LOG);
             if (i % 20 == 0) {
                 for (int wait = 0; wait < 10; wait++) {
                     for (TestClient* client : {&first, &second, &third}) client->receive();
@@ -134,7 +325,7 @@ int main() {
                 }
             }
         }
-        CHECK(waitFor({&first, &second, &third}, [&] { return third.columnsReceived >= columnsInReach && second.updatesReceived >= updatesSoFar + 1000; }));
+        CHECK(waitFor({&first, &second, &third}, [&] { return third.columnsReceived >= columnsInReach && second.updatesReceived >= updatesSoFar + static_cast<int>(edits.size()); }));
         waitFor({&third}, [&, start = std::chrono::steady_clock::now()] { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(200); });
         CHECK(third.columnsReceived == columnsInReach); // and nothing is sent twice
         int lost = 0;
@@ -148,5 +339,4 @@ int main() {
 
     server.stop();
     serverThread.join();
-    return testResult();
 }

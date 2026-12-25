@@ -14,6 +14,8 @@
 #include <Engine/stb_image.h>
 #include <Engine/Networking.hpp>
 #include <Engine/Player.hpp>
+#include <Entities/EntityRenderer.hpp>
+#include <Entities/RemoteEntities.hpp>
 #include <Engine/FixedTimestep.hpp>
 #include <Engine/FreeCamera.hpp>
 #include <Engine/TextureManager.hpp>
@@ -50,9 +52,7 @@ class Game{
         glm::mat4 projection;
         const std::filesystem::path vertexWorldShaderPath{"Shaders/vertexWorld.glsl"};
         const std::filesystem::path fragmentWorldShaderPath{"Shaders/fragmentWorld.glsl"};
-        const std::filesystem::path vertexPlayerShaderPath{"Shaders/vertexPlayer.glsl"};
-        const std::filesystem::path fragmentPlayerShaderPath{"Shaders/fragmentPlayer.glsl"};
-        Shader shaderWorld, shaderPlayer;
+        Shader shaderWorld;
 
         //Texture
         TextureArray textureArray;
@@ -67,6 +67,13 @@ class Game{
             "textures/top_log.png",
             "textures/leaves.png"
         };
+
+        // The other players
+        RemoteEntities entities;
+        EntityRenderer entityRenderer;
+        WalkAnimation ownAnimation;
+        bool showsEntities = true; // tests hide them to compare pictures
+        EntityPose getOwnPose(float seconds);
 
         Networking networking;
 

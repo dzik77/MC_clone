@@ -13,7 +13,7 @@ port=1234
 while ss -Huln "sport = :$port" 2> /dev/null | grep -q .; do port=$((port + 1)); done
 [ "$port" = 1234 ] || echo "Port 1234 is taken by another program, using $port instead."
 
-./server_app --port "$port" < /dev/null &
+./server_app --port "$port" --world ../worlds/default < /dev/null &
 server_pid=$!
 trap 'kill "$server_pid" 2> /dev/null || true' EXIT
 

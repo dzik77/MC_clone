@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--bots", type=int, default=0)
     parser.add_argument("--seconds", type=float, default=30, help="length of a run without a client")
     parser.add_argument("--timeout", type=float, default=240)
+    parser.add_argument("--world", default="", help="folder of the saved world; empty saves nothing")
     parser.add_argument("--client-args", default="", help="extra options for the client")
     parser.add_argument("--server-args", default="", help="extra options for the server")
     args = parser.parse_args()
@@ -71,7 +72,7 @@ def main():
             open(out / "bots.log", "w") as bot_log:
         try:
             server = subprocess.Popen(
-                [build / "server_app", "--port", str(port), "--metrics", out / "server.json", *args.server_args.split()],
+                [build / "server_app", "--port", str(port), "--world", args.world, "--metrics", out / "server.json", *args.server_args.split()],
                 cwd=build, stdin=subprocess.DEVNULL, stdout=server_log, stderr=subprocess.STDOUT)
             running.append((server, "server"))
             time.sleep(0.5)

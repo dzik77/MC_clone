@@ -5,9 +5,11 @@
 // exercise movement, chunk streaming and block edits without a second world per bot.
 
 #include <enet/enet.h>
+#include <ByteStream.hpp>
 #include <CommandLine.hpp>
 #include <PacketType.hpp>
 #include <ProcessStats.hpp>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -39,9 +41,13 @@ namespace {
         int jumpTicksLeft = 0;
         int ticksUntilTurn = 0;
         int ticksUntilEdit = 0;
+        int ticksSinceMove = 0;
+        bool hasAnswer = true; // the server has told the result of the last move
         bool hasPlacedBlock = false;
         glm::ivec3 placedBlock{0};
         bool isConnected = false;
+        std::string name;
+        uint64_t statesReceived = 0;
         uint64_t bytesReceived = 0;
         uint64_t chunksReceived = 0;
     };
@@ -58,17 +64,25 @@ namespace {
             bot.ticksUntilTurn = 120 + static_cast<int>(bot.random() % 240);
         }
 
-        const glm::vec3 step(std::cos(bot.heading) * WALK_SPEED / TICKS_PER_SECOND, 0.0f,
-                             std::sin(bot.heading) * WALK_SPEED / TICKS_PER_SECOND);
+        // The next step starts where the last one ended, so the bot has to know that first. If the answer
+        // got lost, it goes on after a while. A longer wait makes a longer step.
+        bot.ticksSinceMove++;
+        if (!bot.hasAnswer && bot.ticksSinceMove < 15) return;
+        const float stepLength = WALK_SPEED / TICKS_PER_SECOND * std::min(bot.ticksSinceMove, 4);
+        const glm::vec3 step(std::cos(bot.heading) * stepLength, 0.0f, std::sin(bot.heading) * stepLength);
 
         // Standing still although we asked to walk means a block is in the way: jump over it.
         const glm::vec2 progress(bot.position.x - bot.lastPosition.x, bot.position.z - bot.lastPosition.z);
-        if (bot.jumpTicksLeft == 0 && glm::length(progress) < 0.2f * WALK_SPEED / TICKS_PER_SECOND) bot.jumpTicksLeft = 6;
+        if (bot.jumpTicksLeft == 0 && bot.hasAnswer && glm::length(progress) < 0.2f * WALK_SPEED / TICKS_PER_SECOND) bot.jumpTicksLeft = 6;
         bot.lastPosition = bot.position;
+        bot.hasAnswer = false;
+        bot.ticksSinceMove = 0;
 
         PlayerMovePacket packet;
         packet.sequenceID = bot.sequence++;
         packet.position = bot.position + step;
+        packet.yaw = glm::degrees(bot.heading);
+        packet.pitch = 0.0f;
         if (bot.jumpTicksLeft > 0) {
             packet.position.y += JUMP_STEP;
             bot.jumpTicksLeft--;
@@ -100,10 +114,18 @@ namespace {
         bot.bytesReceived += packet.dataLength;
         if (packet.dataLength == 0) return;
         const PacketType type = static_cast<PacketType>(packet.data[0]);
-        if (type == PacketType::ServerAuthoritativeState && packet.dataLength == sizeof(ServerAuthoritativeStatePacket)) {
+        if (type == PacketType::LoginAccepted && packet.dataLength == sizeof(LoginAcceptedPacket)) {
+            LoginAcceptedPacket login;
+            std::memcpy(static_cast<void*>(&login), packet.data, sizeof(login));
+            bot.position = bot.lastPosition = login.position;
+            bot.isConnected = true;
+        } else if (type == PacketType::EntityStates) {
+            bot.statesReceived++;
+        } else if (type == PacketType::ServerAuthoritativeState && packet.dataLength == sizeof(ServerAuthoritativeStatePacket)) {
             ServerAuthoritativeStatePacket state;
             std::memcpy(static_cast<void*>(&state), packet.data, sizeof(state));
             bot.position = state.truePosition;
+            if (state.lastProcessedInputSequenceID + 1 >= bot.sequence) bot.hasAnswer = true;
         } else if (type == PacketType::Chunk) {
             bot.chunksReceived++;
         }
@@ -129,6 +151,7 @@ int main(int argc, char** argv) {
         std::vector<Bot> bots(count);
         for (int i = 0; i < count; i++) {
             bots[i].random.seed(1000 + i);
+            bots[i].name = commandLine.getString("--name", "Bot") + std::to_string(i + 1);
             bots[i].host = enet_host_create(nullptr, 1, 2, 0, 0);
             if (!bots[i].host) throw std::runtime_error("Failed to create an ENet host");
             bots[i].peer = enet_host_connect(bots[i].host, &address, 2, 0);
@@ -141,13 +164,18 @@ int main(int argc, char** argv) {
                 ENetEvent event;
                 while (enet_host_service(bot.host, &event, 0) > 0) {
                     if (event.type == ENET_EVENT_TYPE_CONNECT) {
-                        bot.isConnected = true;
-                        connected++;
+                        ByteWriter login;
+                        login.write(PacketType::Login);
+                        login.write(PROTOCOL_VERSION);
+                        login.writeString(bot.name);
+                        enet_peer_send(bot.peer, 0, enet_packet_create(login.bytes.data(), login.bytes.size(), ENET_PACKET_FLAG_RELIABLE));
                     } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
                         if (bot.isConnected) disconnected++;
                         bot.isConnected = false;
                     } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                        const bool wasConnected = bot.isConnected;
                         receive(bot, *event.packet);
+                        if (bot.isConnected && !wasConnected) connected++;
                         enet_packet_destroy(event.packet);
                     }
                 }

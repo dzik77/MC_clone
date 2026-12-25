@@ -54,6 +54,10 @@ WorldSave::WorldSave(std::filesystem::path folder, int seed) : folder(std::move(
 
 WorldSave::~WorldSave() {
     saveChanges();
+    waitUntilWritten();
+}
+
+void WorldSave::waitUntilWritten() {
     while (!writer.isIdle()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 

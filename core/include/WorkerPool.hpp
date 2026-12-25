@@ -16,7 +16,9 @@ class WorkerPool {
     public:
 
         explicit WorkerPool(int threadCount = defaultThreadCount());
-        ~WorkerPool();
+        ~WorkerPool() { stop(); }
+        // Drops the waiting work and returns when the running work is done.
+        void stop();
 
         // Leaves two threads for the main thread and the rest of the system.
         static int defaultThreadCount();

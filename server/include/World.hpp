@@ -3,12 +3,14 @@
 #include <IWorldAccesor.hpp>
 #include <TerrainGenerator.hpp>
 #include <WorkerPool.hpp>
+#include <WorldSave.hpp>
 #include <ankerl/unordered_dense.h>
 #include <enet/enet.h>
 #include <functional>
 #include <glm/glm.hpp>
 #include <hash.hpp>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 using PlayerId = uint32_t;
@@ -24,7 +26,8 @@ using PlayerId = uint32_t;
 class World : public IWorldAccessor {
     public:
 
-        explicit World(int seed) : generator(seed) {}
+        // Edited sections come from the save and go back to it.
+        explicit World(WorldSave& save) : save(save), generator(save.getSeed()) {}
         ~World();
 
         void subscribe(glm::ivec2 position, PlayerId player);
@@ -37,6 +40,10 @@ class World : public IWorldAccessor {
 
         // Stores what the workers finished and calls send for each player that waited for it.
         void deliverFinished(const std::function<void(PlayerId, ENetPacket*)>& send);
+
+        bool isGenerated(glm::ivec2 position) const;
+        // Where new players start: dry land near the middle of the world.
+        glm::vec3 getSpawn();
 
         // IWorldAccessor
         Block getBlockAt(const glm::ivec3& position) const override;
@@ -65,7 +72,9 @@ class World : public IWorldAccessor {
         static ENetPacket* createPacket(glm::ivec2 position, const ColumnBlocks& blocks);
         static void releasePacket(ENetPacket*& packet);
 
+        WorldSave& save;
         const TerrainGenerator generator;
+        std::optional<glm::vec3> spawn;
         ankerl::unordered_dense::map<glm::ivec2, LoadedColumn, IVec2Hash> columns;
         std::vector<glm::ivec2> readyToSend; // columns with a packet and players waiting for it
         bool hasUnloaded = false;

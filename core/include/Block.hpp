@@ -15,6 +15,10 @@ enum class Block: uint8_t {
     WATER = 255
 };
 
+// False for numbers that are no block, for example in a packet from a broken or dishonest client.
+inline bool isKnownBlock(Block block){
+    return static_cast<uint8_t>(block) <= static_cast<uint8_t>(Block::LEAVES) || block == Block::WATER;
+}
 inline bool isSolid(Block block){
     return block != Block::AIR && (uint8_t)block < TRANSPARENCY_THRESHOLD;
 }

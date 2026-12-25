@@ -29,15 +29,15 @@ class WalkAnimation {
 
 // The other players and later the mobs, as far as the server has told us about them.
 //
-// The server sends positions 20 times per second. They are drawn 100 ms in the past, because then
-// there is nearly always a later position too, and the entity can glide between the two, even when a
-// packet got lost.
+// The server sends positions 20 times per second. They are drawn 150 ms in the past, because then
+// there is nearly always a later position too, and the entity can glide between the two, even when one
+// packet got lost and the next is late.
 class RemoteEntities {
     public:
 
         void spawn(EntityId id, EntityType type, std::string name);
         void despawn(EntityId id) { entities.erase(id); }
-        void clear() { entities.clear(); hasClock = false; }
+        void clear() { entities.clear(); hasClock = hasDrawnOffset = false; }
 
         // The tick says when the server measured the positions, `now` is the local time in seconds.
         void addState(uint32_t serverTick, const EntityState& state);
@@ -50,7 +50,7 @@ class RemoteEntities {
     private:
 
         static constexpr double TICKS_PER_SECOND = 60.0;
-        static constexpr double DELAY_TICKS = 6.0;
+        static constexpr double DELAY_TICKS = 9.0;
         static constexpr float TELEPORT_DISTANCE = 8.0f; // further in one step is a jump, not a walk
 
         struct Snapshot { uint32_t tick; EntityState state; };
@@ -66,4 +66,6 @@ class RemoteEntities {
         // Difference between the local clock and the server's, in ticks
         double clockOffset = 0.0;
         bool hasClock = false;
+        double drawnOffset = 0.0; // follows clockOffset without jumps
+        bool hasDrawnOffset = false;
 };

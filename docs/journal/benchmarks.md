@@ -30,3 +30,6 @@ Times are in milliseconds, lower is better.
 | 2.5 fixed tick | RTX 5060 | 0.35 | 0.37 | 0.33 | 0.40 | 0.18 | 1.2 | 143 | 35 | 0.00 / 0.35 | 41 | 3829 |
 | 2.5 fixed tick | integrated GPU | 1.28 | 1.29 | 1.20 | 1.51 | 0.21 | 1.2 | 120 | 35 | 0.00 / 0.48 | 41 | 3829 |
 | 2.5 fixed tick | server, 16 bots | | | | | | | | | 0.03 / 0.67 | 59 | 3806 |
+| 3.8 players, login, saving | RTX 5060 | 0.35 | 0.38 | 0.33 | 0.40 | 0.18 | 1.2 | 145 | 35 | 0.00 / 0.39 | 41 | 3829 |
+| 3.8 players, login, saving | integrated GPU | 1.28 | 1.31 | 1.20 | 1.51 | 0.21 | 1.2 | 122 | 35 | 0.00 / 0.39 | 41 | 3829 |
+| 3.8 players, login, saving | server, 16 bots | | | | | | | | | 0.04 / 0.72 | 59 | 3805 |

@@ -1,7 +1,9 @@
 #include <Server.hpp>
+#include <ByteStream.hpp>
+#include <ChunkCompression.hpp>
 #include <ProcessStats.hpp>
 
-Server::Server(const ServerOptions& options) : options(options), world(options.seed) {
+Server::Server(const ServerOptions& options) : options(options), save(options.worldFolder, options.seed) {
     if (enet_initialize() != 0) {
         throw std::runtime_error("Failed to initialize ENet");
     }
@@ -13,6 +15,10 @@ Server::Server(const ServerOptions& options) : options(options), world(options.s
     if (server == nullptr) {
         throw std::runtime_error("Failed to create ENet server host");
     }
+
+    // Limits what a client can make the server collect in memory. ENet uses the same limit for sending,
+    // so the largest possible column has to fit.
+    server->maximumPacketSize = 2 * WorldConfig::CHUNK_COLUMN_HEIGHT * ChunkCompression::MAX_BODY_SIZE;
 
     std::cout << "Server initialized and listening on port " << address.port << std::endl;
 }
@@ -33,8 +39,15 @@ void Server::run() {
 
         const Clock::time_point tickStart = Clock::now();
 
-        for (auto& [id, player] : players) updateStreaming(id, player);
+        for (auto& [id, player] : players) {
+            player.movesThisTick = 0;
+            updateStreaming(id, player);
+        }
         sendColumns();
+        if (currentTick % TICKS_BETWEEN_ENTITY_STATES == 0) sendEntities();
+        dropSilentConnections();
+        if (currentTick % TICKS_BETWEEN_SAVES == 0) savePlayersAndWorld();
+        currentTick++;
         runConsoleCommands();
         // Hands everything that was queued during the tick to the network now, not at the next tick.
         enet_host_flush(server);
@@ -56,6 +69,11 @@ void Server::run() {
         }
 
     }
+
+    savePlayersAndWorld();
+    save.waitUntilWritten();
+    for (auto& [id, player] : players) enet_peer_disconnect_now(player.peer, 0);
+    enet_host_flush(server);
 
     // getline cannot be interrupted, so the thread is left behind and ends with the process.
     if (consoleThread.joinable()) consoleThread.detach();
@@ -92,10 +110,11 @@ std::chrono::steady_clock::duration Server::receivePacketsUntil(std::chrono::ste
 void Server::handleEvent(ENetEvent& event) {
     switch (event.type) {
         case ENET_EVENT_TYPE_CONNECT:
-            addPlayer(event.peer);
+            event.peer->data = nullptr; // nobody until the login
+            loginDeadlines[event.peer] = currentTick + options.loginSeconds * TARGET_TPS;
             break;
         case ENET_EVENT_TYPE_RECEIVE:
-            handlePacket(event);
+            handlePacket(event.peer, event.packet->data, event.packet->dataLength);
             enet_packet_destroy(event.packet);
             break;
         case ENET_EVENT_TYPE_DISCONNECT:
@@ -106,21 +125,125 @@ void Server::handleEvent(ENetEvent& event) {
     }
 }
 
-void Server::addPlayer(ENetPeer* peer) {
-    const PlayerId id = nextPlayerId++;
+void Server::addPlayer(ENetPeer* peer, const std::string& name) {
+    loginDeadlines.erase(peer);
+    const PlayerId id = nextEntityId++;
     peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(id));
-    players[id].peer = peer;
-    std::cout << "Player " << id << " connected" << std::endl;
+    Player& player = players[id];
+    player.peer = peer;
+    player.name = name;
+    if (const auto record = save.findPlayer(name)) {
+        player.position = record->position;
+        player.yaw = record->yaw;
+        player.pitch = record->pitch;
+    } else {
+        player.position = world.getSpawn();
+    }
+
+    LoginAcceptedPacket packet;
+    packet.playerId = id;
+    packet.dimension = player.dimension;
+    packet.position = player.position;
+    packet.yaw = player.yaw;
+    packet.pitch = player.pitch;
+    send(peer, packet);
+    std::cout << name << " joined (" << players.size() << " online)" << std::endl;
 }
 
 void Server::removePlayer(ENetPeer* peer) {
     const PlayerId id = idOf(peer);
     peer->data = nullptr;
+    loginDeadlines.erase(peer);
     auto it = players.find(id);
     if (it == players.end()) return;
-    for (const glm::ivec2& position : it->second.loadedChunkColumns) world.unsubscribe(position, id);
-    players.erase(it);
-    std::cout << "Player " << id << " disconnected" << std::endl;
+    Player& player = it->second;
+    for (const glm::ivec2& position : player.loadedChunkColumns) world.unsubscribe(position, id);
+    save.storePlayer(player.name, {player.position, player.yaw, player.pitch});
+    std::cout << player.name << " left (" << players.size() - 1 << " online)" << std::endl;
+    players.erase(it); // the next sendEntities tells the others
+}
+
+// A connection without a login would take the place of a player for ever.
+void Server::dropSilentConnections() {
+    std::vector<ENetPeer*> late;
+    for (const auto& [peer, deadline] : loginDeadlines) {
+        if (currentTick >= deadline) late.push_back(peer);
+    }
+    for (ENetPeer* peer : late) {
+        loginDeadlines.erase(peer);
+        enet_peer_disconnect(peer, 0);
+    }
+}
+
+void Server::savePlayersAndWorld() {
+    for (const auto& [id, player] : players) save.storePlayer(player.name, {player.position, player.yaw, player.pitch});
+    save.saveChanges();
+}
+
+// Tells every player about the entities around them. Appearing and disappearing must arrive, so it is
+// reliable; a lost position does not matter, the next one is on its way.
+void Server::sendEntities() {
+    struct Visible {
+        EntityState state;
+        EntityType type;
+        const std::string* name;
+        DimensionId dimension;
+    };
+    ankerl::unordered_dense::map<EntityId, Visible> entities;
+    for (const auto& [id, player] : players) {
+        const uint8_t flags = player.onGround ? EntityFlags::ON_GROUND : 0;
+        entities[id] = {{id, player.position, EntityState::packAngle(player.yaw), EntityState::packAngle(player.pitch), flags},
+                        EntityType::PLAYER, &player.name, player.dimension};
+    }
+
+    // Must stay below the size of one network packet: ENet sends larger ones reliably, and then an old
+    // position could hold up everything after it.
+    constexpr size_t MAX_STATES_PER_PACKET = 1100 / sizeof(EntityState);
+    for (auto& [viewerId, viewer] : players) {
+        auto isVisible = [&](EntityId id) {
+            auto it = entities.find(id);
+            return it != entities.end() && id != viewerId && it->second.dimension == viewer.dimension
+                && glm::distance(it->second.state.position, viewer.position) <= ENTITY_VIEW_DISTANCE;
+        };
+        std::vector<EntityId> gone;
+        for (EntityId id : viewer.knownEntities) {
+            if (!isVisible(id)) gone.push_back(id);
+        }
+        for (EntityId id : gone) {
+            viewer.knownEntities.erase(id);
+            EntityDespawnPacket packet;
+            packet.id = id;
+            send(viewer.peer, packet);
+        }
+
+        ByteWriter states;
+        size_t count = 0;
+        auto flush = [&] {
+            if (count == 0) return;
+            sendBytes(viewer.peer, 1, states.bytes.data(), states.bytes.size(), 0);
+            states.bytes.clear();
+            count = 0;
+        };
+        for (const auto& [id, entity] : entities) {
+            if (!isVisible(id)) continue;
+            if (viewer.knownEntities.insert(id).second) {
+                ByteWriter spawn;
+                spawn.write(PacketType::EntitySpawn);
+                spawn.write(id);
+                spawn.write(entity.type);
+                spawn.writeString(*entity.name);
+                sendBytes(viewer.peer, 0, spawn.bytes.data(), spawn.bytes.size(), ENET_PACKET_FLAG_RELIABLE);
+            }
+            if (count == 0) {
+                states.write(PacketType::EntityStates);
+                states.write(viewer.dimension);
+                states.write(currentTick);
+            }
+            states.write(entity.state);
+            if (++count == MAX_STATES_PER_PACKET) flush();
+        }
+        flush();
+    }
 }
 
 void Server::updateStreaming(PlayerId id, Player& player) {
@@ -159,7 +282,9 @@ void Server::sendColumns() {
     world.setPlayerColumns(std::move(playerColumns));
 
     world.deliverFinished([this](PlayerId id, ENetPacket* packet) {
-        enet_peer_send(players.at(id).peer, 0, packet);
+        if (enet_peer_send(players.at(id).peer, 0, packet) < 0) {
+            std::cerr << "Warning: could not send a column of " << packet->dataLength << " bytes" << std::endl;
+        }
         columnsSent++;
         columnBytesSent += packet->dataLength;
     });

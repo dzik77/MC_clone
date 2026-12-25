@@ -1,4 +1,6 @@
 #include <Game/Game.hpp>
+#include <Engine/Clock.hpp>
+#include <Entities/NameTags.hpp>
 #include <chrono>
 #include <thread>
 #include <utility>
@@ -68,17 +70,18 @@ Game::Game(const LaunchOptions& options) : options(options) {
     }, nullptr); 
     #endif
 
-#ifdef DEBUG
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO(); (void)io;
-    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr; // do not leave a settings file behind
+#ifdef DEBUG
+    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable; // debug windows can leave the game window
+#endif
 
     ImGui::StyleColorsDark();
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 460");
-#endif
     
 
     std::cout << "OpenGL " << GLVersion.major << "." << GLVersion.minor << " initialized." << std::endl;
@@ -98,11 +101,11 @@ Game::Game(const LaunchOptions& options) : options(options) {
 
     stbi_set_flip_vertically_on_load(true);
 
-    networking.initialize(player, world);
+    networking.initialize(player, world, entities);
 
     std::cout << "Loading shaders..." << std::endl;
     shaderWorld.initialize(vertexWorldShaderPath, fragmentWorldShaderPath);
-    shaderPlayer.initialize(vertexPlayerShaderPath, fragmentPlayerShaderPath);
+    entityRenderer.initialize();
     std::cout << "Shaders loaded." << std::endl;
 
     loadTextures();
@@ -133,15 +136,13 @@ Game::~Game(){
 
     testRunner.reset();
     // Everything that owns OpenGL objects has to go before the window takes the context with it.
-    player.mesh.destroy();
+    entityRenderer.clean();
     world.clean();
     textureArray.clean();
 
-#ifdef DEBUG
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
-#endif
 
     glfwDestroyWindow(window);
     glfwTerminate();
@@ -150,9 +151,13 @@ Game::~Game(){
 
 int Game::run() {
     
-    std::cout << "Attempting to connect to server..." << std::endl;
-    for (int attempt = 1; !networking.connectToServer(options.host, options.port); attempt++) {
-        if (options.isTest() && attempt == 3) throw std::runtime_error("The test could not reach the server.");
+    std::cout << "Connecting to " << options.host << ":" << options.port << " as " << options.playerName << "..." << std::endl;
+    for (int attempt = 1;; attempt++) {
+        const Networking::LoginResult result = networking.connectToServer(options.host, options.port, options.playerName);
+        if (result == Networking::LoginResult::ACCEPTED) break;
+        std::cout << networking.getProblem() << std::endl;
+        // A server that is still starting may answer later; one that has refused will do so again.
+        if (result == Networking::LoginResult::REFUSED || (options.isTest() && attempt == 3)) throw std::runtime_error(networking.getProblem());
     }
     std::cout << "Connected to server!" << std::endl;
 
@@ -197,11 +202,9 @@ int Game::run() {
             player.updateCamera(timestep.getProgress());
         }
 
-#ifdef DEBUG
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
-#endif
 
         glClearColor(0.2f,0.3f,0.3f,1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -214,30 +217,25 @@ int Game::run() {
         world.beginFrame(player.getPosition(), projection, getActiveView());
         world.renderOpaque();
         
-        /*
-        if (freeCameraMode || viewMode != ViewMode::FirstPerson){
-            shaderPlayer.use();
-            shaderPlayer.setMat4("projection", projection);
-            shaderPlayer.setMat4("view", getActiveView());
-            shaderPlayer.setMat4("model", glm::translate(glm::mat4(1.0f), player.getPosition()));
-            glm::mat4 partTransforms[6];
-            for (int i = 0; i < 6; i++) {
-                partTransforms[i] = glm::rotate(glm::mat4(1.0f), glm::radians(60.0f * i), glm::vec3(0.0f, 1.0f, 0.0f)); // Initialize to identity matrix
-            }
-            glUniformMatrix4fv(glGetUniformLocation(shaderPlayer.getID(), "partTransforms"), 6, GL_FALSE, glm::value_ptr(partTransforms[0]));
-            player.mesh.render();
-        }
-        */
+        entities.update(secondsSinceStart(), static_cast<float>(deltaTime));
+        std::vector<EntityPose> poses = entities.getPoses();
+        if (!showsEntities) poses.clear();
+        else if (!freeCameraMode && viewMode != ViewMode::FirstPerson) poses.push_back(getOwnPose(static_cast<float>(deltaTime)));
+        entityRenderer.draw(poses, projection, getActiveView());
         
         shaderWorld.use();
         world.renderTransparent();
         world.endFrame();
 
+        const glm::mat4 view = getActiveView();
+        if (showsEntities) drawNameTags(entities.getPoses(), projection * view, glm::vec3(glm::inverse(view)[3]), world);
 #ifdef DEBUG
         world.renderDebugWindow(player.getPosition());
+#endif
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
+#ifdef DEBUG
         if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
         {
             GLFWwindow* backup_current_context = glfwGetCurrentContext();
@@ -306,6 +304,16 @@ glm::mat4 Game::getActiveView() {
     return glm::lookAt(camPos, eyePos, up);
 }
 
+// Your own body, for the views from outside
+EntityPose Game::getOwnPose(float seconds) {
+    EntityPose pose;
+    pose.position = player.getDrawnPosition();
+    pose.headYaw = player.getYaw();
+    pose.headPitch = player.getPitch();
+    ownAnimation.update(pose, player.getVelocity(), seconds);
+    return pose;
+}
+
 uint8_t Game::readInput() const {
     if (testRunner) return testRunner->getInput();
     uint8_t input = 0;
@@ -344,7 +352,7 @@ void Game::tick() {
 // The free camera is for looking around, so it moves with every frame. The player is taken along.
 void Game::moveFreeCamera(float deltaTime) {
     freeCamera.KeyboardInput(readInput(), deltaTime);
-    player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, 1.62f, 0.0f));
+    player.setPosition(freeCamera.getPosition() - glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f));
 }
 
 bool Game::wasPressed(int key) {

@@ -35,6 +35,13 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 2.6 Greedy meshing: decided against, see the recap of 2.4
 - [x] 2.7 Before/after table, guide update
 - [x] 3.1 Server pipeline (done with 2.2)
+- [x] 3.2 Every packet is checked, protocol version
+- [x] 3.3 Login with a name
+- [x] 3.4 Entities at 20 Hz
+- [x] 3.5 Visible players
+- [x] 3.6 Names
+- [x] 3.7 World saving
+- [x] 3.8 Load test
 
 ## Parked
 

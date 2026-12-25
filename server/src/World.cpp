@@ -4,6 +4,8 @@
 #include <algorithm>
 
 World::~World() {
+    workers.stop(); // afterwards nothing is added to finished any more
+    for (FinishedColumn& result : finished) releasePacket(result.packet);
     for (auto& [position, column] : columns) releasePacket(column.packet);
 }
 
@@ -45,8 +47,14 @@ const std::vector<PlayerId>& World::getSubscribers(glm::ivec2 position) const {
 
 void World::startJob(glm::ivec2 position, LoadedColumn& column) {
     column.jobId = nextJobId++;
-    workers.submit(position, [this, position, jobId = column.jobId, isGenerated = column.isGenerated, blocks = column.blocks]() mutable {
-        if (!isGenerated) blocks = std::move(generator.generate(position)->blocks);
+    // The edits are looked up here, because the save belongs to the main thread.
+    WorldSave::EditedSections edits;
+    if (!column.isGenerated) edits = save.getEdits(position);
+    workers.submit(position, [this, position, jobId = column.jobId, isGenerated = column.isGenerated, blocks = column.blocks, edits = std::move(edits)]() mutable {
+        if (!isGenerated) {
+            blocks = std::move(generator.generate(position)->blocks);
+            for (const auto& [height, section] : edits) blocks.sections[height] = section;
+        }
         ENetPacket* packet = createPacket(position, blocks);
         std::lock_guard<std::mutex> lock(finishedMutex);
         finished.push_back({position, jobId, std::move(blocks), packet});
@@ -113,6 +121,25 @@ void World::releasePacket(ENetPacket*& packet) {
 // Blocks
 // ---------------------------------------------------------------------------------------------
 
+bool World::isGenerated(glm::ivec2 position) const {
+    auto it = columns.find(position);
+    return it != columns.end() && it->second.isGenerated;
+}
+
+glm::vec3 World::getSpawn() {
+    if (spawn) return *spawn;
+    constexpr int MIDDLE = WorldConfig::CHUNK_SIZE / 2;
+    for (const glm::ivec2& position : ChunkMath::columnsInRadius(12)) {
+        const auto column = generator.generate(position);
+        int y = WorldConfig::MAX_HEIGHT - 1;
+        while (y > 0 && column->blocks.get(MIDDLE, y, MIDDLE) == Block::AIR) y--;
+        const Block ground = column->blocks.get(MIDDLE, y, MIDDLE);
+        spawn = glm::vec3(position.x * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f, y + 1, position.y * WorldConfig::CHUNK_SIZE + MIDDLE + 0.5f);
+        if (isSolid(ground) && ground != Block::LEAVES) break;
+    }
+    return *spawn; // nothing but water around: on the surface
+}
+
 Block World::getBlockAt(const glm::ivec3& position) const {
     if (!ChunkMath::isInsideHeight(position.y)) return Block::AIR;
     auto it = columns.find(ChunkMath::columnOf(position));
@@ -129,6 +156,8 @@ void World::updateBlock(glm::ivec3 position, Block block) {
     LoadedColumn& column = it->second;
     const glm::ivec3 local = ChunkMath::localPosition(position);
     column.blocks.set(local.x, local.y, local.z, block);
+    const int height = position.y / WorldConfig::CHUNK_SIZE;
+    save.storeSection(columnPosition, height, column.blocks.sections[height]);
 
     // The packet is out of date now. Players who still wait need a new one with the edit in it; for
     // everybody else it is made when the next player asks for the column.

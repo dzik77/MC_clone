@@ -84,8 +84,7 @@ add_subdirectory("deps/FastNoise2")
 # Runtime checks for test builds: cmake -DSANITIZE=address,undefined (or thread)
 set(SANITIZE "" CACHE STRING "Sanitizers to build the game with")
 if(SANITIZE)
-    # Packets are read in place, unaligned. That works on x86 and goes away with step 3.2.
-    add_compile_options(-fsanitize=${SANITIZE} -fno-sanitize=alignment -fno-omit-frame-pointer -g)
+    add_compile_options(-fsanitize=${SANITIZE} -fno-omit-frame-pointer -g)
     add_link_options(-fsanitize=${SANITIZE})
 endif()
 
@@ -201,6 +200,10 @@ add_executable(save_test tests/save_test.cpp server/src/WorldSave.cpp)
 target_include_directories(save_test PRIVATE server/include)
 target_link_libraries(save_test PRIVATE core_lib Threads::Threads)
 
-foreach(test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
+add_executable(entities_test tests/entities_test.cpp client/src/Entities/RemoteEntities.cpp)
+target_include_directories(entities_test PRIVATE client/include)
+target_link_libraries(entities_test PRIVATE core_lib)
+
+foreach(test entities_test save_test frustum_test mesher_test network_test worker_pool_test codec_test physics_test allocator_test terrain_test)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()

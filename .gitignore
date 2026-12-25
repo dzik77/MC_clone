@@ -58,3 +58,7 @@ block/
 
 # Screenshots and metrics written by tools/play_test.py
 test-output/
+
+# Saved worlds
+/worlds/
+/world/

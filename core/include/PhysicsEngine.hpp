@@ -19,6 +19,10 @@ struct Entity {
     AABB boundingBox;
 };
 
+// From the feet to the eyes, and how far a player can reach from there, in blocks
+constexpr float PLAYER_EYE_HEIGHT = 1.62f;
+constexpr float PLAYER_REACH = 5.0f;
+
 inline void setBoundingBoxForPlayer(Entity& entity) {
     entity.boundingBox.min = entity.position - glm::vec3(0.3f, 0.0f, 0.3f);
     entity.boundingBox.max = entity.position + glm::vec3(0.3f, 1.8f, 0.3f);

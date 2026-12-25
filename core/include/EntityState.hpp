@@ -15,13 +15,13 @@ namespace EntityFlags {
     constexpr uint8_t ON_GROUND = 1 << 0;
 }
 
-// Where an entity is, 21 bytes. Sent 20 times per second for everything near a player.
-#pragma pack(push, 1)
+// Where an entity is, 24 bytes. Sent 20 times per second for everything near a player.
 struct EntityState {
     EntityId id;
     glm::vec3 position;
     int16_t packedYaw, packedPitch; // a full turn is 65536
     uint8_t flags;
+    uint8_t unused[3] = {};
 
     // Turning on and on makes the angle grow without limit; only the part within one turn is sent.
     static int16_t packAngle(float degrees) {
@@ -31,4 +31,4 @@ struct EntityState {
     float yaw() const { return unpackAngle(packedYaw); }
     float pitch() const { return unpackAngle(packedPitch); }
 };
-#pragma pack(pop)
+static_assert(sizeof(EntityState) == 24, "EntityState has a hidden gap");

@@ -13,6 +13,7 @@
 
 class Player;
 class World;
+class RemoteEntities;
 
 // A column as it came from the network, waiting to be put into the world.
 struct ReceivedColumn {
@@ -46,11 +47,16 @@ class Networking {
 
         Networking() = default;
         ~Networking();
-        void initialize(Player& player, World& world);
+        void initialize(Player& player, World& world, RemoteEntities& entities);
         void sendPlayerMovePacket(SavedClientState state);
         void sendPlaceBlockPacket(glm::ivec3 position, Block block);
         void sendDestroyBlockPacket(glm::ivec3 position);
-        bool connectToServer(std::string ip, uint16_t port);
+        enum class LoginResult { ACCEPTED, REFUSED, NO_ANSWER };
+        // Connects and logs in. Waits a few seconds for the server at most.
+        LoginResult connectToServer(const std::string& host, uint16_t port, const std::string& name);
+        // Why the last login failed or the connection ended, for the player to read
+        std::string getProblem() { std::lock_guard<std::mutex> lock(messagesMutex); return problem; }
+        bool isConnected() const { return isServerThere; }
         void disconnect();
         // Applies everything that has arrived since the last call.
         void pollEvents();
@@ -69,20 +75,24 @@ class Networking {
         void receiveInBackground();
         static std::optional<Message> unpack(const ENetPacket& packet);
         void handleMessage(Message& message);
+        void handleEntities(const Message& message);
         void handleServerState(const ServerAuthoritativeStatePacket& serverState);
 
         std::mutex hostMutex; // ENet is not made for threads: protects client and serverPeer
         ENetHost* client = nullptr;
         ENetPeer* serverPeer = nullptr;
 
-        std::mutex messagesMutex; // protects messages
+        std::mutex messagesMutex; // protects messages and problem
+        std::string problem;
         std::vector<Message> messages;
 
         std::thread receiver;
         std::atomic<bool> isReceiving = false;
+        std::atomic<bool> isServerThere = false;
 
         Player* player = nullptr;
         World* world = nullptr;
+        RemoteEntities* entities = nullptr;
         int correctionCount = 0;
         uint32_t currentSequenceID = 1;
         uint32_t lastAnsweredSequenceID = 0;

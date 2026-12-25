@@ -7,6 +7,7 @@
 struct LaunchOptions {
     std::string host = "127.0.0.1";
     uint16_t port = 1234;
+    std::string playerName = "Player";
     bool hasVsync = true; // --vsync 0 switches it off
     int fpsLimit = 0;     // --fps-limit, 0 means none
 
@@ -23,6 +24,7 @@ struct LaunchOptions {
         LaunchOptions options;
         options.host = commandLine.getString("--host", options.host);
         options.port = static_cast<uint16_t>(commandLine.getInt("--port", options.port));
+        options.playerName = commandLine.getString("--name", options.playerName);
         options.hasVsync = commandLine.getInt("--vsync", 1) != 0;
         options.fpsLimit = commandLine.getInt("--fps-limit", 0);
         options.testScenario = commandLine.getString("--test", "");

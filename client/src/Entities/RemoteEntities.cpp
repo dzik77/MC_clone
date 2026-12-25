@@ -52,7 +52,13 @@ void RemoteEntities::addState(uint32_t serverTick, const EntityState& state) {
 
 void RemoteEntities::update(double now, float frameSeconds) {
     poses.clear();
-    const double time = now * TICKS_PER_SECOND - clockOffset - DELAY_TICKS;
+    // A better estimate of the clock is taken over slowly, at most 5% faster or slower than real time,
+    // because a jump in time would be a jump of everybody on the screen.
+    const double difference = clockOffset - drawnOffset, allowed = 0.05 * frameSeconds * TICKS_PER_SECOND;
+    if (!hasDrawnOffset || std::abs(difference) > 0.5 * TICKS_PER_SECOND) drawnOffset = clockOffset;
+    else drawnOffset += std::clamp(difference, -allowed, allowed);
+    hasDrawnOffset = hasClock;
+    const double time = now * TICKS_PER_SECOND - drawnOffset - DELAY_TICKS;
     for (auto& [id, entity] : entities) {
         std::deque<Snapshot>& snapshots = entity.snapshots;
         if (snapshots.empty()) continue;

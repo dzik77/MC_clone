@@ -9,6 +9,7 @@
 #include <queue>
 #include <string>
 #include <World.hpp>
+#include <WorldSave.hpp>
 #include <PacketType.hpp>
 #include <ankerl/unordered_dense.h>
 #include <Player.hpp>
@@ -18,7 +19,10 @@
 
 struct ServerOptions {
     uint16_t port = 1234;
-    int seed = 67;
+    int seed = 67;                  // only for a new world, an existing one keeps its seed
+    std::string worldFolder;        // empty means that nothing is saved
+    int loginSeconds = 10;          // who has not logged in by then is disconnected
+    bool checksReach = true;        // tests switch it off to edit everywhere
     bool readsConsole = true;
     std::string metricsFile; // written on shutdown, empty means none
 };
@@ -51,15 +55,25 @@ class Server{
         // networking
         ENetHost* server;
         ENetAddress address;
-        void handlePacket(ENetEvent& event);
-        void editBlock(glm::ivec3 position, Block block);
+        void handlePacket(ENetPeer* peer, const uint8_t* data, size_t length);
+        void handleLogin(ENetPeer* peer, const uint8_t* data, size_t length);
+        void rejectLogin(ENetPeer* peer, const std::string& reason);
+        void handleMove(Player& player, const PlayerMovePacket& packet);
+        // Empty when the player may do this, otherwise the reason against it.
+        std::string checkEdit(const Player& player, glm::ivec3 position, Block block) const;
+        void editBlock(PlayerId authorId, glm::ivec3 position, Block block);
+        template <typename Packet>
+        static void send(ENetPeer* peer, const Packet& packet) { sendBytes(peer, 0, &packet, sizeof(Packet), ENET_PACKET_FLAG_RELIABLE); }
+        static void sendBytes(ENetPeer* peer, int channel, const void* data, size_t length, uint32_t flags);
         void sendUnloadChunkColumnPacket(ENetPeer* peer, glm::ivec2 chunkColumnPos);
 
-        // Players. ENet keeps the id of each player with the connection (peer->data).
+        // Players that have logged in. ENet keeps the id with the connection (peer->data), 0 before the login.
         ankerl::unordered_dense::map<PlayerId, Player> players;
-        PlayerId nextPlayerId = 1; // never reused, so late results cannot reach the wrong player
+        ankerl::unordered_dense::map<ENetPeer*, uint32_t> loginDeadlines; // in ticks, for connections without a player
+        void dropSilentConnections();
+        EntityId nextEntityId = 1; // never reused, so late results cannot reach the wrong player
         static PlayerId idOf(const ENetPeer* peer) { return static_cast<PlayerId>(reinterpret_cast<uintptr_t>(peer->data)); }
-        void addPlayer(ENetPeer* peer);
+        void addPlayer(ENetPeer* peer, const std::string& name);
         void removePlayer(ENetPeer* peer);
 
         // The parts of a tick
@@ -67,6 +81,8 @@ class Server{
         void handleEvent(ENetEvent& event);
         void updateStreaming(PlayerId id, Player& player);
         void sendColumns();
+        void sendEntities();
+        void savePlayersAndWorld();
         void runConsoleCommands();
 
         // Console input handling
@@ -80,6 +96,12 @@ class Server{
         // World and streaming
         static constexpr int MAX_COLUMNS_REQUESTED_PER_TICK = 50; // per player
         const std::vector<glm::ivec2> streamOffsets = ChunkMath::columnsInRadius(WorldConfig::STREAM_RADIUS);
-        World world;
+        WorldSave save;
+        World world{save}; // after save: stops before it
+
+        uint32_t currentTick = 0;
+        static constexpr uint32_t TICKS_BETWEEN_ENTITY_STATES = 3;
+        static constexpr uint32_t TICKS_BETWEEN_SAVES = 10 * TARGET_TPS;
+        static constexpr float ENTITY_VIEW_DISTANCE = 160.0f; // blocks
 
 };

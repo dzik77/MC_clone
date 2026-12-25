@@ -112,7 +112,7 @@ instant. Both are built from the same shared code. This page describes the code 
 // Content. Change the text here; the code below only draws it.
 // `code` inside text becomes code. "links" are the ids of parts it talks to.
 // ---------------------------------------------------------------------------------------------
-const STATE = "phase 2 (faster engine, less memory)";
+const STATE = "phase 3 (players see each other, the world is saved)";
 
 const SIDES = {
   client: "Runs on each player's computer",
@@ -121,13 +121,16 @@ const SIDES = {
 };
 
 const PARTS = [
-  {id: "game", side: "client", name: "Game loop", links: ["player", "net", "world", "test"],
+  {id: "game", side: "client", name: "Game loop", links: ["player", "net", "world", "entities", "test"],
    files: ["client/src/Game/Game.cpp"],
    text: "Opens the window and repeats one frame until you quit. Keys, physics and moves belong to a tick, 60 per second; drawing happens as often as the monitor allows."},
   {id: "player", side: "client", name: "Player and cameras", links: ["physics", "net", "world"],
    files: ["client/src/Engine/Player.cpp", "client/include/Engine/Camera.hpp", "client/src/Engine/FreeCamera.cpp"],
-   text: "Turns keys and mouse into movement, breaks and places blocks through a ray cast, and holds the player model for the outside views."},
-  {id: "net", side: "client", name: "Networking", links: ["packets", "player", "world", "serverLoop"],
+   text: "Turns keys and mouse into movement, breaks and places blocks through a ray cast."},
+  {id: "entities", side: "client", name: "Other players", links: ["net", "game"],
+   files: ["client/src/Entities/RemoteEntities.cpp", "client/src/Entities/EntityRenderer.cpp", "client/src/Entities/NameTags.cpp"],
+   text: "Remembers the last positions of everybody near you and lets them glide from one to the next, 150 ms in the past. Draws the bodies with swinging arms and legs, and the names above them."},
+  {id: "net", side: "client", name: "Networking", links: ["packets", "player", "world", "entities", "serverLoop"],
    files: ["client/src/Engine/Networking.cpp"],
    text: "Sends moves and block edits, and receives columns and corrections. A small thread keeps the connection going between frames. When the server disagrees with a move, it goes back to the server's position and replays the newer keys."},
   {id: "world", side: "client", name: "World", links: ["meshing", "renderer", "net", "packets"],
@@ -150,7 +153,7 @@ const PARTS = [
    files: ["core/include/Block.hpp", "core/include/Section.hpp", "core/include/WorldConfig.hpp", "core/include/ChunkMath.hpp"],
    text: "The list of blocks, how a section stores them in little memory, the size of the world, and the conversion between block and column positions. Block -1 belongs to column -1, which is easy to get wrong."},
   {id: "packets", side: "core", name: "Packets and compression", links: ["net", "serverPackets"],
-   files: ["core/include/PacketType.hpp", "core/include/ChunkCompression.hpp"],
+   files: ["core/include/PacketType.hpp", "core/include/EntityState.hpp", "core/include/ByteStream.hpp", "core/include/ChunkCompression.hpp"],
    text: "The messages both sides understand. Chunks are compressed: a layer or a whole section made of one block is sent as a single byte."},
   {id: "pool", side: "core", name: "Worker pool", links: ["meshing", "serverWorld"],
    files: ["core/include/WorkerPool.hpp", "core/src/WorkerPool.cpp"],
@@ -161,13 +164,16 @@ const PARTS = [
 
   {id: "serverLoop", side: "server", name: "Server loop", links: ["serverPackets", "serverWorld", "net"],
    files: ["server/src/Server.cpp", "server/src/main.cpp"],
-   text: "One tick, 60 times per second: decide which columns each player needs, send finished columns, handle console commands. The time between ticks is spent listening for packets."},
+   text: "One tick, 60 times per second: decide which columns each player needs, send finished columns, and every third tick tell each player where the others are. The time between ticks is spent listening for packets."},
   {id: "serverPackets", side: "server", name: "Packet handling", links: ["packets", "physics", "serverWorld"],
    files: ["server/src/ServerPackets.cpp"],
-   text: "Checks each requested move against the real world and answers with the true position. Applies block edits and tells the other players."},
-  {id: "serverWorld", side: "server", name: "World", links: ["terrain", "serverLoop", "pool"],
+   text: "Lets players in by name. Checks the length and content of every packet, each move against the real world, and each block edit against the rules. Then tells everybody who can see it."},
+  {id: "serverWorld", side: "server", name: "World", links: ["terrain", "serverLoop", "pool", "save"],
    files: ["server/src/World.cpp"],
    text: "Holds the loaded columns and knows who has each one and who still waits for it. A worker generates and compresses a missing column, and one finished packet goes to everybody."},
+  {id: "save", side: "server", name: "World save", links: ["serverWorld", "serverLoop"],
+   files: ["server/src/WorldSave.cpp", "server/include/WorldSave.hpp"],
+   text: "Writes changed sections and the players' positions to disk every ten seconds. Everything else can be made again from the seed. Files are replaced in one go, so a crash cannot leave half a file."},
   {id: "terrain", side: "server", name: "Terrain generator", links: ["blocks", "serverWorld"],
    files: ["server/src/TerrainGenerator.cpp", "server/src/TerrainSpline.cpp"],
    text: "Makes a column from the seed and its position only. Three noise maps give the height: how far inland, how eroded, and how mountainous. Trees come last."},
@@ -190,8 +196,8 @@ const WALKS = {
     {side: "client", title: "The key is read", where: "Game::tick, Game::readInput", text: "60 times per second the pressed keys become one byte, one bit per key."},
     {side: "client", title: "You move at once", where: "Player::move", text: "The client does not wait for permission. It runs the physics itself and shows the result, gliding from tick to tick. This is called prediction."},
     {side: "client", title: "The move is sent and remembered", where: "Networking::sendPlayerMovePacket", text: "The packet holds the wanted position and a number that grows with every move. The client keeps a copy of the move until the server has answered it."},
-    {side: "server", title: "The server checks it", where: "Server::handlePacket", text: "The server moves its own copy of you towards the wanted position, with the same collision code. A wall stops you here too, whatever the client claims."},
-    {side: "server", title: "The answer", where: "Server::handlePacket", text: "It returns the true position and the number of the move. If both agree to a thousandth of a block, the answer says \"accepted\"."},
+    {side: "server", title: "The server checks it", where: "Server::handleMove", text: "The server moves its own copy of you towards the wanted position, with the same collision code. A wall stops you here too, whatever the client claims."},
+    {side: "server", title: "The answer", where: "Server::handleMove", text: "It returns the true position and the number of the move. If both agree to a thousandth of a block, the answer says \"accepted\"."},
     {side: "client", title: "Usually: nothing to do", where: "Networking::handleServerState", text: "The client forgets the confirmed move and everything before it."},
     {side: "client", title: "Sometimes: a correction", where: "Networking::handleServerState", text: "On a disagreement, the client jumps back to the server's position and replays all newer moves on top. This is called reconciliation. With more than 60 unanswered moves it only jumps."},
   ],
@@ -203,6 +209,7 @@ const THREADS = [
   ["Client: worker pool", "Turns blocks into faces, on a snapshot of the blocks", "Call OpenGL, which belongs to the main thread"],
   ["Server: main thread", "All packets, all changes to the world, sending", "Generate or compress a column itself, because every player would wait"],
   ["Server: worker pool", "Generates and compresses columns", "Touch the map of loaded columns"],
+  ["Server: writer thread", "Writes the saved world to disk", "Look at the living world; it gets finished bytes"],
   ["Server: console thread", "Waits for typed commands", "Run a command itself; it only queues it"],
 ];
 const LOCKS = [
@@ -220,7 +227,10 @@ const CHANGES = [
   ["See further", "`VIEW_RADIUS` in `core/include/WorldConfig.hpp`, then build client and server again"],
   ["Change walking speed or jump height", "`client/include/Engine/Player.hpp`"],
   ["Change gravity", "`core/include/PhysicsEngine.hpp`"],
-  ["Add a message between client and server", "`core/include/PacketType.hpp`, then `ServerPackets.cpp` and `Networking.cpp`"],
+  ["Add a message between client and server", "`core/include/PacketType.hpp` (raise `PROTOCOL_VERSION`), then `ServerPackets.cpp` and `Networking.cpp`"],
+  ["Change what players may do", "`Server::handleMove` and `Server::checkEdit` in `server/src/ServerPackets.cpp`"],
+  ["Draw another skin", "`player_skin` in `tools/make_textures.py`, then run it"],
+  ["Start with a fresh world", "Stop the server and move `worlds/default` away, or use `./server_app --world other`"],
   ["Change how the world is lit or coloured", "`client/Shaders/fragmentWorld.glsl`"],
   ["Check that everything still works", "`tools/check.sh`, and `tools/benchmark.py --dry-run test` for speed"],
 ];
@@ -240,10 +250,12 @@ const WORDS = [
   ["Authoritative server", "The server's version of the world is the true one. Clients only ask."],
   ["Block, section, column", "A section is 16×16×16 blocks. A column is 16 sections on top of each other, 256 blocks high."],
   ["Culling", "Skipping things that cannot be seen, for example behind the camera."],
+  ["Entity", "Anything that moves and is not a block: players now, animals later."],
   ["Fixed timestep", "The game moves in steps of equal length, however fast the picture is redrawn."],
   ["Fence", "A marker in the GPU's work queue. It tells the CPU when a piece of memory is no longer being read."],
   ["Greedy meshing", "Joining neighbouring equal faces into one larger face to save memory."],
   ["Indirect drawing", "The draw commands are data in a buffer. One call can then draw thousands of meshes."],
+  ["Interpolation", "Drawing something between two known positions, so that 20 positions per second look smooth."],
   ["Mesh", "The triangles that show the surface of something."],
   ["Noise", "Random numbers that change smoothly from place to place. The basis of all terrain."],
   ["Persistent mapping", "GPU memory that the CPU can write to at any time, without asking the driver each time."],

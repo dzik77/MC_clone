@@ -19,6 +19,9 @@ Projekt składa się z autorytatywnego serwera, który generuje świat i liczy f
 - Strumieniowanie chunków w promieniu widzenia (domyślnie 32 chunki) oraz ich wyładowywanie
 - Prosta kompresja chunków (warstwy i chunki jednolite wysyłane jako jeden bajt), patrz `core/include/ChunkCompression.hpp`
 - Stawianie i niszczenie bloków synchronizowane między graczami
+- Logowanie z nazwą gracza i sprawdzaną wersją protokołu; serwer weryfikuje każdy pakiet
+- Inni gracze widoczni w świecie: animowana postać, płynny ruch, nazwa nad głową
+- Zapis świata i pozycji graczy na dysku (tylko zmienione chunki, co 10 sekund i przy zamykaniu)
 
 **Renderowanie**
 - 8 bajtów na ścianę bloku (pozycja, kierunek, tekstura, ambient occlusion, miejsce na światło); narożniki wylicza shader
@@ -101,9 +104,13 @@ ponawia próbę połączenia, dopóki serwer nie odpowie.
 |---|---|---|
 | `--port 1234` | oba | Port serwera |
 | `--host 127.0.0.1` | klient | Adres serwera |
+| `--name Ola` | klient | Nazwa gracza (1–16 liter, cyfr lub `_`) |
 | `--vsync 0` | klient | Wyłącza synchronizację pionową |
 | `--fps-limit 120` | klient | Ogranicza liczbę klatek na sekundę |
-| `--seed 67` | serwer | Ziarno świata |
+| `--seed 67` | serwer | Ziarno nowego świata |
+| `--world world` | serwer | Folder z zapisem świata; pusty (`""`) wyłącza zapis |
+
+`play.sh` zapisuje świat w `worlds/default` i przekazuje swoje opcje klientowi, np. `./play.sh --name Ola`.
 
 Serwer zatrzymuje polecenie `exit` w jego konsoli albo `Ctrl+C`.
 

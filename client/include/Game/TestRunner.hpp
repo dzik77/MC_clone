@@ -1,5 +1,6 @@
 #pragma once
 #include <glad/glad.h>
+#include <Entities/RemoteEntities.hpp>
 #include <Game/LaunchOptions.hpp>
 #include <chrono>
 #include <cstdint>
@@ -93,6 +94,8 @@ class TestRunner {
         void addHoldInput(uint8_t heldInput, double seconds);
         void addWait(double seconds);
         void addAction(const std::string& name, std::function<void()> action);
+        void buildPlayersScenario();
+        void lookAtPlayer(const EntityPose& pose);
         void addCullingCheck(glm::vec3 position);
         void addBenchmark(const std::string& name, double seconds, float degreesPerSecond = 0.0f);
 
