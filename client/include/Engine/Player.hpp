@@ -82,6 +82,7 @@ class Player : Entity {
 
         IWorldAccessor* worldAccessor = nullptr;
         std::vector<HandAction> actions;
+        bool isPlaceHeld = false; // since the last tick
         int ticksUntilAction = 0;
         bool isDigging = false;
         glm::ivec3 digPosition{0};

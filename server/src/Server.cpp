@@ -259,7 +259,9 @@ void Server::updatePlayer(PlayerId id, Player& player) {
     const World& world = worldOf(player);
     const Block atFeet = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, 0.1f, 0.0f)));
     const Block atEyes = world.getBlockAt(glm::floor(player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f)));
-    if (player.mode == GameMode::CREATIVE || isLiquid(atFeet)) player.highestFall = player.position.y;
+    // A thin film of water does not break a fall.
+    const bool isSoft = atFeet == Block::LAVA || waterLevel(atFeet) >= STILL_WATER / 2 || (isWater(atFeet) && isWater(atEyes));
+    if (player.mode == GameMode::CREATIVE || isSoft) player.highestFall = player.position.y;
     player.highestFall = std::max(player.highestFall, player.position.y);
     if (player.onGround) {
         const float damage = std::floor(player.highestFall - player.position.y - 3.0f);

@@ -2,17 +2,9 @@
 
 Read this after PLAN.md. The first step without a tick is the next one to do.
 
-## Wakeups (checked 00:43 on 2026-12-25)
+## Wakeups (checked 05:20 on 2026-12-25)
 
-| Wakeup | Exists |
-|---|---|
-| 02:15 | yes, on |
-| 04:45 | **missing** |
-| 07:20 | **missing** |
-| 07:45 | **missing** |
-
-Only the 02:15 wakeup was scheduled. The plan says to note this and carry on, not to create the others.
-Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing restarts the work.
+All four exist: 02:15 and 04:45 have fired, 07:20 and 07:45 are on. At 00:43 only the first one was there; the others were added later.
 
 ## Steps
 
@@ -73,7 +65,14 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] 8.4 Flowing water
 - [x] 8.5 Chat
 - [x] 8.6 A map in the corner
-- [ ] Phase 8: review, guide, tag
+- [x] Review of phase 8, all five findings fixed (see 8.4), guide, tag
+
+## After the plan: my own ideas
+
+The owner asked for this before midnight: when the plan is finished, go on until 08:00 with things I choose.
+
+- [ ] 9.1 Farming (half finished; if the session broke off, the patch and pictures are in
+  `/tmp/claude-1000/s/782860184740/scratchpad/farm/`, otherwise start again): the villages have fields already, water can irrigate them, and food only came from animals and apples
 
 ## Parked
 

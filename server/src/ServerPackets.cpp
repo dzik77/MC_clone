@@ -81,7 +81,7 @@ void Server::handlePacket(ENetPeer* peer, const uint8_t* data, size_t length) {
             handleChat(it->first, it->second, data, length);
             break;
         case PacketType::UseBucket:
-            if (const auto packet = readPacket<UseBucketPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) useBucket(it->second, packet->position);
+            if (const auto packet = readPacket<UseBucketPacket>(data, length); packet && packet->teleportCount == it->second.teleportCount) useBucket(it->second, packet->position, packet->item);
             break;
         case PacketType::FarTileRequest:
             if (const auto packet = readPacket<FarTileRequestPacket>(data, length); packet && packet->level < FarTerrain::LEVELS) {
@@ -321,9 +321,10 @@ void Server::editBlock(PlayerId authorId, glm::ivec3 position, Block block, uint
 
 }
 
-void Server::useBucket(Player& player, glm::ivec3 position) {
+void Server::useBucket(Player& player, glm::ivec3 position, Item meant) {
     ItemStack& held = player.inventory.slots[player.selectedSlot];
     const bool isEmpty = held.item == Item::BUCKET;
+    if (held.item != meant) return; // the answer to the last click was still on its way
     // The same rules as for a block: near enough, inside the world, and there has to be room for it.
     if (!player.isAlive() || !isEditable(position) || (!isEmpty && held.item != Item::WATER_BUCKET)) return;
     const glm::vec3 eyes = player.position + glm::vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f), lowest(position);
@@ -340,8 +341,9 @@ void Server::useBucket(Player& player, glm::ivec3 position) {
 
 void Server::changeBlock(DimensionId dimension, glm::ivec3 position, Block block) {
     World& world = worldOf(dimension);
+    const Block before = world.getBlockAt(position);
     world.updateBlock(position, block);
-    waterFlows[dimension].touch(position);
+    waterFlows[dimension].touch(position, before, block);
     BlockUpdatePacket packet;
     packet.position = position;
     packet.block = block;

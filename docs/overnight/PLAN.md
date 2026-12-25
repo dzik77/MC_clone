@@ -37,6 +37,8 @@ here, note it in PROGRESS.md, and keep going.
   nothing more.
 - Work in the session itself. Subagents drain the same limit, so use them only for reading web pages
   and for one independent review per phase.
+- *Added by the owner before midnight:* substantial steps may also use subagents ("ultracode"). Agents that edit at the same time never touch
+  the same files, and the one runner checks, tests and commits their work. Benchmarks still run alone.
 
 **One runner.** Two sessions must never edit at the same time.
 
@@ -300,6 +302,9 @@ bots entering and leaving at the same time.
 
 In this order: particles, more mobs, ruins and villages, flowing water, chat, a minimap.
 
+*Added by the owner before midnight:* when everything here is finished before 08:00, go on with ideas of your own until then, each
+under the normal rules (gate, recap, one commit, push). Note in PROGRESS.md what you chose and why.
+
 ### Last step of the night (from 08:00)
 
 Keep `docs/journal/README.md` up to date after every step, so it is right even after a sudden
@@ -345,7 +350,8 @@ the RTX 5060. Do not use sudo.
 
 Use my plan limits to the max, but never paid credits. Use the internet for research and ideas.
 Test every step before building on it, write its recap, commit and push, then go straight on to the
-next. Keep going until the limit cuts you off or it is 08:25.
+next. When the plan is finished, add things of your own choice until 08:00. Keep going until the limit
+cuts you off or it is 08:25.
 ```
 
 ---

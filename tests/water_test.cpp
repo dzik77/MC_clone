@@ -33,8 +33,9 @@ namespace {
             for (int x = low.x; x <= high.x; x++) for (int y = low.y; y <= high.y; y++) for (int z = low.z; z <= high.z; z++) world.updateBlock({x, y, z}, block);
         }
         void set(glm::ivec3 position, Block block) {
+            const Block before = world.getBlockAt(position);
             world.updateBlock(position, block);
-            flow.touch(position);
+            flow.touch(position, before, block);
         }
         // Until nothing moves any more. Returns the number of steps.
         int settle() {
@@ -123,6 +124,32 @@ int main() {
     stage.settle();
     CHECK(at(10, 0, -10) == Block::FLOWING_7 && at(10, 0, -9) == Block::REEDS && at(11, 0, -11) == Block::STONE && at(8, 0, -11) == Block::SLATE);
     CHECK(at(12, 0, -11) == Block::FLOWING_4);
+
+    // A staircase as wide as the stage: a stream of a few blocks finds its way down, and does not get wider and wider.
+    Stage hill;
+    for (int x = -20; x <= 20; x++) hill.fill({x, FLOOR, -20}, {x, FLOOR + 20 - (x + 20) / 2, 20}, Block::STONE);
+    hill.set({-17, FLOOR + 20, 0}, Block::WATER);
+    hill.settle();
+    int widest = 0;
+    for (int x = -16; x <= 19; x++) {
+        int wet = 0;
+        for (int z = -20; z <= 20; z++) for (int y = 0; y <= 22; y++) wet += isWater(hill.world.getBlockAt({x, FLOOR + y, z}));
+        widest = std::max(widest, wet);
+        CHECK(wet > 0);
+    }
+    std::cout << "widest place of the stream: " << widest << std::endl;
+    CHECK(widest <= 4);
+    // A hole dug three blocks beside water on level ground: it goes there, and only there.
+    Stage flat;
+    flat.set({0, FLOOR, 0}, Block::WATER);
+    flat.settle();
+    CHECK(flat.count(FLOOR) > 100);
+    flat.set({0, FLOOR - 1, 3}, Block::AIR);
+    flat.settle();
+    CHECK(flat.count(FLOOR) == 4 && isWater(flat.world.getBlockAt({0, FLOOR - 9, 3})));
+    flat.set({0, FLOOR - 1, 3}, Block::STONE);
+    flat.settle();
+    CHECK(flat.count(FLOOR) > 100);
 
     return testResult();
 

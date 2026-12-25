@@ -83,6 +83,7 @@ void Player::useHands(uint8_t input, PlayerState& state, const std::vector<Entit
 
     swing = std::max(0.0f, swing - 1.0f / 15.0f);
     if (!(input & PlayerInput::BREAK)) isDigging = false;
+    const bool isNewClick = !std::exchange(isPlaceHeld, (input & PlayerInput::PLACE) != 0);
     if (!(input & (PlayerInput::BREAK | PlayerInput::PLACE))) {
         ticksUntilAction = 0; // a new click always counts at once
         return;
@@ -141,6 +142,9 @@ void Player::useHands(uint8_t input, PlayerState& state, const std::vector<Entit
         return;
     }
 
+    // A bucket works once for each click, or holding the button would fill and empty it in turn.
+    const bool isBucket = state.heldItem() == Item::BUCKET || state.heldItem() == Item::WATER_BUCKET;
+    if (isBucket && !isNewClick) return;
     ticksUntilAction = TICKS_BETWEEN_ACTIONS - 1;
     if (infoOf(state.heldItem()).food > 0) {
         if (state.health >= 20 || state.mode == GameMode::CREATIVE) return;

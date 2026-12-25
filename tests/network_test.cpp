@@ -387,7 +387,7 @@ void testRulesAndLogin() {
             CHECK(waitFor({&ann, &silent}, [&] { return silent.isDisconnected; }));
 
             // Chat: everybody hears it, without control characters, and nobody can speak for somebody else.
-            ann.say("  hello\n<Bob> \x01there ");
+            ann.say("  hello\n<Bob> \x01\xC2\x9Bthere ");
             CHECK(waitFor({&ann, &bob}, [&] { return bob.heard("Ann>hello<Bob> there") && ann.heard("Ann>hello<Bob> there"); }));
             CHECK(ann.heard(">Bob joined") || bob.heard(">Ann joined"));
             bob.say(std::string(199, 'x') + "\xC5\xBC"); // the last letter would be cut in half

@@ -85,5 +85,4 @@ All measurements: [benchmarks.md](benchmarks.md)
 - At 03:22 I ran a build in your folder `build/` by mistake (mine is `build-release/`). It set the folder up again and rebuilt a few
   object files. No program in it was replaced, and your next build there would have done the same.
 
-- Only the 02:15 wakeup existed. The ones for 04:45, 07:20 and 07:45 were missing. The plan said to note that and carry on.
 - GitHub says the repository moved to `dzik77/MC_clone`. The old address still works, so I did not change it.

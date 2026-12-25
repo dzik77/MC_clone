@@ -114,7 +114,7 @@ class Server{
         void handleChat(PlayerId id, Player& player, const uint8_t* data, size_t length);
         void runPlayerCommand(PlayerId id, Player& player, const std::string& command);
         void sendWorldTime(Player& player);
-        void useBucket(Player& player, glm::ivec3 position);
+        void useBucket(Player& player, glm::ivec3 position, Item meant);
         std::array<WaterFlow, Dimension::COUNT> waterFlows;
         void updatePlayer(PlayerId id, Player& player);
         void sendPlayerChanges(Player& player);

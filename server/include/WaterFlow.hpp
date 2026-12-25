@@ -12,7 +12,7 @@ class WaterFlow {
         struct Change { glm::ivec3 position; Block block; };
 
         // A block has changed. Every change that step returns has to come back here too.
-        void touch(glm::ivec3 position);
+        void touch(glm::ivec3 position, Block before, Block after);
         // What has to change now. All places are judged by the same state of the world, so the order does not matter.
         std::vector<Change> step(const World& world);
         bool isResting() const { return waiting.empty(); }
@@ -21,7 +21,10 @@ class WaterFlow {
 
         static constexpr size_t MOST_PER_STEP = 3000; // the others have to wait
         static Block blockAt(const World& world, glm::ivec3 position);
-        static Block decide(const World& world, glm::ivec3 position, Block now);
+        // Which of its four sides the water at this place flows to, one bit each: to the nearest way down, or to all
+        // sides on level ground. Without this a single bucket would flood a whole mountainside, wider with every step.
+        uint8_t waysOf(const World& world, glm::ivec3 position);
+        Block decide(const World& world, glm::ivec3 position, Block now);
 
         struct Hash {
             size_t operator()(const glm::ivec3& place) const {
@@ -29,4 +32,5 @@ class WaterFlow {
             }
         };
         ankerl::unordered_dense::set<glm::ivec3, Hash> waiting;
+        ankerl::unordered_dense::map<glm::ivec3, uint8_t, Hash> ways; // worked out in this step
 };

@@ -224,8 +224,9 @@ void Networking::sendChat(const std::string& text) {
     if (serverPeer) enet_peer_send(serverPeer, 0, enet_packet_create(out.bytes.data(), out.bytes.size(), ENET_PACKET_FLAG_RELIABLE));
 }
 
-void Networking::sendUseBucket(glm::ivec3 position) {
+void Networking::sendUseBucket(glm::ivec3 position, Item bucket) {
     UseBucketPacket packet;
+    packet.item = bucket;
     packet.teleportCount = teleportCount;
     packet.position = position;
     send(packet);

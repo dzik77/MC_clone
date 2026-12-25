@@ -13,6 +13,12 @@ namespace {
     // must not be cut in the middle.
     std::string clean(std::string text) {
         std::erase_if(text, [](char c) { return static_cast<unsigned char>(c) < 32 || c == 127; });
+        // The other control characters take two bytes. Some terminals obey them, and the server prints every line.
+        for (size_t i = 0; i + 1 < text.size();) {
+            const unsigned char first = static_cast<unsigned char>(text[i]), second = static_cast<unsigned char>(text[i + 1]);
+            if (first == 0xC2 && second >= 0x80 && second < 0xA0) text.erase(i, 2);
+            else i++;
+        }
         if (text.size() > MAX_CHAT_LENGTH) {
             size_t end = MAX_CHAT_LENGTH;
             while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) end--;
@@ -43,9 +49,9 @@ void Server::handleChat(PlayerId id, Player& player, const uint8_t* data, size_t
     const std::string text = clean(in.readString());
     if (!in.isComplete() || text.empty()) return;
     // Up to five lines at once, then one every second
-    const uint32_t earliest = currentTick > 5 * TARGET_TPS ? currentTick - 5 * TARGET_TPS : 0;
-    player.chatUsedUntil = std::max(player.chatUsedUntil, earliest) + TARGET_TPS;
-    if (player.chatUsedUntil > currentTick + TARGET_TPS / 2) {
+    const uint32_t now = currentTick + 5 * TARGET_TPS; // so that nothing gets negative in the first seconds
+    player.chatUsedUntil = std::max(player.chatUsedUntil, now - 5 * TARGET_TPS) + TARGET_TPS;
+    if (player.chatUsedUntil > now + TARGET_TPS / 2) {
         player.chatUsedUntil -= TARGET_TPS;
         return sendChat(player.peer, "", "Not so fast, please.");
     }

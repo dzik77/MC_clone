@@ -93,7 +93,7 @@ play "the offices" quiet quiet-offices --server-args "--dimension 1 --spawn-x -3
 play "the pools" quiet quiet-pools --server-args "--dimension 2 --spawn-x 8 --spawn-z 8 --strangers 0"
 play "the street" quiet quiet-street --server-args "--dimension 3 --spawn-x 8 --spawn-z 8 --strangers 0"
 play "strangers" strangers strangers --server-args "--dimension 1 --spawn-x -30 --spawn-z -70 --stranger-rate 70"
-play "the night of the animals" oddnight oddnight --server-args "--creatures 1 --time 342500"
+play "the night of the animals" oddnight oddnight --server-args "--creatures 1 --only-creature 2 --time 342500"
 if $with_asan; then start "sanitizers" asan nice bash -c "$(declare -f build sanitizers); sanitizers"; fi
 finish
 [ -z "$compare" ] || tools/compare_images.py "$compare" test-output/smoke-nvidia

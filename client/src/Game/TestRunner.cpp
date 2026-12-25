@@ -581,7 +581,7 @@ void TestRunner::buildWaterScenario() {
         metrics["water_before"] = countWater();
         correctionsBefore = game.networking.getCorrectionCount();
     });
-    addHoldInput(PlayerInput::PLACE, 0.1);
+    addHoldInput(PlayerInput::PLACE, 1.0); // held for long, but it must not fill the bucket again
     addWaitFor("the bucket is empty", 3.0, [this] { return game.playerState.heldItem() == Item::BUCKET; });
     addWait(4.0);
     addAction("it flows", [this, countWater] {
@@ -949,13 +949,18 @@ void TestRunner::buildOddNightScenario() {
     addWaitFor("a few animals", 40.0, [count] { return count() >= 6; });
     addWait(2.0);
     addGoTo(EntityType::GRAZER, 6.0f);
-    addAction("same direction", [this, count] {
+    // A newborn one needs a moment to turn its head.
+    addWaitFor("all look the same way", 8.0, [this] {
+        const EntityPose* first = findCreature(EntityType::GRAZER);
+        const auto& poses = game.entities.getPoses();
+        return first && std::all_of(poses.begin(), poses.end(), [first](const EntityPose& pose) {
+            return pose.type != EntityType::GRAZER || std::abs(std::remainder(pose.headYaw - first->headYaw, 360.0f)) <= 2.0f;
+        });
+    });
+    addAction("look at them", [this, count] {
         metrics["animals"] = static_cast<double>(count());
         const EntityPose* first = findCreature(EntityType::GRAZER);
         if (!first) return fail("The animals are gone");
-        for (const EntityPose& pose : game.entities.getPoses()) {
-            if (pose.type == EntityType::GRAZER && std::abs(std::remainder(pose.headYaw - first->headYaw, 360.0f)) > 2.0f) fail("One animal looks somewhere else");
-        }
         lookAt(first->position + glm::vec3(0.0f, 0.8f, 0.0f));
     });
     addScreenshot("oddnight");

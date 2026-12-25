@@ -317,7 +317,7 @@ void Game::tick() {
             case HandAction::Kind::PLACE: networking.sendPlaceBlockPacket(action.position, action.block); break;
             case HandAction::Kind::ATTACK: networking.sendAttack(action.target); break;
             case HandAction::Kind::USE_ITEM: networking.sendUseItem(); break;
-            case HandAction::Kind::USE_BUCKET: networking.sendUseBucket(action.position); break;
+            case HandAction::Kind::USE_BUCKET: networking.sendUseBucket(action.position, playerState.heldItem()); break;
         }
     }
 
