@@ -34,10 +34,11 @@ void EntityRenderer::initialize() {
     skitter = finishModel("textures/skin_skitter.png");
     addFishBoxes();
     fish = finishModel("textures/skin_fish.png");
-    ghoul = watcher = lamplighter = humanoid; // the same boxes with other skins
+    ghoul = watcher = lamplighter = settler = humanoid; // the same boxes with other skins
     watcher.skin = loadSkin("textures/skin_watcher.png");
     lamplighter.skin = loadSkin("textures/skin_lamplighter.png");
     ghoul.skin = loadSkin("textures/skin_ghoul.png");
+    settler.skin = loadSkin("textures/skin_settler.png");
 
     glCreateVertexArrays(1, &vertexArray);
     glCreateBuffers(1, &vertexBuffer);
@@ -135,7 +136,7 @@ void EntityRenderer::clean() {
     glDeleteVertexArrays(1, &vertexArray);
     glDeleteBuffers(1, &vertexBuffer);
     glDeleteBuffers(1, &indexBuffer);
-    for (const Model& model : {humanoid, ghoul, grazer, watcher, lamplighter, clucker, bristler, skitter, fish}) glDeleteTextures(1, &model.skin);
+    for (const Model& model : {humanoid, ghoul, grazer, watcher, lamplighter, clucker, bristler, skitter, fish, settler}) glDeleteTextures(1, &model.skin);
 }
 
 void EntityRenderer::addBox(Part part, glm::vec3 size, glm::vec3 origin, glm::vec2 uvOffset) {
@@ -257,7 +258,7 @@ glm::mat4 EntityRenderer::getBodyTransform(const EntityPose& pose) {
     // A yaw of 0 looks towards +x, the model towards +z.
     glm::mat4 model = glm::translate(glm::mat4(1.0f), pose.position);
     model = glm::rotate(model, glm::radians(90.0f - pose.bodyYaw), glm::vec3(0, 1, 0));
-    if (pose.type != EntityType::GHOUL && isAnimalOrMonster(pose.type)) return model;
+    if (pose.type != EntityType::GHOUL && pose.type != EntityType::SETTLER && isLiving(pose.type)) return model;
     // The strangers have the shape of people, but not their proportions.
     if (pose.type == EntityType::WATCHER) return glm::scale(model, glm::vec3(0.72f, 1.35f, 0.72f));
     if (pose.type == EntityType::LAMPLIGHTER) return glm::scale(model, glm::vec3(0.95f, 1.45f, 0.8f));
@@ -281,6 +282,7 @@ const EntityRenderer::Model& EntityRenderer::modelOf(EntityType type) const {
         case EntityType::BRISTLER: return bristler;
         case EntityType::SKITTER: return skitter;
         case EntityType::FISH: return fish;
+        case EntityType::SETTLER: return settler;
         case EntityType::WATCHER: return watcher;
         case EntityType::LAMPLIGHTER: return lamplighter;
         default: return humanoid;

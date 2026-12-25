@@ -94,7 +94,7 @@ void Player::useHands(uint8_t input, PlayerState& state, const std::vector<Entit
         float nearest = aim.hit ? std::max(0.0f, distanceToBox(eyes, front, aim.hitVoxel, aim.hitVoxel + glm::vec3(1.0f))) : PLAYER_REACH;
         EntityId target = 0;
         for (const EntityPose& entity : entities) {
-            if (!isAnimalOrMonster(entity.type)) continue;
+            if (!isLiving(entity.type)) continue;
             const glm::vec2 size = sizeOf(entity.type);
             const glm::vec3 half(size.x / 2, 0.0f, size.x / 2);
             const float distance = distanceToBox(eyes, front, entity.position - half, entity.position + half + glm::vec3(0.0f, size.y, 0.0f));

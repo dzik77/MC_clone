@@ -46,6 +46,7 @@ class World : public IWorldAccessor {
         void deliverFarTiles(const std::function<void(PlayerId, ENetPacket*)>& send);
 
         bool isGenerated(glm::ivec2 position) const;
+        std::optional<Village> findVillage(glm::vec3 position) const { return terrain ? terrain->findVillage(ChunkMath::columnOf(position)) : std::nullopt; }
         Biome getBiome(glm::ivec3 position) const; // only where the column is generated
         // Where new players start: dry land near the middle of the world, on top of whatever is there now.
         glm::vec3 getSpawn();

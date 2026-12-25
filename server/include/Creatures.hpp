@@ -25,6 +25,7 @@ struct Creature {
     bool isWalking = false;
     PlayerId prey = 0;           // whom a monster or an angry animal is after, 0 for nobody
     int angryTicks = 0;
+    glm::vec3 home{0.0f};        // of a settler, who does not go far from it
     bool isRemoved = false;
 
     // Strangers, the things in the quiet places. Each is there for one player, the prey.
@@ -89,6 +90,7 @@ class Creatures {
         void think(Creature& creature, const std::vector<PlayerSight>& players, const World& world, CreatureEvents& events);
         void move(Creature& creature, const World& world);
         void swim(Creature& creature, const World& world);
+        void spawnSettler(const PlayerSight& player, const World& world, EntityId& nextId);
         void spawnFish(const PlayerSight& player, const World& world, EntityId& nextId);
         void hunt(Creature& creature, const PlayerSight& player, CreatureEvents& events);
         void thinkStranger(Creature& creature, const std::vector<PlayerSight>& players, const World& world, CreatureEvents& events);

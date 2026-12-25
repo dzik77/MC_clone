@@ -69,7 +69,8 @@ Consequence: if the limit that starts after 02:10 runs out before 08:25, nothing
 - [x] Review of phase 7, all six findings fixed (see 8.2)
 - [x] 8.1 Particles
 - [x] 8.2 More creatures
-- [ ] 8.3 ruins and villages, 8.4 flowing water, 8.5 chat, 8.6 minimap
+- [x] 8.3 Ruins and villages
+- [ ] 8.4 flowing water, 8.5 chat, 8.6 minimap
 
 ## Parked
 

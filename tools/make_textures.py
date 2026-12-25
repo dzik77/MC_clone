@@ -831,6 +831,7 @@ def main():
     animal_skins()
     humanoid_skin("player", (222, 172, 134), (92, 54, 38), (54, 118, 122), (62, 66, 92), (48, 42, 46), (240, 240, 236), (52, 78, 110))
     humanoid_skin("ghoul", (134, 146, 128), (58, 62, 58), (78, 66, 60), (52, 50, 58), (38, 34, 34), (212, 196, 120), (120, 24, 20))
+    humanoid_skin("settler", (196, 150, 116), (146, 120, 86), (128, 72, 52), (86, 74, 56), (58, 44, 36), (240, 240, 236), (70, 92, 60))
     grazer_skin()
     # The Watcher has no face, the Lamplighter only two dull points where eyes would be.
     dark = (20, 19, 23)

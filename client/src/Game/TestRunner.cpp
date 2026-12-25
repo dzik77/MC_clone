@@ -854,7 +854,22 @@ void TestRunner::buildCreatureScenario() {
         }
         return;
     }
-    addGive({type == EntityType::CLUCKER ? Item::STICK : Item::DIAMOND_SWORD}); // a sword kills a small bird before it turns red
+    if (type == EntityType::SETTLER) {
+        addGoTo(type, 2.5f);
+        addWait(1.0);
+        addScreenshot("met");
+        addAction("is looked at", [this, type] {
+            const EntityPose* settler = findCreature(type);
+            if (!settler) return fail("The settler is gone");
+            const glm::vec3 way = game.player.getPosition() - settler->position;
+            const float away = std::abs(std::remainder(settler->headYaw - glm::degrees(std::atan2(way.z, way.x)), 360.0f));
+            metrics["looks_past"] = away;
+            if (glm::length(way) < 3.5f && away > 20.0f) fail("The settler looks somewhere else");
+        });
+        return;
+    }
+    // Weak enough that it takes several blows, or the first one is missed when the computer is busy
+    addGive({type == EntityType::CLUCKER ? Item::STICK : Item::WOODEN_SWORD});
     addGoTo(type, 3.5f);
     addScreenshot("met");
     if (type == EntityType::BRISTLER) {

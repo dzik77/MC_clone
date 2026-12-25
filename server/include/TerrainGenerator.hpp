@@ -5,9 +5,11 @@
 #include <FarTerrain.hpp>
 #include <FastNoise/FastNoise.h>
 #include <TerrainSpline.hpp>
+#include <Village.hpp>
 #include <WorldConfig.hpp>
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 #include <vector>
 
 // Creates the blocks of a column from the seed and its position, and nothing else. It keeps no state
@@ -18,8 +20,8 @@
 //   2. findSurface  mountains get cliffs and overhangs from noise in three dimensions
 //   3. fillGround   stone, soil and water, depending on the biome
 //   4. carveCaves   caverns, tunnels and cracks, with lakes and lava at the bottom
-//   5. addOres, addTrees, addPlants
-//   6. addStrangeThings
+//   5. addOres, addTrees, addVillage, addPlants
+//   6. addStrangeThings, ruins among them
 //
 // A column cannot look at its neighbours, because they may not exist yet. Where something reaches over
 // the border (a tree, a slope), steps 1 and 2 are done for a margin around the column as well, and both
@@ -47,6 +49,9 @@ class TerrainGenerator : public ColumnGenerator {
         // A square of count x count places, step blocks apart, row by row along x.
         std::vector<LandPoint> sampleLand(int originX, int originZ, int count, int step) const;
 
+        // The village that may reach into this column. The world is divided into regions with at most one each.
+        std::optional<Village> findVillage(glm::ivec2 column) const;
+
     private:
 
         // Extra blocks on each side of a column that are worked out as well. A tree may reach 6 blocks
@@ -68,7 +73,9 @@ class TerrainGenerator : public ColumnGenerator {
         void addOres(ColumnWork& work) const;
         void addTrees(ColumnWork& work) const;
         void addPlants(ColumnWork& work) const;
+        void addVillage(ColumnWork& work) const;
         void addStrangeThings(ColumnWork& work) const;
+        void addRuin(ColumnWork& work, int lowest, int highest, uint32_t seed) const;
 
         Biome chooseBiome(const LandPoint& land, float continent, float river, uint32_t random) const;
 

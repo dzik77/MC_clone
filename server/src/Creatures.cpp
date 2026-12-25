@@ -24,12 +24,14 @@ namespace {
         static constexpr Nature CLUCKER{4.0f, 1.0f, 3.2f, 0.0f, false, false, Item::RAW_MEAT, 0};
         static constexpr Nature BRISTLER{14.0f, 1.1f, 3.8f, 4.0f, false, false, Item::RAW_MEAT, 2};
         static constexpr Nature FISH{3.0f, 1.0f, 3.0f, 0.0f, false, false, Item::RAW_MEAT, 0};
+        static constexpr Nature SETTLER{20.0f, 1.3f, 3.6f, 0.0f, false, false, Item::APPLE, 0};
         static constexpr Nature GHOUL{20.0f, 1.2f, 3.1f, 3.0f, true, false, Item::BONE, 0};
         static constexpr Nature SKITTER{12.0f, 1.6f, 3.9f, 2.0f, true, true, Item::BONE, 0};
         switch (type) {
             case EntityType::CLUCKER: return CLUCKER;
             case EntityType::BRISTLER: return BRISTLER;
             case EntityType::FISH: return FISH;
+            case EntityType::SETTLER: return SETTLER;
             case EntityType::GHOUL: return GHOUL;
             case EntityType::SKITTER: return SKITTER;
             default: return GRAZER;
@@ -151,7 +153,7 @@ CreatureEvents Creatures::update(const std::vector<PlayerSight>& players, const 
             if (creature.age % 60 == 0 && !isLiquid(world.getBlockAt(glm::floor(creature.body.position + glm::vec3(0.0f, 0.1f, 0.0f))))) burnt.push_back(id); // no air to breathe
             continue;
         }
-        if (creature.type != EntityType::ITEM && !natureOf(creature.type).isMonster && isOdd && creature.hurtTicks == 0) {
+        if (creature.type != EntityType::ITEM && creature.type != EntityType::SETTLER && !natureOf(creature.type).isMonster && isOdd && creature.hurtTicks == 0) {
             creature.isWalking = false;
             creature.heading = static_cast<float>(day * 73 % 360);
             creature.pitch = 0.0f;
@@ -200,10 +202,29 @@ void Creatures::think(Creature& creature, const std::vector<PlayerSight>& player
         creature.prey = 0;
     }
 
+    if (creature.type == EntityType::SETTLER && creature.hurtTicks == 0) {
+        // Stops and looks at whoever comes close.
+        for (const PlayerSight& player : players) {
+            const glm::vec3 way = player.position - position;
+            if (player.dimension != creature.dimension || !player.isAlive || glm::length(way) > 4.0f) continue;
+            creature.isWalking = false;
+            creature.heading = glm::degrees(std::atan2(way.z, way.x));
+            creature.pitch = std::clamp(glm::degrees(std::atan2(way.y, glm::length(glm::vec2(way.x, way.z)))), -40.0f, 40.0f);
+            creature.ticksUntilDecision = 30;
+            return;
+        }
+        const glm::vec2 back(creature.home.x - position.x, creature.home.z - position.z);
+        if (glm::length(back) > 22.0f && creature.ticksUntilDecision <= 0) {
+            creature.heading = glm::degrees(std::atan2(back.y, back.x));
+            creature.pitch = 0.0f;
+            creature.isWalking = true;
+            creature.ticksUntilDecision = 180;
+        }
+    }
     if (creature.ticksUntilDecision-- <= 0) {
         creature.isWalking = randomFloat() < 0.45f;
         if (creature.isWalking) creature.heading = randomFloat() * 360.0f;
-        creature.pitch = !creature.isWalking && !nature.isMonster && randomFloat() < 0.6f ? -55.0f : 0.0f; // eats
+        creature.pitch = !creature.isWalking && !nature.isMonster && creature.type != EntityType::SETTLER && randomFloat() < 0.6f ? -55.0f : 0.0f; // eats
         creature.ticksUntilDecision = 60 + static_cast<int>(random() % 180);
     }
     // Turns round at a drop or at the water, except in a panic.
@@ -439,6 +460,22 @@ void Creatures::move(Creature& creature, const World& world) {
 
 }
 
+// Settlers step out of the doors of a village, one house after the other.
+void Creatures::spawnSettler(const PlayerSight& player, const World& world, EntityId& nextId) {
+    const std::optional<Village> village = world.findVillage(player.position);
+    if (!village) return;
+    const Village::Building& house = village->buildings[random() % village->buildings.size()];
+    const glm::ivec2 place = house.door + house.way;
+    const glm::vec3 home(static_cast<float>(place.x) + 0.5f, static_cast<float>(house.floor) + 1.01f, static_cast<float>(place.y) + 0.5f);
+    if (house.kind != Village::Kind::HOUSE || !world.isGenerated(ChunkMath::columnOf(home)) || isSolid(world.getBlockAt(glm::floor(home)))) return;
+    for (const auto& [id, creature] : all) if (creature.type == EntityType::SETTLER && glm::distance(creature.home, home) < 1.0f) return; // somebody lives here
+    Creature& settler = all[add(nextId++, EntityType::SETTLER, player.dimension, home)];
+    settler.home = home;
+    settler.yaw = settler.heading = glm::degrees(std::atan2(static_cast<float>(house.way.y), static_cast<float>(house.way.x)));
+    settler.isWalking = true;
+    settler.ticksUntilDecision = 90;
+}
+
 void Creatures::spawnFish(const PlayerSight& player, const World& world, EntityId& nextId) {
     constexpr int MOST_FISH = 12;
     int fish = 0;
@@ -467,10 +504,11 @@ void Creatures::spawnNear(const std::vector<PlayerSight>& players, World& world,
     for (const PlayerSight& player : players) {
         if (player.dimension != Dimension::NORMAL) continue;
         if (!onlyType || onlyType == EntityType::FISH) spawnFish(player, world, nextId);
-        if (onlyType == EntityType::FISH) continue;
+        if (!isNight && (!onlyType || onlyType == EntityType::SETTLER)) spawnSettler(player, world, nextId);
+        if (onlyType == EntityType::FISH || onlyType == EntityType::SETTLER) continue;
         int animals = 0, monsters = 0;
         for (const auto& [id, creature] : all) {
-            if (creature.dimension != player.dimension || !isAnimalOrMonster(creature.type) || creature.type == EntityType::FISH) continue;
+            if (creature.dimension != player.dimension || !isLiving(creature.type) || creature.type == EntityType::FISH || creature.type == EntityType::SETTLER) continue;
             if (glm::distance(creature.body.position, player.position) > 80.0f) continue;
             (natureOf(creature.type).isMonster ? monsters : animals)++;
         }

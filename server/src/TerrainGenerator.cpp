@@ -198,6 +198,7 @@ struct TerrainGenerator::ColumnWork {
     glm::ivec2 column;
     int originX, originZ; // world position of the padded corner
     std::vector<LandPoint> land;
+    std::optional<Village> village;
     std::array<int, PADDED * PADDED> surface; // height of the topmost solid block
     // Work on plain arrays and pack them at the end: changing packed sections block by block is slow.
     std::vector<Section::Blocks> sections;
@@ -258,11 +259,14 @@ std::shared_ptr<ChunkColumn> TerrainGenerator::generate(glm::ivec2 chunkColumnPo
     work.sections.resize(WorldConfig::CHUNK_COLUMN_HEIGHT);
     for (auto& section : work.sections) section.fill(Block::AIR);
 
+    work.village = findVillage(chunkColumnPosition);
+
     findSurface(work);
     fillGround(work);
     carveCaves(work);
     addOres(work);
     addTrees(work);
+    addVillage(work); // before the plants, so that none grow on the paths
     addPlants(work);
     addStrangeThings(work);
 
@@ -582,6 +586,7 @@ void TerrainGenerator::addTrees(ColumnWork& work) const {
         if (ground <= SEA - (land.biome == Biome::SWAMP) || land.entrance > ENTRANCE - 0.02f) continue;
 
         if (chance >= treeDensity(land.biome, ground) || work.steepness(x, z) > 2) continue;
+        if (work.village && work.village->isUsed(work.originX + x, work.originZ + z, 5)) continue;
         const int base = ground + 1;
 
         // What stands here. Mixed woods are more interesting than a hundred equal trees.
@@ -744,7 +749,7 @@ void TerrainGenerator::addStrangeThings(ColumnWork& work) const {
         }
     }
 
-    if (kind >= 43) return;
+    if (kind >= 110 || work.village) return;
     int lowest = HEIGHT, highest = 0;
     for (int z = 2; z < 14; z++) for (int x = 2; x < 14; x++) {
         const int surface = work.surfaceAt(x + MARGIN, z + MARGIN);
@@ -774,6 +779,8 @@ void TerrainGenerator::addStrangeThings(ColumnWork& work) const {
         for (int i = 0; i < 6; i++) fill({2 + i, highest + 5 + i, 2 + i}, {13 - i, highest + 5 + i, 13 - i}, Block::DARK_OAK_PLANKS);
         for (int x : {5, 9}) for (int z : {3, 12}) fill({x, highest + 2, z}, {x + 1, highest + 3, z}, Block::GLASS);
         work.block(8, highest + 5, 8) = Block::LAMP;
+    } else if (kind >= 43) {
+        addRuin(work, lowest, highest, random.next());
     } else if (kind >= 38) {
         // A square hole, much too exact. Nothing lies at the bottom.
         fill({4, 40, 4}, {11, std::min(highest + 12, HEIGHT - 1), 11}, Block::AIR);
@@ -783,6 +790,274 @@ void TerrainGenerator::addStrangeThings(ColumnWork& work) const {
             }
         }
         fill({4, 38, 4}, {11, 39, 11}, Block::STONE);
+    }
+
+}
+
+// The walls of a small building that nobody remembers, with steps down into a cellar. What was hidden
+// there is still in the walls.
+void TerrainGenerator::addRuin(ColumnWork& work, int lowest, int highest, uint32_t ruinSeed) const {
+
+    Random random{ruinSeed};
+    const auto stone = [&] {
+        const int kind = random.below(10);
+        return kind < 4 ? Block::MOSSY_COBBLESTONE : kind < 7 ? Block::STONE_BRICKS : Block::COBBLESTONE;
+    };
+    const int floor = (lowest + highest) / 2, cellar = floor - 6;
+    for (int z = 3; z <= 12; z++) for (int x = 3; x <= 12; x++) {
+        const bool isWall = x == 3 || x == 12 || z == 3 || z == 12;
+        for (int y = floor + 1; y <= highest + 1; y++) work.block(x, y, z) = Block::AIR;
+        for (int y = cellar - 1; y <= floor; y++) {
+            const bool isRoom = !isWall && y >= cellar && y <= cellar + 3;
+            work.block(x, y, z) = isRoom ? Block::AIR : stone();
+        }
+        // Higher at the corners, with gaps in between
+        const int fromCorner = std::min(std::min(x - 3, 12 - x), 99) + std::min(z - 3, 12 - z);
+        const int height = isWall ? std::max(0, 5 - fromCorner + random.below(3) - 1) : random.below(14) == 0 ? 1 : 0;
+        for (int y = floor + 1; y <= floor + height; y++) work.block(x, y, z) = stone();
+    }
+    // Steps along one wall, from the floor down to the bottom of the cellar
+    for (int step = 0; step < 6; step++) {
+        for (int y = floor - step + 1; y <= std::min(floor - step + 3, floor); y++) for (int z = 4; z <= 5; z++) work.block(4 + step, y, z) = Block::AIR;
+        for (int z = 4; z <= 5; z++) work.block(4 + step, floor - step, z) = step == 0 ? Block::STONE_BRICKS : step == 5 ? Block::AIR : Block::COBBLESTONE;
+    }
+    for (int x = 4; x <= 11; x++) for (int z = 4; z <= 5; z++) if (work.block(x, cellar - 1, z) == Block::AIR) work.block(x, cellar - 1, z) = Block::COBBLESTONE;
+    // The way down stays open even when the hole above it was closed by the floor.
+    for (int step = 1; step < 6; step++) for (int y = floor - step + 1; y <= floor; y++) for (int z = 4; z <= 5; z++) if (y - (floor - step) <= 3) work.block(4 + step, y, z) = Block::AIR;
+
+    const int treasures = 3 + random.below(4);
+    for (int i = 0; i < treasures; i++) {
+        const int kind = random.below(20);
+        const Block ore = kind < 9 ? Block::IRON_ORE : kind < 15 ? Block::GOLD_ORE : kind < 17 ? Block::EMERALD_ORE : kind < 18 ? Block::GOLD_BLOCK : Block::DIAMOND_ORE;
+        work.block(4 + random.below(8), cellar + random.below(2), 12) = ore; // in the wall opposite the steps
+    }
+    work.block(11, cellar, 11) = Block::BOOKSHELF;
+    if (random.below(2) == 0) work.block(10, cellar, 11) = Block::MUSHROOM;
+
+}
+
+// ---------------------------------------------------------------------------------------------
+// Villages
+// ---------------------------------------------------------------------------------------------
+
+std::optional<Village> TerrainGenerator::findVillage(glm::ivec2 column) const {
+
+    constexpr int REGION = 28 * SIZE, EDGE = Village::RADIUS + 10; // stays inside its region
+    const auto regionOf = [](int block) { return block >= 0 ? block / REGION : -((-block - 1) / REGION) - 1; };
+    const glm::ivec2 corner = column * SIZE;
+    const glm::ivec2 region(regionOf(corner.x), regionOf(corner.y));
+    Random random{hashCell(region.x, region.y, 11)};
+    random.next();
+    if (random.below(100) >= 75) return std::nullopt;
+
+    Village village;
+    village.middle = region * REGION + EDGE + glm::ivec2(random.below(REGION - 2 * EDGE), random.below(REGION - 2 * EDGE));
+    // Most columns are done here, before anything has to be worked out.
+    const glm::ivec2 distance = glm::abs(corner + SIZE / 2 - village.middle);
+    if (std::max(distance.x, distance.y) > Village::RADIUS + SIZE) return std::nullopt;
+
+    constexpr int STEP = 2, COUNT = 2 * (Village::RADIUS + 4) / STEP + 1;
+    const glm::ivec2 origin = village.middle - (Village::RADIUS + 4);
+    const LandPoint middle = sampleLand(village.middle.x, village.middle.y, 1, 1)[0];
+    village.biome = middle.biome;
+    const bool isFriendly = middle.biome == Biome::PLAINS || middle.biome == Biome::SAVANNA || middle.biome == Biome::DESERT || middle.biome == Biome::SNOWY_PLAINS
+                         || middle.biome == Biome::TAIGA || middle.biome == Biome::BIRCH_FOREST || middle.biome == Biome::FOREST;
+    if (!isFriendly || middle.roughness > 0.0f || middle.height < SEA + 3) return std::nullopt;
+    const std::vector<LandPoint> land = sampleLand(origin.x, origin.y, COUNT, STEP);
+    const auto heightAt = [&](glm::ivec2 place) {
+        const glm::ivec2 cell = glm::clamp((place - origin) / STEP, 0, COUNT - 1);
+        const LandPoint& point = land[cell.y * COUNT + cell.x];
+        return point.roughness > 0.0f ? -1000 : static_cast<int>(point.height); // a cliff is no place for a house
+    };
+
+    const auto tryToBuild = [&](Village::Kind kind, glm::ivec2 low, glm::ivec2 size) {
+        const glm::ivec2 high = low + size - 1, center = (low + high) / 2;
+        for (const Village::Building& other : village.buildings) {
+            if (low.x - 3 <= other.high.x && high.x + 3 >= other.low.x && low.y - 3 <= other.high.y && high.y + 3 >= other.low.y) return false;
+        }
+        int lowest = HEIGHT, highest = -HEIGHT;
+        for (int z = low.y - 1; z <= high.y + 1; z++) for (int x = low.x - 1; x <= high.x + 1; x++) {
+            lowest = std::min(lowest, heightAt({x, z}));
+            highest = std::max(highest, heightAt({x, z}));
+        }
+        if (highest - lowest > (kind == Village::Kind::FIELD ? 1 : 3) || lowest < SEA + 2) return false;
+        // The door looks to the middle of the village.
+        const glm::ivec2 toMiddle = village.middle - center;
+        const bool isAlongX = std::abs(toMiddle.x) > std::abs(toMiddle.y);
+        const glm::ivec2 way = isAlongX ? glm::ivec2(toMiddle.x > 0 ? 1 : -1, 0) : glm::ivec2(0, toMiddle.y > 0 ? 1 : -1);
+        const glm::ivec2 door(way.x == 0 ? center.x : way.x > 0 ? high.x : low.x, way.y == 0 ? center.y : way.y > 0 ? high.y : low.y);
+        const int floor = kind == Village::Kind::FIELD ? highest : heightAt(door + way * 2);
+        village.buildings.push_back({kind, low, high, floor, way, door, random.next()});
+        return true;
+    };
+
+    if (!tryToBuild(Village::Kind::WELL, village.middle - 2, glm::ivec2(5))) return std::nullopt;
+    const int houses = 5 + random.below(5), fields = 1 + random.below(3), towers = random.below(3) == 0 ? 0 : 1;
+    int built = 0;
+    for (int number = 0; number < houses + fields + towers; number++) {
+        const Village::Kind kind = number < houses ? Village::Kind::HOUSE : number < houses + fields ? Village::Kind::FIELD : Village::Kind::TOWER;
+        for (int attempt = 0; attempt < 12; attempt++) {
+            glm::ivec2 size = kind == Village::Kind::HOUSE ? glm::ivec2(7, 7 + 2 * random.below(2)) : kind == Village::Kind::FIELD ? glm::ivec2(7, 9) : glm::ivec2(5);
+            if (random.below(2) == 0) std::swap(size.x, size.y);
+            const float angle = random.fraction() * 6.2831853f, away = 11.0f + random.fraction() * (12.0f + static_cast<float>(number) * 2.0f);
+            const glm::ivec2 center = village.middle + glm::ivec2(static_cast<int>(std::cos(angle) * away), static_cast<int>(std::sin(angle) * away));
+            if (!tryToBuild(kind, center - size / 2, size)) continue;
+            built += kind == Village::Kind::HOUSE;
+            break;
+        }
+    }
+    if (built < 3) return std::nullopt; // the land is too steep for a village
+
+    // From every door to the well, first in the direction of the door, then across
+    for (size_t i = 1; i < village.buildings.size(); i++) {
+        const Village::Building& building = village.buildings[i];
+        const glm::ivec2 start = building.door + building.way, end = village.middle;
+        const glm::ivec2 bend = building.way.x != 0 ? glm::ivec2(end.x, start.y) : glm::ivec2(start.x, end.y);
+        village.paths.push_back({glm::min(start, bend), glm::max(start, bend) + (building.way.x != 0 ? glm::ivec2(0, 1) : glm::ivec2(1, 0))});
+        village.paths.push_back({glm::min(bend, end), glm::max(bend, end) + (building.way.x != 0 ? glm::ivec2(1, 0) : glm::ivec2(0, 1))});
+    }
+    return village;
+
+}
+
+void TerrainGenerator::addVillage(ColumnWork& work) const {
+
+    if (!work.village) return;
+    const Village& village = *work.village;
+    struct Style { Block log, planks, roof, base, path; };
+    const auto styleOf = [&]() -> Style {
+        switch (village.biome) {
+            case Biome::DESERT: return {Block::SANDSTONE, Block::SANDSTONE, Block::SANDSTONE, Block::SANDSTONE, Block::SANDSTONE};
+            case Biome::SAVANNA: return {Block::ACACIA_LOG, Block::ACACIA_PLANKS, Block::BRICKS, Block::COBBLESTONE, Block::GRAVEL};
+            case Biome::SNOWY_PLAINS:
+            case Biome::TAIGA: return {Block::SPRUCE_LOG, Block::SPRUCE_PLANKS, Block::DARK_OAK_PLANKS, Block::COBBLESTONE, Block::GRAVEL};
+            case Biome::BIRCH_FOREST: return {Block::BIRCH_LOG, Block::BIRCH_PLANKS, Block::BRICKS, Block::STONE_BRICKS, Block::GRAVEL};
+            default: return {Block::OAK_LOG, Block::OAK_PLANKS, Block::SPRUCE_PLANKS, Block::COBBLESTONE, Block::GRAVEL};
+        }
+    };
+    const Style style = styleOf();
+    // In places of the world. What lies in another column is left to that one.
+    const auto put = [&](int x, int y, int z, Block block) {
+        if (Block* place = work.find(x - work.originX, y, z - work.originZ)) *place = block;
+    };
+
+    // Paths follow the ground, whatever its height is.
+    for (int z = MARGIN; z < MARGIN + SIZE; z++) for (int x = MARGIN; x < MARGIN + SIZE; x++) {
+        const int worldX = work.originX + x, worldZ = work.originZ + z;
+        for (const Village::Path& path : village.paths) {
+            if (worldX < path.low.x || worldX > path.high.x || worldZ < path.low.y || worldZ > path.high.y) continue;
+            const int ground = work.surfaceAt(x, z);
+            Block* top = work.find(x, ground, z);
+            if (ground > SEA && isSolid(*top) && hashCell(worldX, worldZ, 12) % 8 != 0) *top = style.path;
+            break;
+        }
+    }
+
+    for (const Village::Building& building : village.buildings) {
+        const glm::ivec2 low = building.low, high = building.high, size = high - low + 1;
+        // Not in this column, with the roof and the place in front of the door
+        const glm::ivec2 first(work.originX + MARGIN, work.originZ + MARGIN), last = first + SIZE - 1;
+        if (high.x + 2 < first.x || low.x - 2 > last.x || high.y + 2 < first.y || low.y - 2 > last.y) continue;
+        const int floor = building.floor;
+        const bool isField = building.kind == Village::Kind::FIELD;
+        // Level ground: a foundation below, air above
+        for (int z = low.y; z <= high.y; z++) for (int x = low.x; x <= high.x; x++) {
+            for (int y = floor - 4; y <= floor; y++) put(x, y, z, isField ? Block::DIRT : style.base);
+            for (int y = floor + 1; y <= floor + 5; y++) put(x, y, z, Block::AIR);
+        }
+
+        if (building.kind == Village::Kind::WELL) {
+            for (int z = low.y; z <= high.y; z++) for (int x = low.x; x <= high.x; x++) {
+                const bool isEdge = x == low.x || x == high.x || z == low.y || z == high.y;
+                const bool isCorner = (x == low.x || x == high.x) && (z == low.y || z == high.y);
+                put(x, floor + 1, z, isEdge ? style.base : Block::AIR);
+                if (!isEdge) for (int y = floor - 1; y <= floor; y++) put(x, y, z, Block::WATER);
+                if (isCorner) for (int y = floor + 2; y <= floor + 3; y++) put(x, y, z, style.log);
+                put(x, floor + 4, z, style.roof);
+                if (!isEdge) put(x, floor + 5, z, style.roof);
+            }
+        } else if (isField) {
+            // Rows along the longer side, with a ditch in the middle
+            const bool isLongX = size.x > size.y;
+            const Block crop = building.random % 3 == 0 ? Block::FERN : building.random % 3 == 1 ? Block::REEDS : Block::BUTTERCUP;
+            for (int z = low.y; z <= high.y; z++) for (int x = low.x; x <= high.x; x++) {
+                const bool isEdge = x == low.x || x == high.x || z == low.y || z == high.y;
+                const int row = isLongX ? z - low.y : x - low.x;
+                put(x, floor, z, isEdge ? style.log : row == 3 ? Block::WATER : Block::MUD);
+                if (!isEdge && row != 3 && hashCell(x, z, 13) % 6 != 0) put(x, floor + 1, z, crop);
+            }
+        } else if (building.kind == Village::Kind::TOWER) {
+            constexpr int TOP = 11;
+            // The ring inside the walls, in the order of the steps
+            constexpr glm::ivec2 RING[8] = {{1, 1}, {2, 1}, {3, 1}, {3, 2}, {3, 3}, {2, 3}, {1, 3}, {1, 2}};
+            for (int z = low.y; z <= high.y; z++) for (int x = low.x; x <= high.x; x++) {
+                const bool isEdge = x == low.x || x == high.x || z == low.y || z == high.y;
+                const bool isSlit = x - low.x == 2 || z - low.y == 2;
+                for (int y = 1; y <= TOP; y++) put(x, floor + y, z, !isEdge ? Block::AIR : isSlit && y % 4 == 3 ? Block::GLASS : style.base);
+                put(x, floor + TOP + 1, z, isEdge && (x + z - low.x - low.y) % 2 == 0 ? style.base : Block::AIR);
+            }
+            for (int y = 1; y <= TOP; y++) put(low.x + 2, floor + y, low.y + 2, style.log);
+            put(low.x + 2, floor + TOP + 1, low.y + 2, Block::TORCH);
+            for (int step = 0; step < TOP; step++) {
+                const glm::ivec2 place = low + RING[(step + building.random) % 8];
+                put(place.x, floor + 1 + step, place.y, style.planks);
+            }
+            for (int y = 1; y <= 2; y++) put(building.door.x, floor + y, building.door.y, Block::AIR);
+        } else {
+            constexpr int WALL = 4;
+            const bool isFlatRoof = village.biome == Biome::DESERT;
+            for (int z = low.y; z <= high.y; z++) for (int x = low.x; x <= high.x; x++) {
+                const bool isX = x == low.x || x == high.x, isZ = z == low.y || z == high.y;
+                put(x, floor, z, style.planks);
+                if (!isX && !isZ) continue;
+                // Windows in the middle of each half of a wall
+                const int along = isX ? z - low.y : x - low.x, length = isX ? size.y : size.x;
+                const bool isWindow = !(isX && isZ) && (along == 2 || along == length - 3);
+                for (int y = 1; y <= WALL; y++) put(x, floor + y, z, isX && isZ ? style.log : isWindow && (y == 2 || y == 3) ? Block::GLASS : y == 1 ? style.base : style.planks);
+            }
+            // The roof rises over the shorter side and reaches one block over the walls.
+            const bool isRidgeX = size.x >= size.y;
+            const int width = isRidgeX ? size.y : size.x;
+            if (isFlatRoof) {
+                for (int z = low.y; z <= high.y; z++) for (int x = low.x; x <= high.x; x++) {
+                    const bool isEdge = x == low.x || x == high.x || z == low.y || z == high.y;
+                    put(x, floor + WALL + 1, z, style.roof);
+                    if (isEdge && (x + z) % 2 == 0) put(x, floor + WALL + 2, z, style.roof);
+                }
+            } else {
+                for (int layer = 0; layer <= width / 2 + 1; layer++) {
+                    const int y = floor + WALL + layer;
+                    const glm::ivec2 a = isRidgeX ? glm::ivec2(low.x - 1, low.y - 1 + layer) : glm::ivec2(low.x - 1 + layer, low.y - 1);
+                    const glm::ivec2 b = isRidgeX ? glm::ivec2(high.x + 1, high.y + 1 - layer) : glm::ivec2(high.x + 1 - layer, high.y + 1);
+                    for (int z = a.y; z <= b.y; z++) for (int x = a.x; x <= b.x; x++) {
+                        const bool isSlope = isRidgeX ? z == a.y || z == b.y : x == a.x || x == b.x;
+                        const bool isGable = isRidgeX ? x == low.x || x == high.x : z == low.y || z == high.y;
+                        const bool isInside = building.contains(x, z);
+                        if (isSlope) put(x, y, z, style.roof);
+                        else if (isGable && isInside) { if (layer > 0) put(x, y, z, style.planks); }
+                        else if (isInside && layer > 0) put(x, y, z, Block::AIR);
+                    }
+                }
+            }
+            for (int y = 1; y <= 2; y++) put(building.door.x, floor + y, building.door.y, Block::AIR);
+            // Somebody lives here: a table, books, and light on both.
+            const glm::ivec2 back = building.door - building.way * ((building.way.x != 0 ? size.x : size.y) - 2), across(building.way.y, building.way.x);
+            put(back.x, floor + 1, back.y, building.random % 2 == 0 ? Block::BOOKSHELF : Block::CRAFTING_TABLE);
+            put(back.x, floor + 2, back.y, Block::TORCH);
+            put(back.x + across.x * 2, floor + 1, back.y + across.y * 2, Block::BOOKSHELF);
+            put(back.x - across.x * 2, floor + 1, back.y - across.y * 2, Block::CRAFTING_TABLE);
+        }
+        if (building.kind == Village::Kind::WELL || isField) continue;
+        // Nobody should have to dig to the door.
+        for (int step = 1; step <= 2; step++) {
+            const glm::ivec2 place = building.door + building.way * step;
+            for (int y = 1; y <= 3; y++) put(place.x, floor + y, place.y, Block::AIR);
+            put(place.x, floor, place.y, style.path);
+            for (int y = 1; y <= 3; y++) {
+                Block* below = work.find(place.x - work.originX, floor - y, place.y - work.originZ);
+                if (below && !isSolid(*below)) *below = style.base;
+            }
+        }
     }
 
 }

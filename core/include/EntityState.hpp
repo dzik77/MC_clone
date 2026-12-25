@@ -22,6 +22,7 @@ enum class EntityType : uint8_t {
     BRISTLER = 8, // lives in forests, peaceful until somebody hurts it
     SKITTER = 9,  // eight legs, fast, climbs walls
     FISH = 10,
+    SETTLER = 11, // lives in a village
 };
 
 namespace EntityFlags {
@@ -49,8 +50,8 @@ struct EntityState {
 static_assert(sizeof(EntityState) == 24, "EntityState has a hidden gap");
 
 // What players can hit. Of a stranger they only learn that there was nothing.
-inline bool isAnimalOrMonster(EntityType type) {
-    return type == EntityType::GRAZER || type == EntityType::GHOUL || (type >= EntityType::CLUCKER && type <= EntityType::FISH);
+inline bool isLiving(EntityType type) {
+    return type == EntityType::GRAZER || type == EntityType::GHOUL || (type >= EntityType::CLUCKER && type <= EntityType::SETTLER);
 }
 
 // Width and height in blocks. The server moves entities with this box, the client aims at it.

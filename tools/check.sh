@@ -79,6 +79,7 @@ play "a clucker" creature clucker --server-args "--mode survival --creatures 1 -
 play "a bristler" creature bristler --server-args "--mode survival --creatures 1 --only-creature 8 --spawn-x 352 --spawn-z 144" --client-args "--creature 8"
 play "a skitter" creature skitter --server-args "--mode survival --creatures 1 --only-creature 9 --time 54000" --client-args "--creature 9"
 play "fish" creature fish --server-args "--creatures 1 --only-creature 10 --spawn-x -64 --spawn-z -64" --client-args "--creature 10"
+play "a settler in a village" creature settler --server-args "--creatures 1 --only-creature 11 --spawn-x 345 --spawn-z 64" --client-args "--creature 11"
 play "light in a cave" light light
 play "particles" particles particles
 play "swimming" swim swim --server-args "--spawn-x -64 --spawn-z -64"
