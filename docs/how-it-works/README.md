@@ -86,7 +86,7 @@ Short of time? Read 2, 4 and 5. They hold the logic of the game; the rest is abo
 | the shape of the land | [`TerrainGenerator`](../../server/src/TerrainGenerator.cpp#L5) |
 | trees | [`TerrainGenerator::generate`](../../server/src/TerrainGenerator.cpp#L93) |
 | blocks becoming triangles | [`generateMeshForChunkThreadSafe`](../../client/src/WorldGeneration/ChunkMesher.cpp#L3) |
-| the draw call | [`WorldRenderer::draw`](../../client/src/WorldGeneration/WorldRenderer.cpp#L100) |
+| the draw call | [`WorldRenderer::draw`](../../client/src/WorldGeneration/WorldRenderer.cpp#L104) |
 | colours and shadows in corners | [`fragmentWorld.glsl`](../../client/Shaders/fragmentWorld.glsl#L12) |
 
 ## You remember it differently?

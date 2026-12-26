@@ -38,6 +38,7 @@ class WorldRenderer {
         static constexpr int MAX_SECTIONS = 150000;
 
         void draw(const std::vector<DrawElementsIndirectCommand>& commands, int bufferSlot);
+        void waitForFence(int bufferIndex);
 
         GLuint textureArray = 0;
         VramAllocator vramAllocator;
@@ -54,4 +55,6 @@ class WorldRenderer {
         // The CPU writes one half of the command buffer while the GPU may still read the other.
         int currentFrame = 0;
         int currentBufferIndex = 0;
+        // One for each half: reached when the GPU has finished the frame that used it.
+        GLsync fences[2] = {};
 };

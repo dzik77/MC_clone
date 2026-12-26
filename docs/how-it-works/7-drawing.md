@@ -28,11 +28,11 @@ The two large ones are reserved in full at the start, no matter how much is used
 
 For this the free pieces are kept in two sorted sets: by size, to find one that fits, and by place, to find the neighbours.
 
-[`uploadMesh`](../../client/src/WorldGeneration/WorldRenderer.cpp#L59) copies a finished mesh into its piece and takes a larger one only if needed.
+[`uploadMesh`](../../client/src/WorldGeneration/WorldRenderer.cpp#L63) copies a finished mesh into its piece and takes a larger one only if needed.
 
 ## One call for everything
 
-[`renderOpaque`](../../client/src/WorldGeneration/WorldRenderer.cpp#L112) writes one small [`command`](../../client/include/Engine/Engine.hpp#L5) per section:
+[`renderOpaque`](../../client/src/WorldGeneration/WorldRenderer.cpp#L127) writes one small [`command`](../../client/include/Engine/Engine.hpp#L5) per section:
 
 | Field | Meaning |
 |---|---|
@@ -40,11 +40,11 @@ For this the free pieces are kept in two sorted sets: by size, to find one that 
 | `firstIndex`, `baseVertex` | where the mesh starts in the large buffers |
 | `baseInstance` | the number of the section in `positionBuffer` |
 
-[`draw`](../../client/src/WorldGeneration/WorldRenderer.cpp#L100) copies the list to the graphics card and calls `glMultiDrawElementsIndirect` once. The card then works through the list by itself.
+[`draw`](../../client/src/WorldGeneration/WorldRenderer.cpp#L104) copies the list to the graphics card and calls `glMultiDrawElementsIndirect` once. The card then works through the list by itself.
 
 `baseInstance` is used for something it was not made for: it carries a number into the shader (`gl_BaseInstance`), with which the shader looks up the position of the section.
 
-The command buffer has two halves, used in turns, so that the processor does not write into the list the card is still reading.
+The command buffer has two halves, used in turns, so that the processor does not write into the list the card is still reading. Two halves alone are no guarantee, so [`waitForFence`](../../client/src/WorldGeneration/WorldRenderer.cpp#L118) waits, if necessary, until the card has finished the picture that used this half last.
 
 ## Solid blocks first, then water
 
@@ -52,8 +52,8 @@ Both passes go through the columns around you:
 
 | | Order | Mixed with the background | Writes depth |
 |---|---|---|---|
-| [`renderOpaque`](../../client/src/WorldGeneration/WorldRenderer.cpp#L112) | near to far, so hidden pixels are skipped early | no | yes |
-| [`renderTransparent`](../../client/src/WorldGeneration/WorldRenderer.cpp#L141) | far to near, so water behind water looks right | yes | no |
+| [`renderOpaque`](../../client/src/WorldGeneration/WorldRenderer.cpp#L127) | near to far, so hidden pixels are skipped early | no | yes |
+| [`renderTransparent`](../../client/src/WorldGeneration/WorldRenderer.cpp#L157) | far to near, so water behind water looks right | yes | no |
 
 Everything in the circle is drawn, also what is behind you.
 

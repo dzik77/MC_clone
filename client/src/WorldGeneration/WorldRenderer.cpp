@@ -32,6 +32,10 @@ void WorldRenderer::initialize(GLuint textureArray) {
 }
 
 void WorldRenderer::clean() {
+    for (GLsync& fence : fences) {
+        glDeleteSync(fence); // ignores a fence that was never made
+        fence = nullptr;
+    }
     glDeleteBuffers(1, &positionBuffer);
     glDeleteBuffers(1, &indirectCommandBuffer);
     glDeleteVertexArrays(1, &globalVAO);
@@ -109,6 +113,17 @@ void WorldRenderer::draw(const std::vector<DrawElementsIndirectCommand>& command
                                 static_cast<GLsizei>(commands.size()), 0);
 }
 
+// Without this, the GPU can read a mix of two lists while the player moves. It then draws some columns twice,
+// which shows as flickering water.
+void WorldRenderer::waitForFence(int bufferIndex) {
+    GLsync& fence = fences[bufferIndex];
+    if (!fence) return;
+    constexpr GLuint64 ONE_SECOND = 1'000'000'000; // in nanoseconds, then ask again
+    while (glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, ONE_SECOND) == GL_TIMEOUT_EXPIRED) {}
+    glDeleteSync(fence);
+    fence = nullptr;
+}
+
 void WorldRenderer::renderOpaque(const ColumnMap& columns, const std::vector<glm::ivec2>& offsets, glm::ivec2 center) {
 
     std::vector<DrawElementsIndirectCommand> commands;
@@ -129,6 +144,7 @@ void WorldRenderer::renderOpaque(const ColumnMap& columns, const std::vector<glm
 
     currentBufferIndex = currentFrame % 2;
     currentFrame++;
+    waitForFence(currentBufferIndex);
 
     // This is also the state that anything drawn between the two passes (players) relies on.
     glDisable(GL_BLEND);
@@ -161,6 +177,7 @@ void WorldRenderer::renderTransparent(const ColumnMap& columns, const std::vecto
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     draw(commands, 2 + currentBufferIndex);
+    fences[currentBufferIndex] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
     // glClear only clears the depth buffer while writing to it is allowed.
     glDepthMask(GL_TRUE);

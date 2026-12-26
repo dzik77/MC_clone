@@ -25,6 +25,8 @@ The rule on both sides: **the main thread owns the world**. The others get a job
 
 ## Known problems in this version
 
+The up-to-date list for `main`, with causes and how to fix them, is in [bugs.md](../bugs.md).
+
 Useful for the review: many of the later changes exist because of one of these. "Fixed in" is the step on the branch `overnight`.
 
 **You can notice it while playing**
@@ -34,14 +36,14 @@ Useful for the review: many of the later changes exist because of one of these. 
 | What you built is gone once everybody has walked away | [`unloadChunkColumns`](../../server/src/World.cpp#L44) | 3.7 |
 | Other players are invisible | nothing sends their positions | 3.5 |
 | `F2` and `P` switch in every picture while held | [`processInput`](../../client/src/Game/Game.cpp#L371) | 2.5 |
-| After a correction, mouse movement counts twice | [`handleEvents`](../../client/src/Engine/Networking.cpp#L180) | 2.5 |
+| After a correction the view jumps a little: a tenth of the last mouse movement is added again | [`handleEvents`](../../client/src/Engine/Networking.cpp#L180) | 2.5 |
 | Corner shadows are wrong at the corners of columns: diagonal neighbours count as air | [`getBlockSafe`](../../client/src/WorldGeneration/ChunkMesher.cpp#L50) | 2.1 |
 
 **It costs speed or memory**
 
 | Problem | Where | Fixed in |
 |---|---|---|
-| Everything around you is drawn, also behind you | [`renderOpaque`](../../client/src/WorldGeneration/WorldRenderer.cpp#L112) | 2.4 |
+| Everything around you is drawn, also behind you | [`renderOpaque`](../../client/src/WorldGeneration/WorldRenderer.cpp#L127) | 2.4 |
 | 1,060 MB on the graphics card are reserved at the start | [`initialize`](../../client/src/WorldGeneration/WorldRenderer.cpp#L8) | 2.3 |
 | Chunks are compressed on the main thread, while the generator threads wait for the lock | [`Server::run`](../../server/src/Server.cpp#L149) | 2.2 |
 | A new column also rebuilds its four neighbours, so up to 80 meshes instead of 16 | [`generateMesh`](../../client/src/WorldGeneration/World.cpp#L154) | 2.2 |
@@ -56,8 +58,7 @@ Useful for the review: many of the later changes exist because of one of these. 
 | The main thread changes blocks while mesh threads read them | [`updateBlock`](../../client/src/WorldGeneration/World.cpp#L42) | 2.1 |
 | Two players wanting the same new column create it twice. The second copy overwrites blocks changed in between | [`sentAndLoadChunkColumn`](../../server/src/World.cpp#L5) | 2.2 |
 | A block change leaks its packet when nobody else is connected | [`handlePacket`](../../server/src/ServerPackets.cpp#L68) | 2.2 |
-| Draw commands may be overwritten while the graphics card still reads them, two halves are not a guarantee | [`draw`](../../client/src/WorldGeneration/WorldRenderer.cpp#L103) | 2.4 |
-| The piece at the very start of the large buffers is not given back when its mesh grows, because place 0 is taken for "none" | [`uploadMesh`](../../client/src/WorldGeneration/WorldRenderer.cpp#L66) | 2.3 |
+| The piece at the very start of the large buffers is not given back when its mesh grows, because place 0 is taken for "none" | [`uploadMesh`](../../client/src/WorldGeneration/WorldRenderer.cpp#L70) | 2.3 |
 
 **Found while writing this documentation**
 
@@ -75,3 +76,5 @@ Useful for the review: many of the later changes exist because of one of these. 
 | Coming back quickly, new data could go into the old column that was waiting to be deleted (found by reading) | [`unloadChunkColumn`](../../client/src/WorldGeneration/World.cpp#L106) removes the column at once |
 | With two players, a column finished late was still sent to a player who had left it | the server [checks the receiver](../../server/src/Server.cpp#L164) before sending |
 | A leftover `\|\| 1` checked all 3,209 columns for every player in every tick | the server [remembers the last column](../../server/src/Server.cpp#L109) and only looks when it changes |
+| Water flickered while moving, because draw commands were overwritten while the graphics card still read them | [`waitForFence`](../../client/src/WorldGeneration/WorldRenderer.cpp#L118) waits until the card has finished with that half |
+| Gaps in far hills for a moment, because the mesh thread changed the number of triangles before the new mesh was on the graphics card | only [`uploadMesh`](../../client/src/WorldGeneration/WorldRenderer.cpp#L63) changes the numbers, together with the triangles |

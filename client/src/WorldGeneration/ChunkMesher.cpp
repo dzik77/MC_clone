@@ -233,9 +233,6 @@ void generateMeshForChunkThreadSafe(
             }
         }
     }
-    
-    targetChunk.indiciesCountOpaque = targetChunk.indiciesOpaque.size();
-    targetChunk.verticesCountOpaque = targetChunk.verticesOpaque.size();
-    targetChunk.indiciesCountTransparent = targetChunk.indiciesTransparent.size();
-    targetChunk.verticesCountTransparent = targetChunk.verticesTransparent.size();
+
+    // The counts in targetChunk belong to the mesh that is on the GPU now. uploadMesh changes them together with it.
 }
