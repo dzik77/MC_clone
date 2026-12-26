@@ -10,14 +10,16 @@
 # Tell it once where to send. This stays on your computer, in .git/config:
 #   git config game.windowsPc <name of the PC in Tailscale>
 #   git config game.windowsUser <your user name on that PC>
+# tools/send_to_windows_laptop.sh does the same for a second computer.
 # WINDOWS_PC, WINDOWS_USER and WINDOWS_FOLDER=C:/some/folder choose something else for one run.
 # Needs the Ubuntu packages g++-mingw-w64-x86-64-posix, ninja-build and zip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 pc=${WINDOWS_PC:-$(git config game.windowsPc || true)}
-user=${WINDOWS_USER:-$(git config game.windowsUser || true)}
-folder=${WINDOWS_FOLDER:-C:/Users/$user/Desktop}
+# Without a user name SSH is not tried. An empty WINDOWS_USER= means "no user name", so there is no ":" here.
+user=${WINDOWS_USER-$(git config game.windowsUser || true)}
+folder=${WINDOWS_FOLDER:-C:/Users/${user:-<you>}/Desktop}
 
 name=IntroductionGame
 build=build-windows
@@ -59,16 +61,16 @@ rm -f "$package/$name.zip"
 echo "Built: $(cat "$package/$name/version.txt")"
 [ "${1:-}" != "--no-send" ] || { echo "Package: $package/$name.zip"; exit 0; }
 
-[ -n "$pc" ] && [ -n "$user" ] || fail "no PC to send to, see the top of this script"
+[ -n "$pc" ] || fail "no PC to send to, see the top of this script"
 address=$(tailscale ip -4 "$pc") || fail "Tailscale does not know a computer called $pc"
 ssh=(ssh -o BatchMode=yes -o ConnectTimeout=4 -o StrictHostKeyChecking=accept-new "$user@$address")
-if "${ssh[@]}" exit 2> /dev/null; then
+if [ -n "$user" ] && "${ssh[@]}" exit 2> /dev/null; then
     echo "Sending to $folder/$name on $pc..."
     tar -C "$package" -cf - "$name" | "${ssh[@]}" "tar -xf - -C \"$folder\"" \
         || fail "could not write to $folder. Close the game and its server window on $pc, and try again"
     echo "Done. Start $folder/$name/start-game.bat"
 else
-    echo "$pc does not accept SSH, so the zip goes to its Downloads folder..."
+    echo "No SSH to $pc, so the zip goes to its Downloads folder..."
     tailscale file cp --update-interval 0 "$package/$name.zip" "$pc:" || fail "Tailscale could not send the file"
     echo "Done. On $pc: unpack Downloads/$name.zip to $folder, then start start-game.bat"
 fi
